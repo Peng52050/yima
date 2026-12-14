@@ -21,7 +21,7 @@ cargo fmt --all --check
 # 其余平台排除它之后，Windows 三件套在本机也编得过（已在 Windows 上验过）。
 case "$(uname -s)" in
   Darwin) clippy_scope=(--workspace) ;;
-  *) clippy_scope=(--workspace --exclude qingjian-macos) ;;
+  *) clippy_scope=(--workspace --exclude yima-macos) ;;
 esac
 cargo clippy "${clippy_scope[@]}" --all-targets -- -D warnings
 
@@ -42,5 +42,5 @@ if [[ "$(uname -s)" != Darwin ]] \
       "$onig" > "$onig/oniguruma.pc"
   fi
   PKG_CONFIG_PATH="$onig" PKG_CONFIG_ALLOW_CROSS=1 RUSTONIG_SYSTEM_LIBONIG=1 \
-    cargo clippy --target aarch64-apple-darwin -p qingjian-macos --all-targets -- -D warnings
+    cargo clippy --target aarch64-apple-darwin -p yima-macos --all-targets -- -D warnings
 fi

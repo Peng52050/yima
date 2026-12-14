@@ -2,7 +2,7 @@
 //!
 //! Server 只在登录时由「启动」文件夹的快捷方式拉起（Explorer 走 `ShellExecute`，见 `yima.iss`），
 //! 中途挂了（崩溃 / 被杀 / 装完没重启）以前 DLL 只能静默吞键到下次登录。这里在连接失败后起一次与
-//! DLL 同目录的 `yima-server.exe`：用 `ShellExecuteW` 而不是 `CreateProcess`——`uiAccess=true`
+//! DLL 同目录的 `YimaServer.exe`：用 `ShellExecuteW` 而不是 `CreateProcess`——`uiAccess=true`
 //! 的 exe 用 `CreateProcess` 拉不起来（报 740），ShellExecute 等同双击，两种构建都行。
 //!
 //! 两道闸门防重复启动：进程内的冷却时间（同一应用连敲只试一次），与跨进程的命名互斥体
@@ -80,7 +80,7 @@ pub(super) fn launch_server() -> LaunchOutcome {
         return LaunchOutcome::Refused;
     }
     let Some(exe) = server_exe() else {
-        log("找不到与 DLL 同目录的 yima-server.exe，不拉起");
+        log("找不到与 DLL 同目录的 YimaServer.exe，不拉起");
         return LaunchOutcome::Refused;
     };
     let Some(_mutex) = launch_mutex() else {
@@ -105,11 +105,11 @@ pub(super) fn launch_server() -> LaunchOutcome {
     };
     // ShellExecuteW 返回值 > 32 才算成功。
     if (code.0 as isize) > 32 {
-        log("已请求启动 yima-server");
+        log("已请求启动 YimaServer.exe");
         LaunchOutcome::Requested
     } else {
         log(&format!(
-            "启动 yima-server 失败，返回值 {}",
+            "启动 YimaServer.exe 失败，返回值 {}",
             code.0 as isize
         ));
         LaunchOutcome::Refused
@@ -208,7 +208,7 @@ impl Drop for LaunchMutex {
     }
 }
 
-/// 与 DLL 同目录的 `yima-server.exe`；拿不到 DLL 自己的路径时为 `None`。
+/// 与 DLL 同目录的 `YimaServer.exe`；拿不到 DLL 自己的路径时为 `None`。
 pub(crate) fn server_exe() -> Option<PathBuf> {
     let module = module_path().ok()?;
     Some(server_exe_path(Path::new(&module.to_string())))

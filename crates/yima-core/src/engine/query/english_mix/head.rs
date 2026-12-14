@@ -111,7 +111,7 @@ impl Engine {
                     Some(layout) => layout.decode_fuzzy(head, &self.fuzzy).is_complete(),
                     None => parser::is_fully_segmentable(head),
                 };
-                // 开头本身能读成拼音的不切（`changju` 的 chang、`sizeyunsuan` 的 size、`qingjiansurufa` 的 yima）：
+                // 开头本身能读成拼音的不切（`changju` 的 chang、`sizeyunsuan` 的 size、`yimashurufa` 的 yima）：
                 // 那是在打拼音，切成英文会把词级候选整个换掉；只认拼音读不通的英文词（firefox、github、wifi）
                 if head_is_pinyin {
                     return None;

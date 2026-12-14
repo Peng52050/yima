@@ -1,4 +1,4 @@
-//! 便携模式（方案 A 零脚本融合）：双击 `yima-server.exe` 时自动检测便携 TSF 注册状态，
+//! 便携模式（方案 A 零脚本融合）：双击 `YimaServer.exe` 时自动检测便携 TSF 注册状态，
 //! 并通过命令行参数与 UAC `runas` 完成提权注册、AppContainer ACL 授权与反注册，彻底省去 `.bat` / `.ps1`。
 
 #[cfg(windows)]

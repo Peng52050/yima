@@ -807,7 +807,7 @@ mod tests {
     }
 
     #[test]
-    fn user_theme_without_extends_builds_on_qingjian() {
+    fn user_theme_without_extends_builds_on_yima() {
         let theme = Theme::from_json(
             r##"{ "schema": 1, "meta": { "id": "red", "name": "红" }, "variables": { "accent": "#ff0000" } }"##,
             false,
