@@ -1,0 +1,1013 @@
+# Rime schema
+# encoding: utf-8
+
+schema:
+  schema_id: pinyin
+  name: 全拼
+  #icons: ico/yima.ico           # string 方案图标，格式： .ico
+  version: "LTS"
+  description: |
+    请勾选以启用，词库 + 简化后四角符号辅助码！
+  dependencies:
+    - pinyin_abbrev        # 公共简码库
+    - ym_mixedcode         # 中英文混合词汇
+    - ym_reverse           # 部件拆字 + 笔画，反查及辅码
+    - ym_english           # 英文
+
+
+# ↓===== 开关 =====
+
+# reset: 默认状态。注释掉后，切换窗口时不会重置到默认状态。
+# states: 方案选单显示的名称。可以注释掉，仍可以通过快捷键切换。
+# abbrev: 默认的缩写取 states 的第一个字符，abbrev 可自定义一个字符
+
+switches: # 0 默认关，1 默认开
+  - name: ascii_mode       # 中西文切换
+    states: [ 中文, 英文 ]
+    reset: 0
+  - name: ascii_punct      # 中英标点
+    states: [ 中标, 英标 ]
+    reset: 0
+  - name: full_shape       # 全、半角字符输出
+    states: [ 半角, 全角 ]
+    reset: 0
+  - name: emoji                  # emoji滤镜 [ 💀, 😄 ]默认为reset: 0，归属opencc 翻译滤镜
+    states: [表情关, 表情开]
+    reset: 0
+  - name: chinese_english      # 候选后面显示翻译滤镜，侧重于tips提示，快捷键ctrl+e,归属opencc 翻译滤镜
+    states: [翻译关, 翻译开]
+    reset: 0
+  - name: chaifen_switch       # 候选增加注释拆分提醒，影响的是comment_format，归属：super_comment.lua
+    states: [拆分关, 拆分开]
+    reset: 0
+  - name: charset_filter       # 字符集过滤，默认开启8105，归属：super_filter
+    states: [大字集, 小字集]
+    reset: 1
+  - name: super_tips          # 输入编码提示区显示实时的提示数据，受tips数据库影响，句号上屏，归属：super_tips.lua
+    states: [提示关, 提示开]
+    reset: 0
+  - name: context_reorder
+    states: [上下文关, 预测开]            # 这个名称能用于插件也能用于lua实现，用来开启关闭预测功能
+    reset: 0
+  - options: [raw_input, tone_display, full_pinyin]   #开启后在输入编码的位置实时转换，不开启则采用系统配置原始编码，影响的是preedit_format,归属：super_preedit.lua
+    states: [原编码, 有声调, 无声调]
+#    reset: 2     #对于开关组从0开始数，第几个就reset几可设为默认
+  - options: [comment_off, fuzhu_hint, tone_hint]  #候选的注释里面实时显示辅助码或者全拼声调，影响的是comment_format，快捷键配套ctrl+a,归属：super_comment.lua
+    states: [注释关, 辅助开, 读音开]
+    reset: 0
+  - options: [s2s, s2t, s2hk, s2tw]  # 简繁转换组，归属：simplifier@s2hk”s2s等设置为toggle快捷键，多次按下将轮询
+    states: [简体, 通繁, 港繁, 臺繁]
+  - options: abbrev
+    states: [简码关, 简码开]
+    reset: 1
+  - name: char_priority             # 候选`引导的辅码查词时是否单字优先。归属：super_lookup.lua
+    states: [词组先, 单字先]
+    reset: 1
+  - name: english
+    reset: 1
+    states: [英文关, 英文开]
+
+################################ ↓输入引擎########################### 
+# ↓===== 输入引擎 =====
+engine:
+  processors:
+    - lua_processor@*py.context_reorder*P    # 自己养的专属预测联想处理器，不再依赖前端插件以及固定数据
+    - lua_processor@*py.super_processor      # KP小键盘、字母选词、符号快打、超强分词、重复限制、退格限制、声调回退、以词定字
+    - lua_processor@*py.partial_commit       # 通过ctrl+1~0局部提交10个字以内的句子的前几个字（一般为正确的前几个）
+    - lua_processor@*py.super_sequence*P     # 手动排序，高亮候选 ctrl+j左移 ctrl+k 右移动 ctrl+l 移除位移  ctrl+p 置顶
+    - lua_processor@*py.super_tips           # 超级提示模块：表情、简码、翻译、化学式、等等靠你想象
+    - ascii_composer                         # 处理英文模式及中英文切换
+    - recognizer                             # 与 matcher 搭配，处理符合特定规则的输入码，如网址、反查等
+    - key_binder                             # 在特定条件下将按键绑定到其他按键，如重定义逗号、句号为候选翻页键
+    - lua_processor@*py.key_binder           # 绑定按键扩展能力，支持正则扩展将按键生效情景更加细化
+    - speller                                # 把字母追加到编码串
+    - punctuator                             # 处理符号按键
+    - selector                               # 选字和换页功能
+    - navigator                              # 移动插入点
+    - express_editor                         # 编辑器，处理空格、回车上屏、回退键
+  segmentors:
+    - ascii_segmentor                        # 标识英文段落〔譬如在英文模式下〕字母直接上屛
+    - matcher                                # 配合 recognizer 标识符合特定规则的段落，如网址、反查等，加上特定 tag
+    - abc_segmentor                          # 标识常规的文字段落，加上 abc 这个 tag
+    - affix_segmentor@ym_reverse             # 反查自定义 tag
+    - affix_segmentor@add_user_dict          # 自造词tag
+    - punct_segmentor                        # 标识符号段落〔键入标点符号用〕加上 punct 这个 tag
+    - fallback_segmentor                     # 标识其他未标识段落，必须放在最后帮助tag模式切换后回退重新处理
+  translators:
+    - punct_translator                         # 配合 punct_segmentor 转换标点符号
+    - script_translator                        # 脚本翻译器，用于拼音、粤拼等基于音节表的输入方案
+    - lua_translator@*py.shijian               # 农历、日期、节气、节日、时间、周、问候模板等等，触发清单看下文
+    - lua_translator@*py.unicode_conversion*T  # 通过输入大写U引导，并输入Unicode编码获得汉字输出
+    - lua_translator@*py.number_conversion     # 数字、金额大写，通过输入大写R1234获得候选输出
+    - lua_translator@*py.super_calculator      # 超级计算器，Lua内查看高级用法
+    - lua_translator@*py.super_symbols         # 超级符号库：/sym.arrow.r.double→⇒  /sym?arrow 或 /sym/arrow 模糊搜索  /emoji.xxx 同理
+    - lua_translator@*py.super_english*T       # 英文词汇表导入，限流，格式化
+    - table_translator@ym_mixedcode            # 混合编码词汇表导入
+    - table_translator@ym_reverse              # 挂接部件组字和笔画反查
+    - reverse_lookup_translator@ym_reverse     # 挂接部件组字和笔画反查
+    - script_translator@user_dict_set          # 自造词之使用词汇入口
+    - script_translator@add_user_dict          # 自造词之制造词汇入口
+    - history_translator@history 
+
+  filters:
+    - lua_filter@*py.charset_filter            # 放replacer前面,全方位自定义的字符集过滤器，支持繁体字符集开放
+    - lua_filter@*py.super_lookup              # 字词输入中反查辅助筛选
+    - lua_filter@*py.custom_phrase             # 用户自定义置顶词与简码前置
+    - lua_filter@*py.context_reorder*F         # 用于输入编码后的上下文调频
+    - lua_filter@*py.auto_phrase               # 无感造词，无感造词,英文造词
+    - lua_filter@*py.super_comment_preedit     # 超级注释模块、preedit，错词、辅助码，部件组字读音注释，有声调、无声调全拼编码的转换
+    - simplifier@s2t                           # 简转繁
+    - simplifier@s2hk                          # 简转港
+    - simplifier@s2tw                          # 简转台
+    - simplifier@emoji                         # 候选表情
+    - lua_filter@*py.super_replacer            # 自由自定义，支持简繁转换、简码模式、候选替换、注释替换、候选派生、句子派生 等等
+    - lua_filter@*py.super_english*F           # 负责英文方案及中英混输中英文单词格式化，语句流，自动加空格等策略
+    - lua_filter@*py.super_filter              # 先进行字符过滤后简繁转换，这样能繁体继承简体权重。本质功能相关功能见Lua文件
+    - lua_filter@*py.super_sequence*F          # 放去重前,接管排序索引固定,手动排序，对高亮候选 ctrl+j左移动 ctrl+k 右移动 ctrl+0 移除位移
+    - uniquifier                               #去重,必须在最后
+
+################################ ↓语法模型########################### 
+# ↓语法模型配置:万象拼音语法模型
+# ↓grammar 配置:联想词设置
+grammar:
+  language: wanxiang-lts-zh-hans
+  collocation_max_length: 6         # 命中的最长词组
+  collocation_min_length: 2         # 命中的最短词组，搭配词频健全的词库时候应当最小值设为3避开2字高频词
+  collocation_penalty: -14          # 默认-12 对常见搭配词组施加的惩罚值。较高的负值会降低这些搭配被选中的概率，防止过于频繁地出现某些固定搭配。
+  non_collocation_penalty: -5       # 默认-12 对非搭配词组施加的惩罚值。较高的负值会降低非搭配词组被选中的概率，避免不合逻辑或不常见的词组组合。
+  weak_collocation_penalty: -100    # 默认-24 对弱搭配词组施加的惩罚值。保持默认值通常是为了有效过滤掉不太常见但仍然合理的词组组合。
+  rear_penalty: -18                 # 默认-18 对词组中后续词语的位置施加的惩罚值。较高的负值会降低某些词语在句子后部出现的概率，防止句子结构不自然。
+
+################################ ↓翻译器########################### 
+# ↓===== 主翻译器 =====
+# ↓主翻译器，带辅码的拼音词库
+translator:
+  dictionary: pinyin       # 挂载词库 pinyin.dict.yaml
+  #  packs: user                # 导入根目录下名称为user.dict.yaml的自定义固定词典
+  prism: pinyin             # 多方案共用一个词库时，为避免冲突，需要用 prism 指定一个名字。
+  enable_completion: true       # 启用候选词补全
+#  user_dict: xnb.userdb        # 用户词典的文件名称
+#  db_class: tabledb            # 开启后就不会产生pinyin.userdb这样的文件夹，会直接输出文本pinyin.txt同时无法使用同步能力，可设 tabledb〔文本〕或 userdb〔二进制〕
+  enable_user_dict: false       # 是否开启自动调频，即开启用户词典
+  #enable_correction: false     # 是否开启自动纠错
+  #encode_commit_history: true  # 预留历史上屏自动编码成词
+  contextual_suggestions: false # 模型用来开启词组权重预测，效果一般关闭
+  max_homophones: 8
+  #  disable_user_dict_for_patterns:
+  #    - "^[a-z]{1,6}"           # 基本的6码3字不调频
+  enable_correction: false       # 是否开启自动纠错
+  initial_quality: 4             # 初始质量拼音的权重应该比英文大
+  spelling_hints: 50             # 将注释以词典字符串形式完全暴露，通过super_comment.lua完全接管，灵活配置。
+  always_show_comments: true     # Rime 默认在 preedit 等于 comment 时取消显示 comment，这里强制一直显示，供super_comment_preedit.lua做判断用。
+  comment_format:                # 将注释以词典字符串形式完全暴露，通过super_comment.lua完全接管，灵活配置。
+  preedit_format:             # preedit_format 影响到输入框的显示和“Shift+回车”上屏的字符
+    - xform/([jqxy])v/$1u/    # 显示为 ju qu xu yu
+    # - xform/([nl])v/$1ü/    # 显示为 nü lü
+    # - xform/([nl])ue/$1üe/  # 显示为 nüe lüe
+    - xform/([nl])v/$1v/      # 显示为 nv lv
+    - xform/([nl])ue/$1ve/    # 显示为 nve lve
+
+################################ ↓自定义词典###########################
+# ↓===== 自定义词典 =====
+user_dict_set:
+  dictionary: pinyin
+  initial_quality: 2.5
+  enable_completion: false
+  enable_sentence: false
+  core_word_length: 4            # >0 启用，按段学词 + 相邻段拼接
+  max_word_length: 7             # >0 启用，过长短语不记整词，只加元素权重
+  contextual_suggestions: false  # 模型预测，假设模型里面有的四个字的词汇 现在智能 而首选组合 现在只能 当你输入 现在 上屏后下一次输入zhi neng就会输出，智能前提是没有权重更高的了，很明显这与你的预期“现在只能”不符。很明显实际上又要预测又要连续句子，放一起是很难优雅的。
+  max_homophones: 8
+  spelling_hints: 50             # 改为 1 则是只显示单字的输入码，依此类推。默认为不超过 2 个字的候选项显示输入码；将 2 改为 0 可关闭编码提示
+  comment_format:
+  enable_user_dict: true         # 是否开启自动调频〔true，〕
+  user_dict: pinyin_user
+  db_class: tabledb
+  
+# ↓===== 自定义词典加词(ac引导)(``引导) =====  
+add_user_dict:
+  tag: add_user_dict
+  dictionary: pinyin
+  prism: pinyin
+  initial_quality: -1
+  user_dict: pinyin_user
+  db_class: tabledb            # tabledb〔文本〕可以动态调频、userdb〔二进制〕、stabledb只读数据库，无法动态调频；
+  enable_completion: true      # 提前显示尚未输入完整码的字〔仅 table_translator 有效〕
+  enable_user_dict: true
+  spelling_hints: 50
+  enable_auto_phrase: true    # lua造词功能，在custom开启，相关功能位于auto_phrase.lua，开启后：模型能造的句子不造词，现有的词不造词，只造词库没有的，选词可造词
+  comment_format:
+  prefix: "``"
+  tips: "〔开始造词〕"
+
+################################ ↓自定义短语########################### 
+# ↓===== 自定义短语词汇导入 =====
+custom_phrase:
+  dictionary: ""
+  user_dict: pinyin_phrase                 # 需要手动创建 custom_phrase.txt 文件
+  db_class: stabledb                       # 可设 tabledb〔文本〕可以动态调频、userdb〔二进制〕、stabledb只读数据库，无法动态调频；
+  enable_completion: false                 # 补全提示
+  enable_sentence: false                   # 禁止造句
+  spelling_hints: 50
+
+# ↓===== 自定义简码 =====
+# ↓ 游走在候选任意位置
+abbrev_phrase:
+  dictionary: pinyin_abbrev
+  prism: pinyin_abbrev
+  enable_user_dict: false
+  enable_completion: false
+  always_show_comments: true
+  spelling_hints: 50
+  insert_position: 6  #前置简码到候选6
+  max_candidates: 1  #前置1个简码
+
+# ↓===== 混合词汇 =====
+# ↓中文、英文、数字、符号等混合词汇
+ym_english:
+  dictionary: ym_english
+  user_dict: dicts/en
+  db_class: stabledb
+  enable_completion: true
+  enable_sentence: false
+  initial_quality: 2.1
+  comment_format:  #这里很重要如果残留带声调字母，剩余编码提示计算出错引发程序崩溃
+    - xform/^~.+$//
+  #英文自动加空格，除关闭外共有3种模式可供选择
+  #off: 关闭; before: 总是前加; after: 总是后加; 
+  #smart: 智能模式连续输入英文时第二个单词前开始加空格，非输入状态的回车与空格都能打断加空格状态
+  #支持设置延时销毁加空格状态，单位秒,0不超时，大于0为超时时间，极大的保证了连续输入的体验。
+  english_spacing: smart
+  spacing_timeout: 5
+  max_candidates: 3  #英文候选输出最大候选数(适用于需要选单字组词的用户)
+  trigger: "\\"  #英文造词符号\，写一个用时双击
+
+ym_mixedcode:
+  dictionary: ym_mixedcode
+  db_class: stabledb
+  enable_completion: true
+  enable_sentence: false
+  initial_quality: 2
+  comment_format:  #这里很重要如果残留带声调字母，剩余编码提示计算出错引发程序崩溃
+    - xform/.*//
+ 
+################################ ↓反查###########################  
+# ↓===== 反查：部件拆字反查 =====
+ym_reverse:
+  tag: ym_reverse
+  dictionary: ym_reverse
+  db_class: stabledb
+  enable_completion: true
+  enable_user_dict: false
+  enable_sentence: false
+  prefix: "`"  # 反查前缀（反查时前缀会消失），与 recognizer/patterns/ym_reverse 匹配
+  tips: "〔反查：头点ᴼ横ᵉ垂ⁱ交空ⱽ角方ᵘ八小ᵃ|横ₕ竖ₛ撇ₚ捺ₙ折ᶻ|部件〕"
+
+# ↓部件拆字滤镜
+ym_lookup:                                   # 设置归属于super_lookup.lua
+  tags: [abc, add_user_dict]     # 检索当前tag的候选
+  key: "`"                                          # 输入中反查引导符，要添加到 speller/alphabet
+  lookup: [ym_reverse]             # 反查滤镜数据库，合并为一个了
+  enable_tone: true                     # 启用声调反查
+  data_source: ['aux', 'db']
+  #data_source: ['db', 'aux']
+  #用来配置你的反查数据来自哪里，注释aux：即词库携带的辅助编码，数据库db：即反查方案携带的两分、多分、笔画
+  #谁在前哪种权重高比如 身db dian即dm，深aux dm 就能让相应的候选排在前面
+  #但注释在前有时候与笔画的感知会有一定冲突，可针对习惯使用一类数据库即可
+
+emoji:
+  option_name: emoji
+  opencc_config: py_emoji.json
+  tips: none
+  inherit_comment: false
+
+s2t:
+  option_name: s2t
+  opencc_config: py_s2t.json
+  tips: none
+  tags: [abc]
+
+s2hk:
+  option_name: s2hk
+  opencc_config: py_s2hk.json
+  tips: none
+  tags: [abc]
+
+s2tw:
+  option_name: s2tw
+  opencc_config: py_s2tw.json
+  tips: none
+  tags: [abc]
+
+################################ ↓拼写设定 ###########################
+speller:
+# table_translator翻译器，支持自动上屏。例如 “zmhu”可以自动上屏“怎么回事”
+#  auto_select: true
+#  auto_select_pattern: ^[a-z]+/|^[a-df-zA-DF-Z]\w{3}|^e\w{4}
+  # 如果不想让什么标点直接上屏，可以加在 alphabet，或者编辑标点符号为两个及以上的映射
+  alphabet: zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA1234567890`;/\
+  # initials 定义仅作为始码的按键，排除 ` 让单个的 ` 可以直接上屏
+  initials: zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA;/›
+  delimiter: " '"  # 系统配置，第一位<空格>是拼音之间的分隔符；第二位<'>表示可以手动输入单引号来分割拼音。
+  algebra:
+    - xform/Ⅰ//               # 用于Lua判断输入类型的标记   
+# ↓===== 超级简拼 ===== 
+    - erase/^hm$/ # 响应超级简拼，取消「噷 hm」的独占（如果拼音词库有这个音节的话，雾凇里没有）
+    - erase/^m$/  # 响应超级简拼，取消「呣 m」的独占（如果拼音词库有这个音节的话，雾凇里没有）
+    - erase/^n$/  # 响应超级简拼，取消「嗯 n」的独占（如果拼音词库有这个音节的话，雾凇里没有）
+    - erase/^ng$/ # 响应超级简拼，取消「嗯 ng」的独占（如果拼音词库有这个音节的话，雾凇里没有）
+    - abbrev/^([a-z]).+$/$1/         # 超级简拼
+    - abbrev/^([zcs]h).+$/$1/           # 超级简拼中，zh ch sh 视为整体（ch'sh → 城市），而不是像这样分开（c'h's'h → 吃好睡好）。
+    - abbrev/^([qwrtypsdfghjklzxcbnm]).+$/$1/  # 不携带元音的声母派生出首字母简码来
+    - abbrev/^([aoe])([ioun])$/$1/  #携带两个字符的元音首字母派生出简码来
+# ↓===== v u 转换 ===== 
+    # 雾凇的词库严格按照正确的 u v(ü) 注音的，支持使用 qu/qv nue/nve 来输入 qu nve
+    - derive/^([nl])ve$/$1ue/
+    - derive/^([jqxy])u/$1v/
+    # 以防引入的其他词库没按照正确方式注音，也做一个转换
+    - derive/^([nl])ue$/$1ve/
+    - derive/^([jqxy])v/$1u/
+# ↓===== 自动纠错 ===== 
+    # 这些规则对全拼简拼混输有副作用：如「x'ai 喜爱」被纠错为「xia 下」
+    # zh、ch、sh
+    - derive/([zcs])h(a|e|i|u|ai|ei|an|en|ou|uo|ua|un|ui|uan|uai|uang|ang|eng|ong)$/h$1$2/  # hzi → zhi
+    - derive/([zcs])h([aeiu])$/$1$2h/  # zih → zhi
+    # # ia
+    # - derive/([qjx])ia$/$1ai/  # qai → qia
+    # # an
+    # - derive/([wrtypsdfghklzcbnm])an$/$1na/  # dna → dan
+    # # en
+    # - derive/([wrpsdfghklzcbnm])en$/$1ne/  # rne → ren
+    # # in
+    # - derive/([qypjlxbnm])in$/$1ni/  # qni → qin
+    # # un
+    # - derive/([qrtysdghjklzxc])un$/$1nu/  # qnu → qun
+    # # ian
+    # - derive/([qtpdjlxbnm])ian$/$1ain/
+########## END
+    # ai
+    - derive/^([wghk])ai$/$1ia/  # wia → wai
+    # ia
+    - derive/([qjx])ia$/$1ai/  # qai → qia
+    # ei
+    - derive/([wtfghkz])ei$/$1ie/  # wie → wei
+    # ie
+    - derive/([jqx])ie$/$1ei/    # jei → jie
+    # ao
+    - derive/([rtypsdghklzcbnm])ao$/$1oa/
+    # ou
+    - derive/([ypfm])ou$/$1uo/
+    # uo（无）
+    # an
+    - derive/([wrtypsdfghklzcbnm])an$/$1na/
+    # ang
+    - derive/([wrtypsdfghklzcbnm])ang$/$1nag/
+    - derive/([wrtypsdfghklzcbnm])ang$/$1agn/
+    # eng
+    - derive/([wrtpsdfghklzcbnm])eng$/$1wng/
+    - derive/([wrtpsdfghklzcbnm])eng$/$1neg/
+    - derive/([wrtpsdfghklzcbnm])eng$/$1egn/
+    # ing
+    - derive/([qtypdjlxbnm])ing$/$1nig/
+    - derive/([qtypdjlxbnm])ing$/$1ign/
+    # ong
+    - derive/([rtysdghklzcn])ong$/$1nog/
+    - derive/([rtysdghklzcn])ong$/$1ogn/
+    # iao
+    - derive/([qtpdjlxbnm])iao$/$1ioa/
+    - derive/([qtpdjlxbnm])iao$/$1oia/
+    # ui
+    - derive/([rtsghkzc])ui$/$1iu/
+    # iu
+    - derive/([qjlxnm])iu$/$1ui/
+    # ian
+    - derive/([qtpdjlxbnm])ian$/$1iam/
+    # iang
+    - derive/([qjlxn])iang$/$1aing/
+    - derive/([qjlxn])iang$/$1inag/
+    # ua
+    - derive/([g|k|h|zh|sh])ua$/$1au/
+    # uai
+    - derive/([g|h|k|zh|ch|sh])uai$/$1aui/
+    - derive/([g|h|k|zh|ch|sh])uai$/$1uia/           # 和「会啊、追啊」等常用词有冲突
+    # uan
+    - derive/([qrtysdghjklzxcn])uan$/$1aun/
+    # - derive/([qrtysdghjklzxcn])uan$/$1una/  # 和「去哪、露娜」等常用词有冲突
+    # un
+    - derive/([qrtysdghjklzxc])un$/$1nu/
+    # ue
+    - derive/([nlyjqx])ue$/$1eu/
+    # uang
+    - derive/([g|h|k|zh|ch|sh])uang$/$1aung/
+    - derive/([g|h|k|zh|ch|sh])uang$/$1uagn/
+    - derive/([g|h|k|zh|ch|sh])uang$/$1unag/
+    - derive/([g|h|k|zh|ch|sh])uang$/$1augn/
+    # iong
+    - derive/([jqx])iong$/$1inog/
+    - derive/([jqx])iong$/$1oing/
+    - derive/([jqx])iong$/$1iogn/
+    - derive/([jqx])iong$/$1oign/
+    # 其他
+    - derive/([rtsdghkzc])o(u|ng)$/$1o/ # do → dou|dong
+    - derive/(.+)ong$/$1on/ # lon → long
+    - derive/([tl])eng$/$1en/ # ten → teng
+    - derive/([qwrtypsdfghjklzxcbnm])([aeio])ng$/$1ng/ # lng → lang、leng、ling、long
+
+# ↓===== 模糊音定義 ===== 
+    #n_l_bufen
+    #- derive/^n/l/                     # n => l
+    #- derive/^l/n/                     # l => n
+    #- derive/^r/l/                     # r => l
+    #- derive/^ren/yin/                 # ren => yin, reng => ying
+    #- derive/^r/y/                     # r => y
+
+    # h - f     开头
+    #- derive/^h/f
+    #- derive/^f/h
+    
+    # c - ch
+    #- derive/^c([^h]*)/ch$1
+    #- derive/^ch/c
+    # z - zh
+    #- derive/^z([^h]*)/zh$1
+    #- derive/^zh/z
+    # s - sh
+    #- derive/^s([^h]*)/sh$1
+    #- derive/^sh/s
+    
+    # hu_f_buhun
+    - derive/^hu$/fu/                  # hu => fu
+    - derive/^hong$/feng/              # hong => feng
+    - derive/^hu([in])$/fe$1/          # hui => fei, hun => fen
+    #- derive/^hu([ao])/f$1/           # hua => fa, ...
+    - derive/^fu$/hu/                  # fu => hu
+    - derive/^feng$/hong/              # feng => hong
+    - derive/^fe([in])$/hu$1/          # fei => hui, fen => hun
+    #- derive/^f([ao])/hu$1/           # fa => hua, ...
+
+# ↓===== 韻母部份 =====
+    - derive/^([bpmf])eng$/$1ong/      # meng = mong, ...
+    # en - eng
+    - derive/(ē|é|ě|è|e)ng(.*)$/$1n$2  # eng => en
+    - derive/(ē|é|ě|è|e)n(.*)$/$1ng$2  # en => eng
+
+    # in - ing
+    - derive/(ī|í|ǐ|ì|i)ng(.*)$/$1n$2    # ing => in
+    - derive/(ī|í|ǐ|ì|i)n(.*)$/$1ng$2    # in => ing
+
+# ↓===== 容錯拼寫 =====    
+##########  容錯拼寫，《漢語拼音》方案以前者爲正
+    - derive/^([nl])ve$/$1ue/          # nve = nue, lve = lue
+    - derive/^([jqxy])u/$1v/           # ju = jv,
+    - derive/un$/uen/                  # gun = guen,
+    - derive/ui$/uei/                  # gui = guei,
+    - derive/iu$/iou/                  # jiu = jiou,
+
+#拼写运算规则段落结束---------------------------------------------------------------
+
+
+# ↓===== 直接辅助 =====  
+# ↓===== 双拼运算 =====  
+    - derive/^([a-z◯]+)(\d?);.*$/$1/  # 纯双拼的情况
+    - derive|^([a-z◯]+)(\d?);[^,]*,([a-z])([a-z]?).*$|$1$2;$3$4|  # 第二组辅助码复制成第一组格式，供下面规则统一处理
+# ↓===== 分号后面第一组辅助码 =====
+    - derive/^([a-z◯]+)(\d?);.*$/$1$2/     # 双拼+声调的情况
+    - derive/^([a-z◯]+)(\d?);([a-z]).*$/$1$3/  # 双拼+1位辅助码的情况
+    - derive|^([a-z◯]+)(\d?);([a-z]).*$|$1$2$3|  # 双拼+声调+1位辅助码
+    - derive|^([a-z◯]+)(\d?);([a-z]).*$|$1$3$2|  # 双拼+1位辅助码+声调
+    - derive|^([a-z◯]+)(\d?);([a-z])([a-z]).*$|$1$3$4$2|  # 双拼+字母 字母 数字
+    - derive|^([a-z◯]+)(\d?);([a-z])([a-z]).*$|$1$2$3$4|  # 双拼+数字 字母 字母
+    - derive|^([a-z◯]+)(\d?);([a-z])([a-z]).*$|$1$3$2$4|  # 双拼+字母 数字 字母
+    - derive|^([a-z◯]+)(\d?);([a-z])([a-z]).*$|$1$3$4/|  # 双拼+2位辅助码+/
+    - derive|^([a-z◯]+)(\d?);([a-z])([a-z]).*$|$1$3$4o|  # 双拼+2辅码+o (应对小企鹅等环境)
+    - abbrev/^([a-z◯]+)(\d?);([a-z])([a-z]).*$/$1$3$4/  # 双拼+2位辅助码
+    - derive/^([a-z◯]+)(\d?);([a-z]).*$/$1\u$3/  # 双拼+大写辅助码
+    - derive/^([a-z◯]+)(\d?);([a-z])([a-z]).*$/$1$3\u$4/  # 双拼+大写辅助码
+    - derive/^([a-z◯]+)(\d?);([a-z])([a-z]).*$/$1\u$3$4/  # 双拼+大写辅助码
+    - derive/^([a-z◯]+)(\d?);([a-z])([a-z]).*$/$1\u$3\u$4/  # 双拼+大写辅助码
+    - erase/.*;.*/  # 删除原始带分号编码，加速检索，并防大写变体套娃
+    - xform/◯/;/  #对于微软双拼、搜狗双拼，前面将分号保护了起来，现在放出来让其发挥作用
+# ↓===== 带声调大写变体  =====  
+# ↓ 格式 A: 声调在最前 (如 ab1c, ab1cd)
+    - derive|^([a-z]{2})(\d)([a-z])([a-z]?)$|$1$2\u$3$4|  # 第1位辅码大写
+    - derive|^([a-z]{2})(\d)([a-z])([a-z])$|$1$2$3\u$4|  # 第2位辅码大写（严格限定必须有第2位，防废码）
+    - derive|^([a-z]{2})(\d)([a-z])([a-z])$|$1$2\u$3\u$4|  # 全大写（严格限定）
+# ↓ 格式 B: 声调在中间 (仅针对 ab1cd 被 derive 派生出的 abc1d 变体)
+    - derive|^([a-z]{2})([a-z])(\d)([a-z])$|$1\u$2$3$4|
+    - derive|^([a-z]{2})([a-z])(\d)([a-z])$|$1$2$3\u$4|
+    - derive|^([a-z]{2})([a-z])(\d)([a-z])$|$1\u$2$3\u$4|
+# ↓ 格式 C: 声调在最后 (如 abc1, abcd1)
+    - derive|^([a-z]{2})([a-z])([a-z]?)(\d)$|$1\u$2$3$4|
+    - derive|^([a-z]{2})([a-z])([a-z])(\d)$|$1$2\u$3$4|  # 严格限定必须有第2位
+    - derive|^([a-z]{2})([a-z])([a-z])(\d)$|$1\u$2\u$3$4|  # 严格限定必须有第2位
+
+#直接辅助段落结束---------------------------------------------------------------
+
+# ↓===== 间接辅助 =====  
+# ↓===== 双拼运算 =====  
+    - xform/ⅲ//  # 用于Lua判断是否处于间接辅助的标记
+# ↓===== 纯双拼与声调 =====
+    - derive/^([a-z◯]+)\d?;.*$/$1/  # 纯双拼的情况
+    - derive/^([a-z◯]+)(\d?);.*$/$1$2/  # 双拼+声调的情况
+# ↓===== 分号后面第一组辅助码 (引入 / 间接标记) =====
+    - derive|^([a-z◯]+)(\d?);([a-z]).*$|$1/$3|             # 双拼+/1位辅码
+    - derive|^([a-z◯]+)(\d?);([a-z]).*$|$1$2/$3|           # 双拼+声调+/1位辅码
+    - derive|^([a-z◯]+)(\d?);([a-z])([a-z]).*$|$1/$3$4|    # 双拼+/2位辅码
+    - derive|^([a-z◯]+)(\d?);([a-z])([a-z]).*$|$1$2/$3$4|  # 双拼+声调+/2位辅码
+# ↓===== 分号后面第二组辅助码 (利用 [^,]* 零回溯直达逗号) =====
+    - derive|^([a-z◯]+)(\d?);[^,]*,([a-z]).*$|$1/$3|            # 双拼+/1位辅码
+    - derive|^([a-z◯]+)(\d?);[^,]*,([a-z]).*$|$1$2/$3|          # 双拼+声调+/1位辅码
+    - derive|^([a-z◯]+)(\d?);[^,]*,([a-z])([a-z]).*$|$1/$3$4|   # 双拼+/2位辅码
+    - derive|^([a-z◯]+)(\d?);[^,]*,([a-z])([a-z]).*$|$1$2/$3$4| # 双拼+声调+/2位辅码
+    - erase/.*;.*/  # 删除原始带分号编码，加速检索
+    - xform/◯/;/  # 释放微软/搜狗双拼保护的分号
+# ↓===== 以下直接大写辅助 =====
+    - derive|^([a-z]{2})(\d?)/([a-z])([a-z]?)$|$1$2\u$3\u$4|
+    - derive|^([a-z]{2})(\d?)/([a-z])([a-z]?)$|$1\u$3$2\u$4|
+    - derive|^([a-z]{2})(\d?)/([a-z])([a-z]?)$|$1\u$3\u$4$2|
+
+#间接辅助段落结束---------------------------------------------------------------
+
+
+# ↓===== 处理符合特定规则的输入码，如网址、反查 =====     
+recognizer:
+  import_preset: default                   # 从 default.yaml 继承通用的
+  patterns:                                # 增加方案专有的
+    punct: "^/(?!/)(?:[A-Za-z]+|[!-/:-@\\[-`{-~][!-/:-~]?[A-Za-z]?|[A-Za-z][!-\\+/:-<>-@\\\\\\^-`{-~][A-Za-z]?|[ADEIKLOTUadeilotu]-[A-Za-z]?|[CEHLNPRTWYc-ehpry]=[A-Za-z]?|[AC-EG-IKLNOR-Ua-eg-iklnor-u],[A-Za-z]?|[B-GIMPS-UZb-gimpstz]\\.[A-Za-z]?|\\([)A-Za-z]\\)|--[-.]|\\\\o/|[0-9]|0[3*~]|1(?:[0-9^]|10)|2[35^]|3[458^]|45|5[68]|78|88|\\*0|<3|\\^[0-9]|_[0-9]|~0|\\((?:[0-9]|[1-4][0-9]|50)\\)?)$"
+    ym_reverse: "^`[A-Za-z]*$"              # 响应部件拆字与笔画的反查，与 radical_reverse/prefix 匹配
+    add_user_dict: "^``[A-Za-z/`']*$"       # 触发自造词``作为触发前缀
+    unicode: "^U[a-f0-9]+"                  # U 作为触发前缀，响应 lua_translator@unicode，输出 Unicode 字符
+    number: "^R[0-9]+[.]?[0-9]*"            # R 作为触发前缀, 响应 lua_translator@number_translator，数字金额大写
+    super_sym: "^/sym[.?/][A-Za-z.]+$"      # /sym.arrow.r.double 精确  /sym?keyword 或 /sym/keyword 模糊
+    super_emoji: "^/emoji[.?/][A-Za-z.]+$"  # /emoji.apple.red  /emoji?keyword  /emoji/keyword
+    super_sym_pre: "^/sym[.?/]?$"           # 仅 /sym /sym. /sym? /sym/ 模式提示
+    super_emoji_pre: "^/emoji[.?/]?$"       # 仅 /emoji /emoji. /emoji? /emoji/ 模式提示
+    sjc: "^[/o]rc\\d+[-+=op]?$"
+    yr1: "^N0[1-9]?0?[1-9]?"
+    yr2: "^N1[02]?0?[1-9]?"
+    yr3: "^N0[1-9]?[1-2]?[1-9]?"
+    yr4: "^N1[02]?[1-2]?[1-9]?"
+    yr5: "^N0[1-9]?3?[01]?"
+    yr6: "^N1[02]?3?[01]?"
+    nyr1: "^N19?[0-9]?[0-9]?[0-1]?[0-9]?[0-9]?[0-9]?"
+    nyr2: "^N20?[0-9]?[0-9]?[0-1]?[0-9]?[0-9]?[0-9]?"
+    nyr_diff: "^N(19|20)[0-9]{6}-[0-9]{0,8}$"
+    calculator: "^V.*$"                    # V 作为触发前缀，计算器功能引导
+    email: "^[A-Za-z][-_.0-9A-Za-z]*@.*$"                            # email @ 之后不上屏
+    url: "^(www[.]|https?:|ftp[.:]|mailto:|file:).*$"     # URL
+    htj: "^/htj.*$"
+    
+# ↓===== 标点符号 =====
+# punctuator 下面有三个子项：
+# 设置为一个映射，就自动上屏；设置为多个映射，如 '/' : [ '/', ÷ ] 则进行复选。
+#   full_shape: 全角没改，使用预设值
+#   half_shape: 标点符号全部直接上屏，和 macOS 自带输入法的区别是
+#              '|' 是半角的，
+#              '~' 是半角的，
+#              '`'（反引号）没有改成 '·'（间隔号）。
+#   symbols    Rime 的预设配置是以 '/' 前缀开头输出一系列字符，自定义的修改 symbols.yaml
+punctuator:
+  digit_separators: ":,."         # 数字分隔符，系统逻辑是在中文状态下输入数字后继续输入句号按下两次即输入半角状态
+  #digit_separators: ""           # 清除数字分隔符，直接进入半角状态
+  import_preset: symbols     # 从 symbols.yaml 继承通用的
+
+################################ ↓快捷键###########################
+# ↓===== 快捷键 =====
+key_binder:
+  import_preset: default                             # 从 default.yaml 继承通用的
+# ↓===== Lua 配置: shijian.lua ➛ 引导符 =====
+  shijian_keys: ["/", "o"]              # Lua 配置: shijian.lua 的引导符，涉及：日期、时间、节日、节气、生日、问候模板等功能
+# ↓===== Lua 配置: 超级tips上屏按键 =====
+  bindings:    # 也可以再增加方案专有的
+    - { when: has_menu, accept: minus, send: Page_Up }                                     # = 向前翻页
+    - { when: has_menu, accept: equal, send: Page_Down }                                   # - 向后翻页
+    #- { when: has_menu, accept: semicolon, send: Control+2  }                             # 分号二选
+    - { when: has_menu, accept: apostrophe, send: Control+4 }                              # 引号四选
+    - { when: always, toggle: s2t, accept: Control+Shift+4 }                               # 切换简繁
+    - { when: always, toggle: s2t, accept: Control+Shift+dollar }                          # 切换简繁
+    - { when: composing, accept: Alt+Left, send: Shift+Left }
+    - { when: composing, accept: Alt+Right, send: Shift+Right }
+    #- { when: composing, accept: Control+w, send: Control+BackSpace }
+    - { when: has_menu, accept: "Control+Shift+E", toggle: english_chinese }         # 进入翻译模式
+    - { when: has_menu, accept: "Control+Shift+C", toggle: chaifen_switch }          # 拆分显示
+    - { when: has_menu, accept: "Control+Shift+I", toggle: fuzhu_hint }              # 开启和关闭辅助码显示
+    - { when: has_menu, accept: "Control+Shift+S", toggle: tone_display }            # 使得输入码显示音调
+    - { when: has_menu, accept: "Control+Shift+T", toggle: super_tips }              # 开启超级tips
+    - { when: has_menu, accept: "Control+Shift+G", toggle: charset_filter }          # 自定义字集开关
+    - { when: composing, accept: "Control+Shift+G", toggle: charset_filter }         # 自定义字集开关
+    # ↓ 当tab第一个字补码正确后，可以使用Ctrl+tab进行上屏并依次补码
+    - {when: composing, accept: "Control+Tab", send_sequence: '{Home}{Shift+Right}{1}{Shift+Right}'}
+    # ↓ 当输入编码后发现没有词，则通过双击``进入造词模式而且不需要删除编码，这个功能与``直接引导相呼应相配合
+    - {match: "^.*`$", accept: "`", send_sequence: '{BackSpace}{Home}{`}{`}{End}'}
+    - { match: "^/$", accept: "/", send_sequence: '{space}' }                        # 斜杠被占用引导符号，双击为输入本身
+    - { when: always, toggle: ascii_punct, accept: Control+Shift+3 }             # 切换中英标点
+    - { when: always, toggle: ascii_punct, accept: Control+Shift+numbersign }    # 切换中英标点
+
+################################ ↓编辑键设置###########################
+editor:
+  bindings:
+    space: confirm                                # 空格键：上屏候选项
+    Return: commit_raw_input                      # 回车键：上屏原始输入
+    Control+Return: commit_script_text    # Ctrl+回车键：上屏变换后输入（经过 preedit转换的）
+    Control+Shift+Return: commit_comment  # Ctrl+Shift+回车键：上屏 comment
+    BackSpace: revert                     # 退格键：向前删除（撤消上次输入）
+    Delete: delete                        # Delete 键：向后删除
+    Control+BackSpace: back_syllable      # Ctrl+退格键：删除一个音节
+    Control+Delete: delete_candidate      # Ctrl+Delete键：删除或降权候选项
+    Escape: cancel                        # Esc 键：取消输入
+
+# 在边界按音节移动，在音节内部按字符移动  rewind , forward
+# 按字符移动（循环）       left_by_char , right_by_char
+# 按字符移动（不循环）     left_by_char_no_loop , right_by_char_no_loop
+# 按音节跳转（循环）       left_by_syllable , right_by_syllable
+# 按音节跳转（不循环）     left_by_syllable_no_loop , right_by_syllable_no_loop
+navigator:
+  bindings:
+    Left: left_by_char_no_loop
+    Right: right_by_char_no_loop
+    Shift+Left: left_by_syllable
+    Shift+Right: right_by_syllable
+
+# ↓===== 输入历史 =====
+history:
+  input: ;r
+  size: 1
+  initial_quality: 2000
+  
+
+################################ ↓Lua配置###########################
+# ↓===== super_comment_preedit.lua =====
+# ↓preedit 配置:级注释模块
+super_comment:                      # 超级注释模块，子项配置 true 开启，false 关闭
+  candidate_length: 1               # 候选词辅助码提醒的生效长度，0为关闭  但同时清空其它，应当使用上面开关来处理
+  corrector_type: "〔comment〕"     # 随意更换左右括号，比如"〔comment〕" 不加括号为无括号，comment占位不能动
+  tone_isolate: true  # 是否将数字声调从转换后拼音中隔离出来（true=隔离， false 直接参与转换）例如：nǐ3
+  convert_abbrev_preedit: false  #单音节简码是否转换为全拼读音
+# ↓标记配置：标记符号
+  cand_type:
+    user_phrase: "✦"         # 用户词典：⋆💎✵〠❇✦✧💦🌟🚨🔥❤️🍓⁺
+    sentence: "☁"           # 系统造句：∞☯☁💫💥☄️📌
+    phrase: ""
+    table: ""
+    user_table: ""             #
+    completion: ""
+    abbrev: "⚡"                 # 简码库：⚡️
+    predict: ""                  # 预测注释提示：›
+    fallback: "~"
+
+# ↓===== super_processor.lua =====
+# ↓重复限制、退格限制、声调回退、以词定字
+super_processor:
+  enable_backspace_limit: true      # 开启/关闭退格限制
+  enable_seg_loop: true             # 开启/关闭分词符（'）循环
+  enable_tone_fallback: true        # 启用声调回退
+  enable_predict_space: false       # 启用联想空格打断，直接上屏空格并清空联想，对齐大厂
+  kp_number_mode: auto             # 小键盘模式(auto / compose / select) (auto: 输入中 push，空闲时 commit（默认） / compose : 小键盘数字始终不上屏参与编码；
+  limit_repeated: "8,40"                  # 格式："最大重复声母数,最大候选字数"
+  select_character: "[,]"                  # 开启以词定字，自动拆解第一位上屏首字，第二位上屏尾字【 [ ➛第一个字；] ➛最后一个字】
+  # 下面这些写法都支持：
+  # select_character: "[,]"                      # [ 上屏首字，] 上屏尾字（推荐）
+  # select_character: "bracketleft, bracketright"  # [ 上屏首字，] 上屏尾字（英文全拼）
+
+# ↓===== context_reorder.lua =====
+# ↓Lua 调频
+context_reorder:
+  db_name: lua/py/context_reorder       # 数据库名称（默认 context_reorder，将生成 context_reorder.userdb 文件夹）
+  enable_fallback_reorder: false
+  context_timeout: 5000           # 上文超时时间毫秒
+  custom_classifiers:            # 数字后量词调频，如平时chuan传，输入数字后，首选为串，结果如：1串，想关闭清空列表即可
+    - 个只名位口头匹条群批伙多         # 人物动物
+    - 张把件台部块根颗粒滴片朵面扇顶栋座所辆艘架盏支枝杆 # 物品建筑
+    - 双对副套打串束排阵堆叠摞扎     # 成组集合
+    - 杯瓶盒包份碗锅盆桶袋罐盘       # 包装容器
+    - 次场局回趟顿番遍声项宗桩款步招  # 动作事件
+    - 年月天周岁秒分刻代期届任夜季    # 时间周期
+    - 本册篇首句段卷幅节堂门帖字行    # 文化作品
+    - 米寸尺里斤两吨克升元角毛笔百千万亿     # 度量货币
+
+# ↓===== super_tips.lua =====
+# ↓Lua Tips 配置项 
+super_tips:
+  tips_key: "comma"         # 默认是逗号，key英文单词不清楚去default找
+  files:                       # 自定义数据文件列表（可选，不配置则使用默认文件）
+    - lua/data/tips_show.txt      # 仍可保留默认文件
+    #- lua/data/my_tips.txt        # 用户自定义文件
+  disabled_types:
+    - "禁用类型A"
+    - "禁用类型B"
+    # 禁用的 tips 类型，初始化 tips 数据库的时候会直接忽略相关规则，修改部署后生效
+    # 可选项为：偏旁，符号，化学式，时间，符号，组字，翻译，表情，货币，车牌, 单位
+
+# ↓===== super_symbols.lua =====
+# ↓ super_symbols 配置项 
+  prefix_sym: "/sym"      # sym精确前缀，配合 . 触发，如 /sym.arrow.r.double
+  prefix_emoji: "/emoji"    # emoji 精确前缀
+  max_candidates: 30         # 最大候选数
+  data_sym: "lua/data/codex_sym.txt"
+  data_emoji: "lua/data/codex_emoji.txt"
+
+# ↓===== force_upper_aux.lua =====
+# ↓固定候选的快捷键，原理是用双大写字母定字,能用组合键能用符号Tab等，按一下固定当前可见候选，按两下固定N-1个字状态下记录的字
+force_upper_aux:
+  hotkey: "F1"  #用来固定候选的快捷键 period ➛。
+  symbol: "›" #用来替代双大写字母辅助的preedit视觉拉长的问题
+
+# ↓===== super_comment_preedit.lua =====
+# ↓常规状态下数字转换成相应的字符，由超级preedit接管
+tone_preedit:
+  "7": "¹"
+  "8": "²"
+  "9": "³"
+  "0": "⁴"
+  
+# ↓===== super_sequence.lua =====
+# ↓Lua 配置：手动排序的快捷键，不要用方向键，各种冲突，一定要避免冲突
+super_sequence:                   # 不要用方向键，各种冲突，一定要避免冲突
+  db_name: "lua/py/sequence"
+  up: "Control+j"       # 上移
+  down: "Control+k"     # 下移
+  reset: "Control+l"    # 重置
+  pin: "Control+p"      # 置顶 
+
+# ↓===== super_replacer.lua =====
+# ↓Lua 配置: 替代OpenCC的处理器
+super_replacer:
+  comment_format: "〔%s〕"
+  chain: true   #true表示流水线作业，上一个option产出交给下一个处理，典型的s2t>t2hk=s2hk，false就是并行，直接用text转换
+  rules:
+# ↓===== 单字拆分注释 =====
+    - option: chaifen_switch
+      cand_type: chaifen
+      mode: comment
+      tags: [abc]
+      prefix: "_cf_"
+      files: 
+        - lua/data/chaifen.txt
+    # 场景2：输入 'hello' -> 显示 'hello 〔你好 | 哈喽〕'
+    - option: english_chinese
+      mode: append        # <--- 添加注释模式
+      comment_mode: none
+      tags: [abc]
+      prefix: "_en_"
+      files:
+        - lua/data/english_chinese.txt
+    # 场景3：用于常驻的直接替换 option: true
+    - option: true
+      mode: append         # <--- 新增候选模式
+      comment_mode: none
+      tags: [abc]
+      prefix: "_ot_"
+      files:
+        - lua/data/others.txt
+    - option: true
+      mode: append
+      sentence: true
+      tags: [abc]
+      prefix: "_ling_"
+      files:
+        - lua/data/sentence.txt
+    - option: true  # 英文简码用于应对abbrev状态下table跑到前面的问题
+      mode: abbrev
+      tags: [abc]
+      prefix: "_enabb_"
+      abbrev_rule: "1,3"
+      files:
+        - lua/data/en_abbrev.txt
+
+# ↓===== super_filter.lua =====
+# ↓Lua 配置: 自定义字集过滤 （影响范围）在8105基础上你可以通过黑白名单微调你自己的字符集过滤清单，主数据库位于lua/charset.bin不可编辑
+# a：通用规范汉字表；b：GB2312；g：GBK；j：简体,OpenCC (t2s)；c：兼容区汉字
+# f：通用繁体,OpenCC (s2t)；T：Big5,(台港澳常用)；h,香港繁体, OpenCC (s2hk)；t,台湾繁体, OpenCC (s2tw)
+# u,基本区,U+4E00 - U+9FFF；A-I：扩展 A-I 区,U+3400 及各扩展区 (支持到 Ext-I)
+#  通过黑白名单微调你自己每个开关下面的字符集过滤清单，主数据库位于lua/data/charset.reverse.bin不可编辑
+# 可以按上面提到的规则代号在base处填写上基础集，还可以在每一个开关的开白名单设置微调数据，就像默认添加的字符集过滤在8105基础上新增了一些
+# 可以定义多个开关，多个开启状态的开关求并集，比如charset_filter开着，s2hk也开着，那么就会显示这两个集合的所有汉字
+# 优雅的地方在于s2hk开着，charset_filter关着 我们照样能使用 港繁能用到的所有字，是真正的本体，无关字会被过滤，而当都开着则是享受简体转换成繁体的后的结果
+# 真正的兼容了简繁转换与字符集过滤的矛盾，还能满足多种自定义需求，在开关增加类别，并在charset下面新增option类去选择按照字区去过滤，等多种组合方式
+charset:
+  - option: charset_filter
+    base: a  #可以填入多个类别如aj
+    addlist:
+      - "娭毑诶濛硷氽尛躝〇冇吔咗囧屌鲶芶咲畑垅𰻝𰻞龍朙"
+    blacklist: []
+  - option: s2t
+    base: fa
+    addlist: []
+    blacklist: []
+  - option: s2hk
+    base: ha
+    addlist: []
+    blacklist: []
+  - option: s2tw
+    base: ta
+    addlist: []
+    blacklist: []
+
+# ↓===== shijian.lua =====
+# ↓Lua 配置: 日期、时间、星期、ISO 8601、时间戳的触发关键字
+#shijian:仅支持修改前缀，为了固定习惯，后两码写死，如有需求lua中修改
+#时间：osj 或者 /sj
+#日期：orq 或者 /rq
+#农历：onl 或者 /nl
+#星期：oxq 或者 /xq
+#今年第几周：oww 或者 /ww
+#节气：ojq 或者 /jq
+#日期+时间：odt 或者 /dt
+#时间戳：ott 或者 /tt
+#大写N日期：N20250315 或者N0312不带年
+#节日：ojr 或者 /jr
+#问候模板：/day 或者 oday
+# 通用日期时间格式化函数（供 /rq、/sj、/dt、N0101、N20150101 场景复用）
+# 支持转义：
+#   \X       —— 转义单个字符 X，按字面量输出（如 \Y \m \H 等）
+#   [[...]]  —— 区块整体按字面量输出
+#
+# 约定占位符：
+# 【日期】
+#   Y  四位年份           0000-9999  例：2025
+#   y  两位年份           00-99      例：25
+#   m  月（前导零）        01-12      例：02
+#   n  月（不带前导零）     1-12       例：2
+#   d  日（前导零）        01-31      例：09
+#   j  日（不带前导零）     1-31       例：9
+#
+# 【时间】
+#   H  24小时（前导零）   00-23      例：08
+#   G  24小时（不带零）   0-23       例：8
+#   I  12小时（前导零）   01-12      例：08
+#   l  12小时（不带零）   1-12       例：8   （注意是小写 L）
+#   M  分钟（前导零）     00-59      例：05
+#   S  秒（前导零）       00-59      例：09
+#   p  am/pm（小写）     am / pm
+#   P  AM/PM（大写）     AM / PM
+# 【时区】
+#   O  带冒号格式        +08:00、-04:30、+05:45
+#   o  不带冒号格式      +0800、-0430、+0545
+#   A  中文时段    凌晨 / 上午 / 中午 / 下午 / 晚上
+date_formats:
+  - "Y年m月d日"
+  - "Y-m-d"
+  - "Y/m/d"
+  - "Y.m.d"
+  - "Ymd"
+  - "Y年n月j日"
+  - "y年n月j日"
+  - "n月j日"
+time_formats:
+  - "H:M"
+  - "H点M分"
+  - "H:M:S"
+  - "H时M分S秒"
+  - "AI:M"
+  - "I:M P"
+datetime_formats:
+  - "Y-m-d H:M:S"
+  - "Y-m-dTH:M:S O"
+  - "YmdHMS"
+  - "Y年m月d日 H点M分"
+  - "y/m/d I:M p"
+english_date_formats:
+  - "B j, Y"
+  - "j b Y"
+  - "Y-m-d"
+# ↓===== 符号快打 =====
+# a/、单字母组合，触发预设编码自动上屏快符，支持将值设为"repeat" 以支持对应按键重复上屏功能，custom>schema>lua最终合并键值
+# 现在就支持26字母快符，结合成对符号输入，这边的压力小一些
+quick_symbol_text:
+  trigger: "^([a-z])/$"
+  symkey:
+    q: "repeat"
+    w: "？"
+    e: "（"
+    r: "）"
+    t: "~"
+    y: "·"
+    u: "『"
+    i: "』"
+    o: "〖"
+    p: "〗"
+    a: "！"
+    s: "……"
+    d: "、"
+    f: "“"
+    g: "”"
+    h: "‘"
+    j: "’"
+    k: "【"
+    l: "】"
+    z: "。”"
+    x: "？”"
+    c: "！”"
+    v: "——"
+    b: "%"
+    n: "《"
+    m: "》"
+
+# ↓通过在有候选的情况下，通过末尾检测到形如\a来触发为第一候选进行成对符号包裹例如nihao\c 候选[你好]
+# ↓trigger只能设置为单符号，因为按下一次锁定第一候选，按下映射开始包裹符号pro用户不能设置为/
+# ↓两个字符可以不用|默认前后分割，需要明确区分前后的使用|分割，可以有一侧为空，不可以使用多个||
+paired_symbols:
+  trigger: "\\"  #(注意反斜杠这是转义写法\\使用时\单反斜杠即可)
+  symkey:
+# ↓===== 基本括号与引号 =====
+# ↓单字母：常用成对括号/引号（每项恰好两个字符）
+    a: "【】"        # 黑方头括号
+    b: "[]"       # 方括号
+    c: "❲❳"        # 双大括号 / 装饰括号
+    d: "〔〕"       # 方头括号
+    e: "⟮⟯"        # 小圆括号 / 装饰括号
+    f: "⟦⟧"        # 双方括号 / 数学集群括号
+    g: "「」"       # 直角引号
+    # h: 预留用于 Markdown 一级标题
+    i: "『』"       # 双直角引号
+    j: "<>"        # 尖括号
+    k: "《》"       # 书名号（双）
+    l: "〈〉"       # 书名号（单）
+    m: "‹›"        # 法文单书名号
+    n: "«»"        # 法文双书名号
+    o: "⦅⦆"         # 白圆括号
+    p: "⦇⦈"        # 白方括号
+    q: "()"        # 圆括号
+    r: "|儿"        #儿化候选
+    s: "［］"       # 全角方括号
+    t: "⟨⟩"        # 数学角括号
+    u: "〈〉"       # 数学尖括号
+    v: "〖〗"       # 装饰花括号
+    w: "（）"       # 全角圆括号
+    x: "｛｝"       # 全角花括号
+    y: "⟪⟫"        # 双角括号
+    z: "{}"        # 花括号
+
+    # ===== 扩展括号族 / 引号 =====
+    dy: "''"        # 英文单引号
+    sy: "\"\""      # 英文双引号
+    zs: "“”"        # 中文弯双引号
+    zd: "‘’"        # 中文弯单引号
+    fy: "``"        # 反引号
+
+    # ===== 双字母括号族 =====
+    aa: "【】"      # 双中括号  〚〛
+    bb: "[]"      # 双中括号（小）〘〙
+    cc: "〚〛"      # 双中括号（重复，可用于 Lua 匹配） ❨❩
+    dd: "〘〙"      # 小圆括号装饰   ❨❩
+    ee: "❨❩"      # 小圆括号装饰  ❪❫
+    ff: "❬❭"      # 小尖括号装饰
+    gg: "「」"      # 双弯方括号  ⦉⦊
+    fa: "⦋⦌"      # 双弯方括号
+    ii: "⦍⦎"      # 双弯方括号
+    jj: "⦏⦐"      # 双弯方括号
+    kk: "⦑⦒"      # 双弯方括号
+    ll: "❮❯"      # 小尖括号装饰
+    mm: "⌈⌉"      # 上取整 / 数学符号
+    nn: "⌊⌋"      # 下取整 / 数学符号
+    oo: "⦗⦘"      # 双方括号装饰（补齐）
+    pp: "⦙⦚"      # 双方括号装饰（补齐）
+    qq: "⟬⟭"      # 小双角括号
+    rr: "❴❵"      # 花括号装饰
+    ss: "⌜⌝"      # 数学上角符号
+    tt: "⌞⌟"      # 数学下角符号
+    uu: "⸢⸣"      # 装饰方括号
+    vv: "⸤⸥"      # 装饰方括号
+    ww: "﹁﹂"      # 中文书名号 / 注释引号
+    xx: "﹃﹄"      # 中文书名号 / 注释引号
+    yy: "⌠⌡"      # 数学 / 程序符号
+    zz: "⟅⟆"      # 数学 / 装饰括号
+
+    # ===== Markdown / 标记 =====
+    md: "**|**"       # Markdown 粗体
+    jc: "**|**"       # 加粗
+    it: "__|__"       # 斜体
+    st: "~~|~~"       # 删除线
+    eq: "==|=="       # 高亮
+    ln: "`|`"         # 行内代码
+    cb: "```|```"     # 代码块
+    qt: "> |"         # 引用
+    ul: "- |"         # 无序列表项
+    ol: "1. |"        # 有序列表项
+    lk: "[|](url)"    # 链接
+    im: "![|](img)"   # 图片
+    h: "# |"          # 一级标题
+    hh: "## |"        # 二级标题
+    hhh: "### |"      # 三级标题
+    hhhh: "#### |"    # 四级标题
+    sp: "\\|"         # 反斜杠转义
+    br: "|  "         # 换行
+    cm: "<!--|-->"    # 注释
+
+    # ===== 运算与标记符 =====
+    pl: "++"
+    mi: "--"
+    sl: "//"
+    bs: "\\\\"
+    at: "@@"
+    dl: "$$"
+    pc: "%%"
+    an: "&&"
+    cr: "^^"
+    cl: "::"
+    sc: ";;"
+    ex: "!!"
+    qu: "??"
+    sb: "sb"
+
+
