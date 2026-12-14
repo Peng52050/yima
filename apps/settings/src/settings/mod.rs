@@ -29,7 +29,7 @@ use yima_download::dicts::DictIndex;
 use yima_platform::{Appearance, Config};
 use yima_render::{TextSizes, Theme, ThemeLibrary};
 
-use crate::jobs::cloud_test::CloudTest;
+use crate::jobs::connection_check::CloudTest;
 use crate::jobs::dict_index::Shelf;
 use crate::jobs::download::{OfflineModelJob, cache_dir, downloads_dir};
 use crate::jobs::export::ExportJob;

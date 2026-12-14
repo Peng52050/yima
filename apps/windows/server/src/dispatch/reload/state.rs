@@ -31,7 +31,18 @@ pub struct DataDirs {
     pub bundled_schemes: Option<PathBuf>,
 }
 
+type SymbolFiles = [Option<(Option<SystemTime>, u64)>; 2];
+
 impl DataDirs {
+    /// 符号表在 schemes 根下，辅码扫描只遍历各方案子目录。
+    pub(super) fn symbol_snapshot(&self) -> SymbolFiles {
+        [yima_core::SYMBOLS_BIN_FILE, "symbols.yaml"].map(|name| {
+            let path = self.user.as_ref()?.root().join("schemes").join(name);
+            let meta = std::fs::metadata(path).ok()?;
+            Some((meta.modified().ok(), meta.len()))
+        })
+    }
+
     /// 辅码码表从哪几处找。
     pub(in crate::dispatch) fn aux_sources(&self) -> AuxCodeSources {
         AuxCodeSources {
@@ -108,6 +119,8 @@ pub(crate) struct ConfigReload {
     /// 上次看到的码表文件快照（逐文件 mtime + 长度）：设置页刚导入一张表、或手工拷进半个
     /// `.qj` 后补全，都靠它即时生效。
     pub(super) code_files: Vec<(PathBuf, Option<SystemTime>, u64)>,
+
+    pub(super) symbol_files: SymbolFiles,
 
     /// 上次看到的形码词库快照：变了就按当前配置重装形码方案。
     pub(super) code_word_files: Vec<(PathBuf, Option<SystemTime>, u64)>,

@@ -21,6 +21,8 @@ use crate::vocabulary::{Filter, Format, Sort, View};
 #[derive(Debug, Clone)]
 pub enum Message {
     Page(PageId),
+    /// 复制一个标记到剪贴板，配置保持不变。
+    CopyMarker(&'static str),
     /// 工具栏的前后箭头：回到上一个看过的页、再走回来。
     Back,
     Forward,

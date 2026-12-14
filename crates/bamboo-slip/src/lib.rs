@@ -36,6 +36,7 @@ pub use fonts::{FontLibrary, UiFont};
 #[cfg(feature = "host")]
 pub use host::{
     HostError, ParentWindow, TITLEBAR, WindowOptions, run as run_window, set_clipboard,
+    try_set_clipboard,
 };
 pub use scene::{BoxPaint, Effect, EffectKind, Fill, Icon, NineSlice, Scene, SliceRepeat, Visual};
 pub use stage::{Painted, Stage};

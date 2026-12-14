@@ -406,6 +406,14 @@ impl App for Settings {
             | Message::VocabularyRemove(_)
             | Message::VocabularyClear
             | Message::VocabularyExport(_) => self.vocabulary_message(message),
+            Message::CopyMarker(symbol) => {
+                let feedback = if bamboo_slip::try_set_clipboard(symbol) {
+                    crate::i18n::tr_args("candidates.marker_copied", &[("symbol", &symbol)])
+                } else {
+                    tr("candidates.marker_copy_failed").to_owned()
+                };
+                self.notice = Some(("marker-copy", feedback));
+            }
             Message::Edit(id, edit) => {
                 if id == FieldId::VocabularySearch
                     && let Some(vocabulary) = self.vocabulary.as_mut()

@@ -1,5 +1,5 @@
 //! 分号 `;` 词库引导表（从 `user/schemes/pinyin_phrase.txt` 加载）与 `R / U / N / V` 大写字母引导：
-//! - 去除内置万象 `/` 快捷符号，改为读取用户词库（如 `pinyin_phrase.txt`）中 `;` 开头的编码；
+//! - 符号优先读取用户表；便携包未附表时提供少量基本符号。分号词库独立加载。
 //! - 当词库中定义了 `;` 引导码（如 `；\t;;\t0`、`@\t;a\t0`、`@126.com\t;ae\t0`）时优先词库设定：
 //!   唯一精确匹配且无更长前缀时（如 `;;`）可直接上屏 `；`，否则列出精确与前缀候选。
 
@@ -19,6 +19,7 @@ pub(super) struct SemicolonPhrases {
 
 /// 符号引导二进制文件魔数与默认文件名（存放在 `user/schemes/symbols.ymsym`）。
 pub const SYMBOLS_BIN_FILE: &str = "symbols.ymsym";
+const BASIC_SYMBOLS: &str = "'/jt': ['→', '←', '↑', '↓']\n'/xh': ['★', '☆']\n'/dh': ['✓', '✗']\n";
 const SYMBOLS_BIN_MAGIC: &[u8; 8] = b"YMSYM001";
 
 /// 可自定义引导符的符号表（从 `user/schemes/symbols.ymsym` 或 `symbols.yaml` 加载，默认引导符 `/`）。
@@ -45,7 +46,11 @@ impl SymbolGuide {
         if let Some(guide) = Self::load_bin(&bin) {
             return guide;
         }
-        Self::load(&schemes_dir.join("symbols.yaml"))
+        let yaml = schemes_dir.join("symbols.yaml");
+        if matches!(bin.try_exists(), Ok(false)) && matches!(yaml.try_exists(), Ok(false)) {
+            return Self::parse(BASIC_SYMBOLS);
+        }
+        Self::load(&yaml)
     }
 
     pub(super) fn load_bin(path: &Path) -> Option<Self> {
@@ -129,7 +134,7 @@ impl SymbolGuide {
     /// 去掉前导 `/`（或 `;`）存储以便自由替换引导符。
     pub(super) fn parse(text: &str) -> Self {
         let mut entries: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for raw in text.lines() {
+        for raw in text.trim_start_matches('\u{feff}').lines() {
             let line = raw.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
@@ -486,11 +491,21 @@ impl Engine {
     }
 
     pub fn has_symbol_guide(&self) -> bool {
+        let Some(key) = self.symbol_guide.trigger() else {
+            return false;
+        };
+        // 和 Windows 按键分派保持一致，不能把注音或方案本身的编码解释成引导符。
         self.symbol_guide.is_available()
+            && !(self.zhuyin && matches!(key, '-' | ';' | ',' | '.' | '/'))
+            && !self
+                .code
+                .as_ref()
+                .is_some_and(|s| s.table.has_extra_key(key))
+            && !(key == ';' && self.has_semicolon_phrases())
     }
 
     pub fn in_symbol_guide(&self) -> bool {
-        self.symbol_guide.is_active(self.composition.scope())
+        self.has_symbol_guide() && self.symbol_guide.is_active(self.composition.scope())
     }
 
     pub(super) fn query_symbol_guide(
@@ -586,6 +601,16 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_symbol_defaults_and_bom() {
+        let mut guide = SymbolGuide::parse(BASIC_SYMBOLS);
+        assert_eq!(guide.entries["jt"], ["→", "←", "↑", "↓"]);
+        guide.set_trigger(None);
+        assert!(!guide.is_active("/jt"));
+        let imported = SymbolGuide::parse("\u{feff}'/jt': ['⇒']\n");
+        assert_eq!(imported.entries["jt"], ["⇒"]);
+    }
 
     #[test]
     fn parses_pinyin_phrase_semicolon_entries_and_commits_double_semicolon() {

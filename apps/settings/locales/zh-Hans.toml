@@ -132,6 +132,12 @@ off = "不启用"
 vietnamese = "越南语"
 
 [candidates]
+marker_picker = "可复制的标记"
+marker_copy = "点击符号复制，再粘贴到下方任一标记栏。"
+marker_copied = "已复制 {symbol}，可粘贴到下方标记栏。"
+marker_copy_failed = "未能写入剪贴板，请重试。"
+marker_show = "显示候选来源标记"
+marker_help = "标记区分候选来源。清空某一栏即可隐藏该类标记。"
 page_size = "每页候选数"
 translation = "译文"
 translation_info = "选「不显示」时生词标记也一起关掉"
@@ -703,6 +709,8 @@ bad_index = "词库清单读不懂：{error}"
 index_too_new = "词库清单是新格式，要先更新输入法"
 
 [cloud_test]
+interrupted = "连接测试已中断"
+unavailable = "请求失败，请检查服务地址、模型和凭据"
 ok = "连接正常：{model} 在 {ms} ms 内回复"
 failed = "连接失败：{error}"
 no_key = "还没有填 API 密钥"

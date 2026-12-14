@@ -1,6 +1,6 @@
 //! 「候选」页：每页几个、译文、输出字形、拼音行声调，候选后面的 emoji / 颜文字 / 符号，排序（学习、本地整句模型），英文词。
 
-use bamboo_slip::taffy::{AlignItems, FlexDirection, JustifyContent, NodeId, Style};
+use bamboo_slip::taffy::{AlignItems, Dimension, FlexDirection, FlexWrap, JustifyContent, NodeId, Style};
 use bamboo_slip::{
     Branch, Button, RenderError, SettingRow, Stepper, TextField, Ui, Visual, group, paragraph,
     section_title,
@@ -173,8 +173,8 @@ pub fn candidates(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
     let sc_enabled = toggle_info(
         ui,
         page,
-        "显示候选来源标记",
-        Some("在候选词旁标出用户造词（★）与个人词库（◈）来源，各项可自定义（清空即隐藏）"),
+        tr("candidates.marker_show"),
+        Some(tr("candidates.marker_help")),
         ("super_comment", "enabled"),
         sc.enabled,
         false,
@@ -264,8 +264,17 @@ pub fn candidates(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
     let sc_branch = branch(ui, page, "super-comment", sc_enabled, |ui| {
         let scale_pct = (sc.clamped_scale() * 100.0).round() as i64;
         let opacity_pct = (sc.clamped_opacity() * 100.0).round() as i64;
+        // 窄窗口下让标题独占一行，给数值控件和输入框预留完整宽度。
+        let marker_row = |label| {
+            let row = SettingRow::new(label);
+            if page.content_width < page.px(430.0) {
+                row.stacked()
+            } else {
+                row
+            }
+        };
         let mut children = vec![
-            SettingRow::new("来源标记位置")
+            marker_row("来源标记位置")
                 .control(choice(
                     ui,
                     page,
@@ -282,7 +291,7 @@ pub fn candidates(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
                     |val| Message::set("super_comment", "marker_position", val),
                 )?)
                 .build(ui, theme)?,
-            SettingRow::new("标记大小缩放")
+            marker_row("标记大小缩放")
                 .info("相对候选字的缩放比例（40%–100%，默认 65%，减小视觉干扰）")
                 .control(
                     bamboo_slip::Stepper::new(&format!("{scale_pct}%"))
@@ -304,7 +313,7 @@ pub fn candidates(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
                         )?,
                 )
                 .build(ui, theme)?,
-            SettingRow::new("标记不透明度")
+            marker_row("标记不透明度")
                 .info("20%–100%，默认 75%")
                 .control(
                     bamboo_slip::Stepper::new(&format!("{opacity_pct}%"))
@@ -327,30 +336,43 @@ pub fn candidates(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
                 )
                 .build(ui, theme)?,
         ];
-        // 内置 21 符号快捷面板：点击直接填入用户造词标记（也可任意手填其他分类）
-        let mut sym_buttons = Vec::new();
-        for &sym in yima_platform::BUILTIN_MARKER_SYMBOLS {
-            sym_buttons.push(bamboo_slip::Button::new(sym).build(
+        // 符号区单独占一行，实际宽度由卡片内边距和缩放决定。
+        let mut buttons = Vec::with_capacity(yima_platform::BUILTIN_MARKER_SYMBOLS.len());
+        for &symbol in yima_platform::BUILTIN_MARKER_SYMBOLS {
+            let button = Button::new(symbol).build(
                 ui,
                 theme,
-                ("marker-sym", sym),
-                Message::set("super_comment", "user_phrase_marker", sym),
-            )?);
+                ("marker-sym", symbol),
+                Message::CopyMarker(symbol),
+            )?;
+            ui.scene().restyle(button, |style| {
+                style.size.width = Dimension::length(page.px(40.0));
+                style.size.height = Dimension::length(page.px(36.0));
+                style.justify_content = JustifyContent::CENTER;
+                style.padding.left = bamboo_slip::taffy::LengthPercentage::length(0.0);
+                style.padding.right = style.padding.left;
+            })?;
+            buttons.push(button);
         }
-        let sym_row = ui.scene().node(
-            bamboo_slip::taffy::Style {
-                flex_direction: bamboo_slip::taffy::FlexDirection::Row,
-                flex_wrap: bamboo_slip::taffy::FlexWrap::Wrap,
-                gap: page.gap(4.0),
-                ..bamboo_slip::taffy::Style::default()
+        let palette = ui.scene().node(
+            Style {
+                flex_direction: FlexDirection::Row,
+                flex_wrap: FlexWrap::Wrap,
+                gap: page.gap(6.0),
+                ..Style::default()
             },
-            bamboo_slip::Visual::Group,
-            &sym_buttons,
+            Visual::Group,
+            &buttons,
         )?;
+        let feedback = match &page.settings.notice {
+            Some(("marker-copy", text)) => text.as_str(),
+            _ => tr("candidates.marker_copy"),
+        };
         children.push(
-            SettingRow::new("内置符号快捷选择")
-                .info("21 个内置精选符号，点击一键设为用户造词标记")
-                .control(sym_row)
+            SettingRow::new(tr("candidates.marker_picker"))
+                .detail(feedback)
+                .stacked()
+                .control(palette)
                 .build(ui, theme)?,
         );
         for (id, label, placeholder) in [
@@ -375,7 +397,7 @@ pub fn candidates(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
                         Some(Message::Cancel(id)),
                     )?;
                 children.push(
-                    SettingRow::new(label)
+                    marker_row(label)
                         .control(input)
                         .build(ui, theme)?,
                 );

@@ -239,7 +239,7 @@ impl Engine {
         if self.semicolon_phrases.is_active(keys) {
             return Ok(self.query_semicolon_phrases(keys, rest, start));
         }
-        if self.symbol_guide.is_active(keys) {
+        if self.has_symbol_guide() && self.symbol_guide.is_active(keys) {
             return Ok(self.query_symbol_guide(keys, rest, start));
         }
         if self.letter_guide_runv

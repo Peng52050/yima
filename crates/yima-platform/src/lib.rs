@@ -15,6 +15,7 @@ pub mod glyph_locale;
 mod i18n;
 pub mod input_indicator;
 pub mod logs;
+#[cfg(windows)]
 pub use yima_ipc::pipe;
 pub mod pronunciations;
 pub use yima_ipc::protocol;

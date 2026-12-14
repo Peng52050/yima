@@ -129,6 +129,7 @@ impl Router {
     ) {
         let last_mtime = mtime(&config_path);
         let code_files = dirs.code_snapshot();
+        let symbol_files = dirs.symbol_snapshot();
         let code_word_files = dirs.code_word_snapshot();
         let dictionary_files = dirs.dict_snapshot();
         let glossary_files = dirs.glossary_snapshot();
@@ -144,6 +145,7 @@ impl Router {
             root,
             dirs,
             code_files,
+            symbol_files,
             code_word_files,
             last_mtime,
             applied_predict: config.predict.clone(),
@@ -171,6 +173,16 @@ impl Router {
             return;
         }
         reload.last_check = Instant::now();
+        // 只换符号表，不重新加载方案。组字时保留快照，下一次空闲轮询再应用。
+        if self.engine.composition().is_empty() {
+            let current = reload.dirs.symbol_snapshot();
+            if current != reload.symbol_files {
+                if let Some(user) = &reload.dirs.user {
+                    self.engine.reload_symbols_dir(&user.root().join("schemes"));
+                }
+                reload.symbol_files = current;
+            }
+        }
         if let Some(updates) = &reload.updates {
             updates.poll(&reload.update);
         }
@@ -507,11 +519,6 @@ impl Router {
         }
         tracing::info!(count = tables.len(), "辅码码表已重装");
         self.engine.set_aux_codes(tables);
-        if let Some(reload) = &self.reload
-            && let Some(user) = &reload.dirs.user
-        {
-            self.engine.reload_symbols_dir(&user.root().join("schemes"));
-        }
     }
 }
 

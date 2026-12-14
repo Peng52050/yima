@@ -15,12 +15,25 @@ fn clipboard() -> &'static Mutex<Option<arboard::Clipboard>> {
 
 /// 把文字放上剪贴板（输入框的复制、剪切）。
 pub fn set_clipboard(text: &str) {
-    if let Ok(mut guard) = clipboard().lock()
-        && let Some(board) = guard.as_mut()
-        && let Err(error) = board.set_text(text)
-    {
-        tracing::warn!(%error, "写剪贴板失败");
+    let _ = try_set_clipboard(text);
+}
+
+/// 写入纯文本，向需要显示操作结果的界面报告是否成功。
+pub fn try_set_clipboard(text: &str) -> bool {
+    let Ok(mut guard) = clipboard().lock() else {
+        return false;
+    };
+    // 上次初始化失败时允许用户在恢复剪贴板服务后直接重试。
+    if guard.is_none() {
+        *guard = arboard::Clipboard::new().ok();
     }
+    let Some(board) = guard.as_mut() else {
+        return false;
+    };
+    board
+        .set_text(text)
+        .inspect_err(|error| tracing::warn!(%error, "写剪贴板失败"))
+        .is_ok()
 }
 
 /// 剪贴板上的文字；没有文字或读不了为 `None`。

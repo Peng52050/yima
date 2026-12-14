@@ -132,6 +132,12 @@ off = "Disabled"
 vietnamese = "Vietnamese"
 
 [candidates]
+marker_picker = "Copy a marker"
+marker_copy = "Select a symbol to copy, then paste it into any marker field below."
+marker_copied = "Copied {symbol}. Paste it into a marker field below."
+marker_copy_failed = "Clipboard unavailable. Please try again."
+marker_show = "Show candidate source markers"
+marker_help = "Markers identify candidate sources. Clear a field to hide that marker."
 page_size = "Candidates per page"
 translation = "Translation"
 translation_info = "Choosing “Hidden” also turns off new-word marks"
@@ -703,6 +709,8 @@ bad_index = "Couldn't read the dictionary list: {error}"
 index_too_new = "The dictionary list uses a newer format; update Yima first"
 
 [cloud_test]
+interrupted = "Connection test interrupted"
+unavailable = "Request failed. Check the service URL, model and credentials."
 ok = "Connected: {model} replied within {ms} ms"
 failed = "Connection failed: {error}"
 no_key = "No API key entered yet"

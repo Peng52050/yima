@@ -149,7 +149,7 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
     )?));
     let sym_on = general.symbol_guide_key().is_some();
     let sym_toggle = SettingRow::new("符号引导")
-        .info("读取 user\\schemes\\symbols.ymsym（或 symbols.yaml），按引导符输入符号（默认 /，展开可自定义引导符或导入文件）")
+        .info("Windows 下输入 /jt 选箭头。可修改引导键或导入符号表，未安装符号表时使用基本符号。")
         .control(crate::view::parts::controls::switch(page, sym_on).build(
             ui,
             theme,
