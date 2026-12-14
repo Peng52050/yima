@@ -60,6 +60,8 @@ pub struct InputSettings {
     pub commit_make_word: Option<KeyCombo>,
     #[serde(default)]
     pub toggle_tips: Option<KeyCombo>,
+    #[serde(default)]
+    pub toggle_ding_mode: Option<KeyCombo>,
 }
 
 fn english_candidates_default() -> bool {
@@ -96,6 +98,7 @@ impl Default for InputSettings {
             zhuyin: false,
             commit_make_word: None,
             toggle_tips: None,
+            toggle_ding_mode: None,
         }
     }
 }

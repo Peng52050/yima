@@ -334,7 +334,7 @@ animations = true
 # 玻璃态系统模糊材质（Windows 11 亚克力 / macOS 液态玻璃），开启时对候选窗、状态条、符号面板垫系统毛玻璃
 glass_backdrop = true
 # 玻璃态底色不透明度（百分比，20–95），数值越低越通透
-glass_opacity = 72
+glass_opacity = 82
 # 高占比紧凑候选面板：收紧内边距、行高与页码留白，进一步提升候选词在面板中的显示占比
 compact_panel = true
 # 组句中的拼音显示在哪：both 行内和候选窗口 / inline 只在行内 / window 只在候选窗口（应用里不放 marked text）
@@ -538,8 +538,8 @@ disabled = []
 [model]
 # 本地模型：在本机给整句候选重新排序或直接造句，全程离线；停顿后几十毫秒生效。缺省关，只用词库统计
 enabled = false
-# 用哪个：tongbian 含章·通变（按拼音造句）/ zhiyi 知意（按前文挑首选）；先在设置的「实验功能」里下载（Linux 随包带通变），没下载就不用模型
-name = "tongbian"
+# 用哪个：yima-micro 逸码 6 层 GQA 默认内置模型 / tongbian 含章·通变（按拼音造句）/ zhiyi 知意（按前文挑首选）
+name = "yima-micro"
 # 知意用哪一版：zhiyi 1.4V2-Long-L12 / zhiyi-feather zhen-feather-preview-1121，在「实验功能」里下载、切换
 zhiyi_model = "zhiyi"
 # 知意的档位：auto 自动（插电准确、电池均衡、低电量省电）/ saver 省电 / balanced 均衡 / accurate 准确（比的候选更多、看的前文更长，也更费电）

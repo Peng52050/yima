@@ -391,6 +391,9 @@ impl TextService_Impl {
                 .into_iter()
                 .flatten()
                 .any(|combo| combo.matches(event)))
+            || input
+                .toggle_ding_mode
+                .is_some_and(|combo| combo.matches(event))
     }
 
     /// 没在组句的数字：在 Test 里先问 Server。

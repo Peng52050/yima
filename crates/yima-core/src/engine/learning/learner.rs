@@ -4,8 +4,129 @@ use super::Forgotten;
 use crate::candidate::Candidate;
 use crate::sentence::{Context, UserNgram};
 
+/// 宿主进程画像：按前台应用将个人 N-gram 隔离分桶，防止编码术语污染聊天或公文写作。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum AppProfile {
+    #[default]
+    General,
+    Dev,
+    Chat,
+    Doc,
+}
+
+impl AppProfile {
+    /// 根据前台进程名（Windows `.exe` 或 macOS bundle id）归类宿主画像。
+    pub fn from_app(app: Option<&str>) -> Self {
+        let Some(raw) = app else {
+            return Self::General;
+        };
+        let lower = raw.trim().to_ascii_lowercase();
+        let stem = lower
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or(&lower)
+            .strip_suffix(".exe")
+            .unwrap_or(&lower);
+        if matches!(
+            stem,
+            "code"
+                | "code-insiders"
+                | "cursor"
+                | "windsurf"
+                | "idea64"
+                | "clion64"
+                | "rustrover64"
+                | "pycharm64"
+                | "goland64"
+                | "webstorm64"
+                | "devenv"
+                | "zed"
+                | "nvim"
+                | "vim"
+                | "sublime_text"
+                | "windowsterminal"
+                | "wt"
+                | "powershell"
+                | "pwsh"
+                | "cmd"
+                | "wezterm-gui"
+                | "alacritty"
+                | "mintty"
+        ) || lower.contains("vscode")
+            || lower.contains("jetbrains")
+            || lower.contains("terminal")
+            || lower.contains("iterm")
+        {
+            return Self::Dev;
+        }
+        if matches!(
+            stem,
+            "wechat"
+                | "weixin"
+                | "qq"
+                | "tim"
+                | "telegram"
+                | "discord"
+                | "slack"
+                | "feishu"
+                | "lark"
+                | "dingtalk"
+                | "teams"
+                | "ms-teams"
+                | "whatsapp"
+        ) || lower.contains("wechat")
+            || lower.contains("tencent.qq")
+            || lower.contains("telegram")
+            || lower.contains("feishu")
+        {
+            return Self::Chat;
+        }
+        if matches!(
+            stem,
+            "winword"
+                | "wps"
+                | "obsidian"
+                | "notion"
+                | "typora"
+                | "onenote"
+                | "logseq"
+                | "excel"
+                | "powerpnt"
+                | "notepad"
+                | "notepad++"
+        ) || lower.contains("obsidian")
+            || lower.contains("notion")
+            || lower.contains("word")
+        {
+            return Self::Doc;
+        }
+        Self::General
+    }
+
+    /// 专项分桶下标（`Dev=0, Chat=1, Doc=2`），`General` 走全局表。
+    pub const fn bucket_index(self) -> Option<usize> {
+        match self {
+            Self::General => None,
+            Self::Dev => Some(0),
+            Self::Chat => Some(1),
+            Self::Doc => Some(2),
+        }
+    }
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Dev => "dev",
+            Self::Chat => "chat",
+            Self::Doc => "doc",
+        }
+    }
+}
+
 /// 用户词频学习。
 pub trait Learner: Send {
+    /// 切换当前前台宿主画像（`Dev` / `Chat` / `Doc` / `General`）。
+    fn set_app_profile(&mut self, _profile: AppProfile) {}
     /// 用户上屏了某个候选。
     fn record(&mut self, candidate: &Candidate);
 

@@ -1,0 +1,12 @@
+{
+  "vocab_size": 16384,
+  "n_layer": 6,
+  "n_embd": 384,
+  "n_head": 6,
+  "n_kv_head": 2,
+  "context": 256,
+  "arch": "micro_qwen",
+  "rope_theta": 10000.0,
+  "intermediate_size": 1024,
+  "rms_norm_eps": 1e-6
+}

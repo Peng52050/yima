@@ -236,6 +236,9 @@ pub struct RouterConfig {
     /// 显式造词快捷键（`[shortcut] commit_make_word`，缺省 `shift+space`）。
     pub commit_make_word: Option<KeyCombo>,
 
+    /// 顶功 42顶 ↔ 3定 热切换快捷键（`[shortcut] toggle_ding_mode`，缺省 `ctrl+shift+d`）。
+    pub toggle_ding_mode: Option<KeyCombo>,
+
     /// 连续输入临时单字优先间隔符（`[general] single_char_delimiter`，缺省 `;`）。
     pub single_char_delimiter: Option<char>,
 
@@ -449,6 +452,10 @@ impl From<&Config> for RouterConfig {
                 .shortcut
                 .commit_make_word
                 .filter(|_| allowed(KeyBinding::CommitMakeWord)),
+            toggle_ding_mode: config
+                .shortcut
+                .toggle_ding_mode
+                .filter(|_| allowed(KeyBinding::ToggleDingMode)),
             single_char_delimiter: config.general.single_char_delimiter_char(),
             super_comment: config.super_comment.clone(),
             super_tips,

@@ -8,6 +8,26 @@ use crate::candidate::CandidateKind;
 use crate::code_scheme::{CodeInputMode, CodeScheme, EmptyCodeAction};
 
 impl Engine {
+    /// 在当前形码方案的「42顶（AUBB）」与「3定（fixed_3）」之间即时热切换；
+    /// 仅在已挂载形码方案时生效，返回切换后的 `(mode_key, 提示文案)`。
+    pub fn toggle_ding_42_fixed3(&mut self) -> Option<(&'static str, &'static str)> {
+        let scheme = self.code.as_mut()?;
+        if scheme.input_mode == CodeInputMode::Fixed3 {
+            scheme.input_mode = CodeInputMode::DingSet;
+            if scheme.ding_rule.pattern.is_empty() || scheme.ding_rule.major_keys.is_empty() {
+                scheme.ding_rule = crate::BUILTIN_DING_PRESETS[1].to_rule();
+            } else {
+                scheme.ding_rule.category = crate::DingCategory::Hybrid;
+                scheme.ding_rule.pattern = "AUBB".to_owned();
+                scheme.ding_rule.unique_auto_commit_len = 3;
+            }
+            Some(("ding_set", "已切换：42顶（AUBB）"))
+        } else {
+            scheme.input_mode = CodeInputMode::Fixed3;
+            Some(("fixed_3", "已切换：3定（三码定长）"))
+        }
+    }
+
     /// 当前形码方案是否把非字母符号键 `c`（如 `` ` ``、`;`、`/`、`\`）当作编码键使用。
     pub fn code_accepts_extra_key(&self, c: char) -> bool {
         !self.english_mode

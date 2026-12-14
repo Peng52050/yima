@@ -74,6 +74,14 @@ fn default_static_lm() -> String {
     "auto".to_owned()
 }
 
+fn default_ollama_model() -> String {
+    "qwen3:0.6b".to_owned()
+}
+
+fn default_ollama_host() -> String {
+    "http://127.0.0.1:11434".to_owned()
+}
+
 /// L1 静态语言模型置信度短路门控阈值（`0.0` 关闭；推荐 `3.5`）。
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -148,6 +156,26 @@ pub struct LocalModelConfig {
     /// L1 置信度短路门控阈值：当 L1 静态语言模型 Top1 与 Top2 对数似然差 ≥ 该值时直接跳过 L2 神经重排；`0.0` 关闭（缺省），推荐 `3.5`。
     #[serde(default)]
     pub confidence_gate: GateThreshold,
+
+    /// Rime / 万象 `.gram`（Octagram）语法模型所在文件夹路径；为空时自动探测 `user/models`。
+    #[serde(default)]
+    pub octagram_dir: String,
+
+    /// 是否启用本地 Ollama / `llama-server` 集成功能。
+    #[serde(default)]
+    pub ollama_enabled: bool,
+
+    /// 便携版 Ollama 所在文件夹路径（包含 `ollama.exe`）；为空时回退使用系统 PATH 中的 `ollama`。
+    #[serde(default)]
+    pub ollama_dir: String,
+
+    /// 本地 Ollama 默认拉取与使用的模型名称（如 `qwen3:0.6b`、`qwen2.5:1.5b`）。
+    #[serde(default = "default_ollama_model")]
+    pub ollama_model: String,
+
+    /// 本地 Ollama 服务地址（默认 `http://127.0.0.1:11434`）。
+    #[serde(default = "default_ollama_host")]
+    pub ollama_host: String,
 }
 
 impl Default for LocalModelConfig {
@@ -168,6 +196,11 @@ impl Default for LocalModelConfig {
             device: default_device(),
             static_lm: default_static_lm(),
             confidence_gate: GateThreshold(0.0),
+            octagram_dir: String::new(),
+            ollama_enabled: false,
+            ollama_dir: String::new(),
+            ollama_model: default_ollama_model(),
+            ollama_host: default_ollama_host(),
         }
     }
 }

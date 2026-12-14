@@ -13,9 +13,13 @@ __pycache__/
 .vscode/
 .idea/
 
-# Large generated/downloaded binary data (keep built-in scheme configs tracked)
+# Large generated/downloaded binary data (keep built-in scheme configs and yima-micro manifest tracked)
 /data/*
 !/data/schemes/
+!/data/models/
+/data/models/*
+!/data/models/yima-micro/
+/data/models/yima-micro/*.ymm
 
 # Process notes, planning docs, and todo checklists (not uploaded)
 docs/plan/

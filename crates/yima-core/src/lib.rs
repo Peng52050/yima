@@ -58,7 +58,7 @@ pub use correction::Correction;
 pub use email::{EmailCompletion, email_completions};
 pub use emoji::{EmojiTable, skin_tone_variants};
 pub use engine::{
-    AnnotationReport, AutoWordMode, AuxCodeMode, AuxSegment, BOOKS, Backspace, Book,
+    AnnotationReport, AppProfile, AutoWordMode, AuxCodeMode, AuxSegment, BOOKS, Backspace, Book,
     CandidateOrigin, CharTable, ChoiceModel, ChoiceNote, ChoiceProfile, ChoiceScore, ChoiceTier,
     CloudWord, CommitEntry, DEFAULT_AUX_CODE_KEY, DEFAULT_AUX_GATHER_KEY, DelimiterSingleCharMode,
     ENGLISH_CANDIDATES_MAX, Encounter, Engine, EngineSession, FRESH_UNTIL, FilledGloss, Forgotten,

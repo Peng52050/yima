@@ -99,17 +99,60 @@ pub fn assemble(spec: &AssemblySpec) -> Result<Engine, ServerError> {
         tracing::info!(words = table.len(), "emoji table loaded");
         engine = engine.with_emoji(table);
     }
+    let octagram = configured_octagram_dir(spec).and_then(|dir| {
+        match yima_lm::OctagramModel::open_dir(&dir) {
+            Ok(Some(model)) => {
+                tracing::info!(
+                    path = %model.path().display(),
+                    format = model.format(),
+                    "octagram .gram language model loaded"
+                );
+                Some(Arc::new(model))
+            }
+            Ok(None) => None,
+            Err(error) => {
+                tracing::warn!(%error, dir = %dir.display(), "octagram .gram load failed");
+                None
+            }
+        }
+    });
     if let Some(files) = &spec.language_model {
         let mode = configured_static_lm(spec);
         if let Some(model) = load_static_language_model(files, &mode) {
             engine.set_phrase_model(Some(Arc::clone(&model) as _));
-            engine = engine.with_language_model(Box::new(model));
+            if let Some(oct) = octagram {
+                engine = engine.with_language_model(Box::new(
+                    yima_lm::CompositeLanguageModel::new(oct, model),
+                ));
+            } else {
+                engine = engine.with_language_model(Box::new(model));
+            }
             if let Some(user) = &spec.user {
                 cleanup_legacy_zhiyi_ngram(&user.models());
             }
+        } else if let Some(oct) = octagram {
+            engine = engine.with_language_model(Box::new(oct));
         }
+    } else if let Some(oct) = octagram {
+        engine = engine.with_language_model(Box::new(oct));
     }
     Ok(engine)
+}
+
+/// 解析万象 / Rime `.gram` 语法模型目录：优先 `[model] octagram_dir`，否则自动探测 `user/models`。
+fn configured_octagram_dir(spec: &AssemblySpec) -> Option<PathBuf> {
+    let user = spec.user.as_ref()?;
+    let config_path = user.root().join("config.toml");
+    if config_path.is_file()
+        && let Ok(config) = Config::load(&config_path)
+    {
+        let raw = config.model.octagram_dir.trim();
+        if !raw.is_empty() {
+            return Some(PathBuf::from(raw));
+        }
+    }
+    let default_dir = user.models();
+    default_dir.is_dir().then_some(default_dir)
 }
 
 /// 从用户目录读取 `[model] static_lm`（`auto` / `full` / `lite` / `off`）；无配置或读取失败按 `auto`。

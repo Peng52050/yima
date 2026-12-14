@@ -30,9 +30,64 @@ pub struct UserNgram {
 }
 
 impl UserNgram {
+    /// 查询二元转移 `(previous, word)` 的当前有效计数。
+    pub fn transition_weight(&self, previous: &str, word: &str) -> u32 {
+        self.pairs
+            .get(previous)
+            .and_then(|nexts| nexts.get(word))
+            .copied()
+            .unwrap_or(0)
+    }
+
     /// 记一次转移。超过上限时把所有计数减半，忘掉久远的偏好。
     pub fn record(&mut self, context: Context<'_>, word: &str) {
         self.record_times(context, word, 1);
+    }
+
+    /// 按经过天数与半衰期（如 30 天）对全部二元/三元转移计数执行指数衰减（`count * 2^(-days/half_life)`）。
+    pub fn apply_time_decay(&mut self, elapsed_days: u64, half_life_days: f64) {
+        if elapsed_days == 0 || half_life_days <= 0.0 {
+            return;
+        }
+        let factor = (-(elapsed_days as f64) / half_life_days).exp2();
+        self.context_totals.clear();
+        self.word_counts.clear();
+        self.total = 0;
+        self.pairs.retain(|prev, nexts| {
+            nexts.retain(|word, count| {
+                let decayed = (f64::from(*count) * factor).round() as u32;
+                if decayed == 0 {
+                    return false;
+                }
+                *count = decayed;
+                *self.context_totals.entry(prev.clone()).or_default() += decayed;
+                *self.word_counts.entry(word.clone()).or_default() += decayed;
+                self.total += u64::from(decayed);
+                true
+            });
+            !nexts.is_empty()
+        });
+        self.triple_totals.clear();
+        self.triples.retain(|earlier, prevs| {
+            prevs.retain(|prev, nexts| {
+                nexts.retain(|_, count| {
+                    let decayed = (f64::from(*count) * factor).round() as u32;
+                    if decayed == 0 {
+                        return false;
+                    }
+                    *count = decayed;
+                    *self
+                        .triple_totals
+                        .entry(earlier.clone())
+                        .or_default()
+                        .entry(prev.clone())
+                        .or_default() += decayed;
+                    true
+                });
+                !nexts.is_empty()
+            });
+            !prevs.is_empty()
+        });
     }
 
     /// 一次记 `times` 份：用户自己点选的转移比整句路径里顺带的更可信，Engine 给它记双份。

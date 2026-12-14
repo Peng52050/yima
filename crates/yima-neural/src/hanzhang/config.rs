@@ -11,6 +11,23 @@ const MAX_LAYER: usize = 128;
 const MAX_EMBD: usize = 8192;
 const MAX_CONTEXT: usize = 8192;
 
+/// 神经网络骨架类型：保留旧版 GPT-2 兼容，新增 `MicroQwen`（RoPE + GQA + SwiGLU + RMSNorm）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelArch {
+    #[default]
+    Gpt2,
+    MicroQwen,
+}
+
+const fn default_rope_theta() -> f32 {
+    10_000.0
+}
+
+const fn default_rms_norm_eps() -> f32 {
+    1e-6
+}
+
 /// 模型结构，来自导出目录的 `config.json`（训练脚本 `common.py::ModelConfig` 原样写出）。
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModelConfig {
@@ -28,6 +45,26 @@ pub struct ModelConfig {
 
     /// 最长上下文（token 数），位置嵌入的行数。
     pub context: usize,
+
+    /// 模型架构类型（默认 `gpt2`，`yima-micro-24m-q8.ymm` 使用 `micro_qwen`）。
+    #[serde(default)]
+    pub arch: ModelArch,
+
+    /// GQA 的 KV 头数；缺省等于 `n_head`（退化为标准 MHA）。
+    #[serde(default)]
+    pub n_kv_head: Option<usize>,
+
+    /// RoPE 旋转基频（默认 `10000.0`）。
+    #[serde(default = "default_rope_theta")]
+    pub rope_theta: f32,
+
+    /// SwiGLU FFN 中间层维度（默认 `4 * n_embd`）。
+    #[serde(default)]
+    pub intermediate_size: Option<usize>,
+
+    /// RMSNorm 数值稳定项（默认 `1e-6`）。
+    #[serde(default = "default_rms_norm_eps")]
+    pub rms_norm_eps: f32,
 
     /// 缺省为旧版通变的按键序列。
     #[serde(default)]
@@ -49,9 +86,20 @@ impl ModelConfig {
     ///
     /// `n_head` 是 0 会在注意力里除零 panic；`n_layer` 给个十亿，`Vec::with_capacity` 直接分配失败 abort
     /// —— 这两种都不是「加载失败」，而是把整个进程带走。所以先在这里挡掉。
+    /// 有效 KV 头数（未显式配置时等于 `n_head`）。
+    pub fn effective_kv_heads(&self) -> usize {
+        self.n_kv_head.unwrap_or(self.n_head)
+    }
+
     fn validate(&self) -> Result<(), NeuralError> {
         if self.n_head == 0 {
             return Err(NeuralError::Corrupt("config n_head is zero"));
+        }
+        let kv_heads = self.effective_kv_heads();
+        if kv_heads == 0 || !self.n_head.is_multiple_of(kv_heads) {
+            return Err(NeuralError::Corrupt(
+                "config n_head is not a multiple of n_kv_head",
+            ));
         }
         if self.n_embd == 0 || self.n_embd > MAX_EMBD {
             return Err(NeuralError::Corrupt("config n_embd out of range"));
@@ -59,6 +107,11 @@ impl ModelConfig {
         if !self.n_embd.is_multiple_of(self.n_head) {
             return Err(NeuralError::Corrupt(
                 "config n_embd is not a multiple of n_head",
+            ));
+        }
+        if self.arch == ModelArch::MicroQwen && !(self.n_embd / self.n_head).is_multiple_of(2) {
+            return Err(NeuralError::Corrupt(
+                "micro_qwen head_dim must be even for RoPE",
             ));
         }
         if self.n_layer == 0 || self.n_layer > MAX_LAYER {
@@ -89,6 +142,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(parsed.n_layer, 6);
+        assert_eq!(parsed.arch, ModelArch::Gpt2);
+        assert_eq!(parsed.effective_kv_heads(), 6);
+    }
+
+    #[test]
+    fn accepts_micro_qwen_rope_gqa_config() {
+        let parsed = config(
+            r#"{"vocab_size": 16000, "n_layer": 8, "n_embd": 384, "n_head": 6, "n_kv_head": 2, "context": 256, "arch": "micro_qwen", "rope_theta": 10000.0, "intermediate_size": 1024}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.arch, ModelArch::MicroQwen);
+        assert_eq!(parsed.effective_kv_heads(), 2);
     }
 
     #[test]

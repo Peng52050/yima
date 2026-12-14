@@ -449,7 +449,7 @@ fn active_model_stamp(
         yima_platform::LocalModel::Zhiyi => paths::zhiyi_model_dir(model)
             .map(|dir| yima_platform::model_dir_stamp(&dir))
             .unwrap_or_default(),
-        yima_platform::LocalModel::Tongbian => paths::p2c_model_path()
+        yima_platform::LocalModel::YimaMicro | yima_platform::LocalModel::Tongbian => paths::p2c_model_path()
             .map(|path| yima_platform::model_dir_stamp(&path))
             .unwrap_or_default(),
     }

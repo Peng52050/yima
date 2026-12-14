@@ -53,13 +53,15 @@ pub enum Shortcut {
     WordMakingKey,
     /// 显式造词快捷键（默认 `shift+space`，空串禁用）。
     CommitMakeWord,
+    /// 顶功 42顶 ↔ 3定 热切换快捷键（默认 `ctrl+shift+d`，空串禁用）。
+    ToggleDingMode,
     /// 临时开关超级 Tips 快捷键（默认 `ctrl+t`，空串禁用）。
     SuperTipsToggle,
 }
 
 impl Shortcut {
     #[cfg(test)]
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Translation,
         Self::TranslationSecond,
         Self::TranslateSelection,
@@ -85,6 +87,7 @@ impl Shortcut {
         Self::SymbolGuideKey,
         Self::WordMakingKey,
         Self::CommitMakeWord,
+        Self::ToggleDingMode,
         Self::SuperTipsToggle,
     ];
 
@@ -115,6 +118,7 @@ impl Shortcut {
             Self::SymbolGuideKey => "符号引导键",
             Self::WordMakingKey => "造词引导键",
             Self::CommitMakeWord => "显式造词",
+            Self::ToggleDingMode => "切换 42顶 / 3定",
             Self::SuperTipsToggle => "开关超级 Tips",
         }
     }
@@ -147,6 +151,7 @@ impl Shortcut {
             Self::SymbolGuideKey => ("general", "symbol_guide_key"),
             Self::WordMakingKey => ("general", "word_making_key"),
             Self::CommitMakeWord => ("shortcut", "commit_make_word"),
+            Self::ToggleDingMode => ("shortcut", "toggle_ding_mode"),
             Self::SuperTipsToggle => ("super_tips", "toggle_shortcut"),
         }
     }
@@ -170,6 +175,7 @@ impl Shortcut {
             | Self::CharsetFilter
             | Self::SwitchScheme
             | Self::CommitMakeWord
+            | Self::ToggleDingMode
             | Self::SuperTipsToggle => tr("shortcut.prompt_combo"),
             Self::AuxCodeKey
             | Self::AuxCodeGatherKey
@@ -258,6 +264,10 @@ impl Shortcut {
                 .commit_make_word
                 .map(combo_label)
                 .unwrap_or_else(|| tr("shortcuts.unset").to_owned()),
+            Self::ToggleDingMode => shortcut
+                .toggle_ding_mode
+                .map(combo_label)
+                .unwrap_or_else(|| tr("shortcuts.unset").to_owned()),
             Self::SuperTipsToggle => config
                 .super_tips
                 .toggle_shortcut
@@ -299,6 +309,7 @@ impl Shortcut {
             Self::CharsetFilter => config.shortcut.charset_filter,
             Self::SwitchScheme => config.shortcut.switch_scheme,
             Self::CommitMakeWord => config.shortcut.commit_make_word,
+            Self::ToggleDingMode => config.shortcut.toggle_ding_mode,
             Self::SuperTipsToggle => config.super_tips.toggle_shortcut,
             _ => None,
         }
@@ -320,6 +331,7 @@ impl Shortcut {
             Self::SymbolGuideKey => config.general.symbol_guide_key().is_some(),
             Self::WordMakingKey => config.general.word_making_key().is_some(),
             Self::CommitMakeWord => config.shortcut.commit_make_word.is_some(),
+            Self::ToggleDingMode => config.shortcut.toggle_ding_mode.is_some(),
             Self::SuperTipsToggle => config.super_tips.toggle_shortcut.is_some(),
             _ => false,
         }
@@ -352,6 +364,7 @@ impl Shortcut {
             Self::SymbolGuideKey => KeyBinding::SymbolGuideKey,
             Self::WordMakingKey => KeyBinding::WordMakingKey,
             Self::CommitMakeWord => KeyBinding::CommitMakeWord,
+            Self::ToggleDingMode => KeyBinding::ToggleDingMode,
             Self::SuperTipsToggle => KeyBinding::SuperTipsToggle,
         }
     }
@@ -502,6 +515,7 @@ impl Shortcut {
             | Self::CharsetFilter
             | Self::SwitchScheme
             | Self::CommitMakeWord
+            | Self::ToggleDingMode
             | Self::SuperTipsToggle => {
                 let key = match &press.key {
                     KeyCode::Space => Some(' '),
@@ -531,6 +545,7 @@ impl Shortcut {
                     Self::CharsetFilter => candidate.shortcut.charset_filter = Some(combo),
                     Self::SwitchScheme => candidate.shortcut.switch_scheme = Some(combo),
                     Self::CommitMakeWord => candidate.shortcut.commit_make_word = Some(combo),
+                    Self::ToggleDingMode => candidate.shortcut.toggle_ding_mode = Some(combo),
                     Self::SuperTipsToggle => candidate.super_tips.toggle_shortcut = Some(combo),
                     _ => {}
                 }
@@ -614,6 +629,7 @@ fn binding_title(binding: KeyBinding) -> &'static str {
         KeyBinding::SymbolGuideKey => Shortcut::SymbolGuideKey.title(),
         KeyBinding::WordMakingKey => Shortcut::WordMakingKey.title(),
         KeyBinding::CommitMakeWord => Shortcut::CommitMakeWord.title(),
+        KeyBinding::ToggleDingMode => Shortcut::ToggleDingMode.title(),
         KeyBinding::SuperTipsToggle => Shortcut::SuperTipsToggle.title(),
         KeyBinding::SwitchModeCtrlAltSpace => "中英切换快捷键",
         KeyBinding::PageKeys => "翻页键",

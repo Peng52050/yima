@@ -1,6 +1,6 @@
 use yima_dictionary::{CodeTable, Dictionary, WordList};
 
-use super::{Forgotten, Learner};
+use super::{AppProfile, Forgotten, Learner};
 use crate::candidate::Candidate;
 use crate::sentence::{Context, UserNgram};
 
@@ -56,6 +56,10 @@ impl MutedLearner {
 }
 
 impl Learner for MutedLearner {
+    fn set_app_profile(&mut self, profile: AppProfile) {
+        self.inner.set_app_profile(profile);
+    }
+
     fn record(&mut self, candidate: &Candidate) {
         if !self.muted() {
             self.inner.record(candidate);

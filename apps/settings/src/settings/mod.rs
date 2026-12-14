@@ -7,6 +7,7 @@ mod config;
 mod fields;
 mod library;
 mod navigation;
+mod ollama;
 mod phrases;
 mod search;
 mod shortcuts;
@@ -98,6 +99,10 @@ pub struct Settings {
     pub fields: HashMap<FieldId, TextEdit>,
 
     pub cloud_test: CloudTest,
+
+    pub ollama: ollama::OllamaManager,
+
+    pub octagram_status: yima_lm::OctagramStatus,
 
     pub webdav: WebDavJob,
 
@@ -220,6 +225,11 @@ impl Settings {
             .inspect_err(|error| tracing::warn!(%error, "logo 解析失败"))
             .ok();
         let download_config = config.download.clone();
+        let octagram_status = inspect_octagram(&config.model.octagram_dir);
+        let mut ollama = ollama::OllamaManager::default();
+        if config.model.ollama_enabled {
+            ollama.refresh(&config.model.ollama_host);
+        }
         Self {
             path,
             config,
@@ -241,6 +251,8 @@ impl Settings {
             expanded: Vec::new(),
             fields: HashMap::new(),
             cloud_test: CloudTest::default(),
+            ollama,
+            octagram_status,
             webdav: WebDavJob::default(),
             update: UpdateCheck::load(),
             recording: None,
@@ -268,6 +280,11 @@ impl Settings {
             ctrl_space: system_ctrl_space(),
         }
         .with_fields()
+    }
+
+    /// 刷新万象 `.gram` 语法模型目录状态。
+    pub(super) fn refresh_octagram_status(&mut self) {
+        self.octagram_status = inspect_octagram(&self.config.model.octagram_dir);
     }
 
     /// 新建一个挂在设置主窗口下的系统文件对话框。
@@ -322,4 +339,20 @@ impl Settings {
             .or_else(|| self.theme(general.theme_id()).theme_size(name))
             .unwrap_or(13.0)
     }
+}
+
+/// 探测万象 / Rime `.gram`（Octagram）语法模型状态（优先用户指定文件夹，否则自动探测 `user/models`）。
+fn inspect_octagram(configured_dir: &str) -> yima_lm::OctagramStatus {
+    let trimmed = configured_dir.trim();
+    if !trimmed.is_empty() {
+        return yima_lm::OctagramModel::inspect_dir(std::path::Path::new(trimmed));
+    }
+    if let Some(dirs) = crate::system::paths::user_dirs() {
+        let fallback = dirs.models();
+        let status = yima_lm::OctagramModel::inspect_dir(&fallback);
+        if status.is_ready() {
+            return status;
+        }
+    }
+    yima_lm::OctagramStatus::Unconfigured
 }

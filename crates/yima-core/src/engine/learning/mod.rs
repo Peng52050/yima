@@ -14,7 +14,7 @@ mod learner;
 mod muted;
 
 pub use forgotten::Forgotten;
-pub use learner::{Learner, NoLearner};
+pub use learner::{AppProfile, Learner, NoLearner};
 pub(super) use muted::MutedLearner;
 
 /// 候选词条的来源分类（用于 `super_comment` 来源标记与个人词优先排序）。

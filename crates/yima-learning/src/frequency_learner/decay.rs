@@ -8,6 +8,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// 缺省半衰期（天）：90 天不用，计数减半。回放调参可用 `--tune decay-days=` 覆盖，0 为不衰减。
 pub const DEFAULT_HALF_LIFE_DAYS: f64 = 90.0;
 
+/// 个人 N-gram 30 天指数衰减半衰期（天）。
+pub const NGRAM_HALF_LIFE_DAYS: f64 = 30.0;
+
 /// 冷了多少天算是「真的不用了」：落盘时把最近使用日在这一年之外的条目清出。
 /// 衰减只影响排序权重，记录本身不清——只选过一两次的词冷却之后还留在文件里，别让用户觉得学过的词被忘掉了。
 pub const COLD_DAYS: u64 = 365;

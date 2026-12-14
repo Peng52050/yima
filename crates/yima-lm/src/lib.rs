@@ -6,8 +6,10 @@
 
 mod bundled;
 mod error;
+mod octagram;
 mod trigram;
 
 pub use bundled::{LanguageModelFiles, ZHANGJU_FULL_FILE, ZHANGJU_LITE_FILE};
 pub use error::LmError;
+pub use octagram::{CompositeLanguageModel, OctagramModel, OctagramStatus};
 pub use trigram::TrigramModel;

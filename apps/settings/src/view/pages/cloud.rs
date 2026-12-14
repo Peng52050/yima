@@ -101,6 +101,175 @@ pub fn cloud(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
     out.push(section_title(ui, theme, tr("cloud.section_prediction"))?);
     out.push(group(ui, theme, &rows)?);
 
+    // 万象 / Rime .gram（Octagram）语法模型目录与状态检测
+    let octagram_summary = page.settings.octagram_status.summary();
+    let octagram_dir_label = if page.settings.config.model.octagram_dir.trim().is_empty() {
+        "默认探测 user/models".to_owned()
+    } else {
+        page.settings.config.model.octagram_dir.clone()
+    };
+    let oct_pick = Button::new("选择 .gram 文件夹").build(
+        ui,
+        theme,
+        "pick-octagram-dir",
+        Message::PickOctagramDir,
+    )?;
+    let oct_clear = Button::new("清除目录").build(
+        ui,
+        theme,
+        "clear-octagram-dir",
+        Message::ClearOctagramDir,
+    )?;
+    let oct_refresh = Button::new("重新检测").build(
+        ui,
+        theme,
+        "refresh-octagram",
+        Message::RefreshOllamaStatus,
+    )?;
+    let octagram_btns = ui.scene().node(
+        bamboo_slip::taffy::Style {
+            flex_direction: bamboo_slip::taffy::FlexDirection::Row,
+            flex_wrap: bamboo_slip::taffy::FlexWrap::Wrap,
+            gap: page.gap(8.0),
+            ..bamboo_slip::taffy::Style::default()
+        },
+        bamboo_slip::Visual::Group,
+        &[oct_pick, oct_clear, oct_refresh],
+    )?;
+    let octagram_info = format!("状态：{octagram_summary}｜当前目录：{octagram_dir_label}");
+    let octagram_rows = vec![
+        with_notice(
+            ui,
+            page,
+            SettingRow::new("万象 .gram（Octagram）语法模型")
+                .info(&octagram_info)
+                .control(octagram_btns),
+            "octagram",
+        )?,
+    ];
+    out.push(section_title(ui, theme, "万象 Octagram 语法模型（.gram）")?);
+    out.push(group(ui, theme, &octagram_rows)?);
+
+    // 本地便携版 Ollama 服务集成（开关、状态启停按钮、无黑框便携目录、模型流式下载与校验）
+    let model_cfg = &page.settings.config.model;
+    let ollama_running = page.settings.ollama.is_running();
+    let ollama_pulling = page.settings.ollama.pulling();
+    let ollama_dir_text = if model_cfg.ollama_dir.trim().is_empty() {
+        "未指定（使用系统 PATH 中的 ollama）".to_owned()
+    } else {
+        model_cfg.ollama_dir.clone()
+    };
+    let active_ollama_model = if !predict.model.trim().is_empty() && predict.base_url.contains("11434")
+    {
+        predict.model.as_str()
+    } else {
+        model_cfg.ollama_model.as_str()
+    };
+    let model_ready = ollama_running && page.settings.ollama.has_model(active_ollama_model);
+    let status_btn_label = if ollama_running {
+        "● 运行中（点击关闭）"
+    } else {
+        "○ 未启动（点击启动）"
+    };
+    let pull_btn_label = if ollama_pulling {
+        "正在下载并校验…"
+    } else if model_ready {
+        "✓ 模型已就绪（重新校验/更新）"
+    } else {
+        "下载并校验模型"
+    };
+    let pull_info = page
+        .settings
+        .ollama
+        .pull_progress()
+        .unwrap_or_else(|| {
+            if model_ready {
+                format!("当前模型 {active_ollama_model} 已在本地 Ollama 中校验可用")
+            } else {
+                format!("目标模型：{active_ollama_model}（将调用 /api/pull 下载并校验 /api/tags 可用性）")
+            }
+        });
+    let ollama_toggle_btn = Button::new(status_btn_label).build(
+        ui,
+        theme,
+        "toggle-ollama-service",
+        Message::ToggleOllamaService,
+    )?;
+    let ollama_refresh_btn = Button::new("刷新状态").build(
+        ui,
+        theme,
+        "refresh-ollama-status",
+        Message::RefreshOllamaStatus,
+    )?;
+    let ollama_status_controls = ui.scene().node(
+        bamboo_slip::taffy::Style {
+            flex_direction: bamboo_slip::taffy::FlexDirection::Row,
+            flex_wrap: bamboo_slip::taffy::FlexWrap::Wrap,
+            gap: page.gap(8.0),
+            ..bamboo_slip::taffy::Style::default()
+        },
+        bamboo_slip::Visual::Group,
+        &[ollama_toggle_btn, ollama_refresh_btn],
+    )?;
+    let ollama_pick_dir_btn = Button::new("选择便携目录").build(
+        ui,
+        theme,
+        "pick-ollama-dir",
+        Message::PickOllamaDir,
+    )?;
+    let ollama_clear_dir_btn = Button::new("清除").build(
+        ui,
+        theme,
+        "clear-ollama-dir",
+        Message::ClearOllamaDir,
+    )?;
+    let ollama_dir_controls = ui.scene().node(
+        bamboo_slip::taffy::Style {
+            flex_direction: bamboo_slip::taffy::FlexDirection::Row,
+            flex_wrap: bamboo_slip::taffy::FlexWrap::Wrap,
+            gap: page.gap(8.0),
+            ..bamboo_slip::taffy::Style::default()
+        },
+        bamboo_slip::Visual::Group,
+        &[ollama_pick_dir_btn, ollama_clear_dir_btn],
+    )?;
+    let ollama_pull_btn = Button::new(pull_btn_label)
+        .disabled(ollama_pulling)
+        .build(ui, theme, "pull-ollama-model", Message::PullOllamaModel)?;
+    let ollama_host_info = format!(
+        "服务地址：{}（点击按钮可直接静默启动或关闭）",
+        model_cfg.ollama_host
+    );
+    let ollama_rows = vec![
+        toggle_info(
+            ui,
+            page,
+            "启用本地 Ollama 集成",
+            Some("开启后可静默管理便携版 Ollama 服务（无黑色控制台弹框），离线驱动长句补全与 AI 造词"),
+            ("model", "ollama_enabled"),
+            model_cfg.ollama_enabled,
+            false,
+        )?,
+        with_notice(
+            ui,
+            page,
+            SettingRow::new("Ollama 服务状态")
+                .info(&ollama_host_info)
+                .control(ollama_status_controls),
+            "ollama",
+        )?,
+        SettingRow::new("便携版 Ollama 目录")
+            .info(&format!("当前路径：{ollama_dir_text}（指定后模型自动存于该目录的 models/ 下）"))
+            .control(ollama_dir_controls)
+            .build(ui, theme)?,
+        SettingRow::new("下载本地 Ollama 模型")
+            .info(&pull_info)
+            .control(ollama_pull_btn)
+            .build(ui, theme)?,
+    ];
+    out.push(section_title(ui, theme, "本地便携 Ollama 服务集成")?);
+    out.push(group(ui, theme, &ollama_rows)?);
+
     let key_set = predict.resolve_api_key().is_some();
     let mut preset_buttons = Vec::new();
     for preset in yima_predict::LOCAL_LLM_PRESETS {

@@ -75,7 +75,7 @@ pub use input_log::{
     ChoiceNote, CommitEntry, INPUT_LOG_VERSION, InputLogEntry, InputLogger, InputSource,
     LOGGED_CANDIDATES, NoInputLogger,
 };
-pub use learning::{CandidateOrigin, Forgotten, Learner, NoLearner};
+pub use learning::{AppProfile, CandidateOrigin, Forgotten, Learner, NoLearner};
 pub use user_words_yaml::{MadeWord, UserWordCodeRule, export_words_with_codes};
 pub use marked::{AuxSegment, MarkedKind, MarkedSegment};
 pub use mode_keys::{ModeKeys, QUESTION_PREFIX};

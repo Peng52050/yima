@@ -1,10 +1,12 @@
 //! `Learner` trait 的实现：Engine 上屏 / 撤销 / 删候选时调进来的记账。
 
 use super::decay::Decay;
-use super::{FrequencyLearner, MAX_CHOICE_ENTRIES, MAX_DEMOTION, RAW_MARK};
+use super::{
+    FrequencyLearner, MAX_CHOICE_ENTRIES, MAX_DEMOTION, PROFILE_NGRAM_FILES, RAW_MARK,
+};
 use foldhash::HashMap;
 use yima_core::sentence::{Context, UserNgram};
-use yima_core::{Candidate, Forgotten, Learner};
+use yima_core::{AppProfile, Candidate, Forgotten, Learner};
 use yima_dictionary::{CodeTable, Dictionary, WordList};
 
 /// 这次选择要不要在读音键上另记一份：换个打法（`wod` / 双拼对全拼读音）也认账。
@@ -49,6 +51,10 @@ fn lookup_choice(choices: &HashMap<String, HashMap<String, u32>>, key: &str, tex
 }
 
 impl Learner for FrequencyLearner {
+    fn set_app_profile(&mut self, profile: AppProfile) {
+        self.active_profile = profile;
+    }
+
     fn record(&mut self, candidate: &Candidate) {
         self.tick();
         let now = self.today.get();
@@ -120,11 +126,21 @@ impl Learner for FrequencyLearner {
     fn unrecord_transition(&mut self, context: Context<'_>, word: &str, times: u32) {
         self.ngram.unrecord(context, word, times);
         self.ngram_dirty = true;
+        if let Some(idx) = self.active_profile.bucket_index() {
+            self.profile_ngrams[idx].unrecord(context, word, times);
+            self.profile_ngram_dirty[idx] = true;
+        }
     }
 
     fn forget_pair(&mut self, previous: &str, word: &str) -> bool {
-        let removed = self.ngram.forget_pair(previous, word) > 0;
+        let mut removed = self.ngram.forget_pair(previous, word) > 0;
         self.ngram_dirty |= removed;
+        for idx in 0..self.profile_ngrams.len() {
+            if self.profile_ngrams[idx].forget_pair(previous, word) > 0 {
+                self.profile_ngram_dirty[idx] = true;
+                removed = true;
+            }
+        }
         removed
     }
 
@@ -186,10 +202,19 @@ impl Learner for FrequencyLearner {
         }
         self.ngram.record_times(context, word, times);
         self.ngram_dirty = true;
-        tracing::debug!(?context, word, times, "记录词转移");
+        if let Some(idx) = self.active_profile.bucket_index() {
+            self.profile_ngrams[idx].record_times(context, word, times);
+            self.profile_ngram_dirty[idx] = true;
+        }
+        tracing::debug!(?context, profile = self.active_profile.key(), word, times, "记录词转移");
     }
 
     fn user_ngram(&self) -> Option<&UserNgram> {
+        if let Some(idx) = self.active_profile.bucket_index()
+            && !self.profile_ngrams[idx].is_empty()
+        {
+            return Some(&self.profile_ngrams[idx]);
+        }
         (!self.ngram.is_empty()).then_some(&self.ngram)
     }
 
@@ -360,6 +385,23 @@ impl Learner for FrequencyLearner {
                 }
                 Err(error) => {
                     tracing::warn!(path = %ngram_path.display(), %error, "failed to save user n-gram")
+                }
+            }
+        }
+        for (idx, file) in PROFILE_NGRAM_FILES.iter().enumerate() {
+            if self.profile_ngram_dirty[idx] {
+                let p = path.with_file_name(file);
+                let data = self.profile_ngrams[idx].to_tsv();
+                match yima_core::storage::write_atomic(&p, |f| {
+                    std::io::Write::write_all(f, data.as_bytes())
+                }) {
+                    Ok(()) => {
+                        self.profile_ngram_dirty[idx] = false;
+                        tracing::info!(path = %p.display(), "profile user n-gram saved");
+                    }
+                    Err(error) => {
+                        tracing::warn!(path = %p.display(), %error, "failed to save profile user n-gram");
+                    }
                 }
             }
         }

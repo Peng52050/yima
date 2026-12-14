@@ -129,6 +129,14 @@ pub struct ShortcutConfig {
     /// 显式造词快捷键（缺省 `shift+space`，把暂存区前面选过的字与当前高亮候选合词入库）。
     #[serde(with = "super::optional_key_combo")]
     pub commit_make_word: Option<KeyCombo>,
+
+    /// 顶功 42顶 ↔ 3定 热切换快捷键（缺省 `ctrl+shift+d`，仅激活形码方案时生效）。
+    #[serde(default = "default_toggle_ding_mode", with = "super::optional_key_combo")]
+    pub toggle_ding_mode: Option<KeyCombo>,
+}
+
+const fn default_toggle_ding_mode() -> Option<KeyCombo> {
+    Some(KeyCombo::TOGGLE_DING_MODE_DEFAULT)
 }
 
 impl Default for ShortcutConfig {
@@ -182,6 +190,7 @@ impl Default for ShortcutConfig {
             switch_scheme: Some(KeyCombo::SWITCH_SCHEME_DEFAULT),
             shift_quick_select: false,
             commit_make_word: Some(KeyCombo::COMMIT_MAKE_WORD_DEFAULT),
+            toggle_ding_mode: Some(KeyCombo::TOGGLE_DING_MODE_DEFAULT),
         }
     }
 }
@@ -323,6 +332,7 @@ pub enum KeyBinding {
     SelectThird,
     PickCharKeys,
     SuperTipsCommitKey,
+    ToggleDingMode,
     CommitCandidate,
     CommitRaw,
     SymbolGuideKey,
@@ -449,6 +459,7 @@ pub fn validate_key_bindings(config: &Config, overlay: Option<&SchemeOverlay>) -
         (KeyBinding::SequencePin, shortcut.sequence_pin),
         (KeyBinding::CharsetFilter, shortcut.charset_filter),
         (KeyBinding::CommitMakeWord, shortcut.commit_make_word),
+        (KeyBinding::ToggleDingMode, shortcut.toggle_ding_mode),
         (KeyBinding::SuperTipsToggle, config.super_tips.toggle_shortcut),
     ] {
         if let Some(combo) = maybe {

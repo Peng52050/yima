@@ -53,6 +53,20 @@ pub enum Message {
     TestCloud,
     /// 一键应用本地离线 LLM 预设（Ollama / llama-server）。
     ApplyLlmPreset(&'static str, &'static str),
+    /// 选择万象 / Rime `.gram`（Octagram）语法模型文件夹。
+    PickOctagramDir,
+    /// 清除万象 `.gram` 语法模型目录配置。
+    ClearOctagramDir,
+    /// 启停本地便携版 Ollama 服务（点击状态指示按钮）。
+    ToggleOllamaService,
+    /// 选择便携版 Ollama 所在文件夹。
+    PickOllamaDir,
+    /// 清除便携版 Ollama 目录配置（回退系统 PATH）。
+    ClearOllamaDir,
+    /// 直接从设置页拉取当前选定的 Ollama 模型并校验可用性。
+    PullOllamaModel,
+    /// 手动刷新本地 Ollama 服务与 `.gram` 状态。
+    RefreshOllamaStatus,
     /// 开始录这个快捷键。
     Record(Shortcut),
     /// 录制中按下的键。

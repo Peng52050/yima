@@ -321,6 +321,7 @@ impl Router {
             zhuyin: self.config.zhuyin,
             commit_make_word: self.config.commit_make_word,
             toggle_tips: self.config.super_tips.toggle_shortcut,
+            toggle_ding_mode: self.config.toggle_ding_mode,
         }
     }
 

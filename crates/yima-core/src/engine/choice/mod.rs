@@ -203,6 +203,8 @@ impl Engine {
                 CandidateKind::Chinese | CandidateKind::Sentence if !english => {
                     choice.model.align(&keys, &candidate.syllables)
                 }
+                // 顶功 / 形码（逸码、奕码、易码等）重码候选也接入毫秒级上下文消歧
+                CandidateKind::Code if !english => Some(choice.model.letter_units(&keys)),
                 _ => None,
             };
             if let Some(units) = units {
@@ -337,7 +339,7 @@ impl Engine {
         model: &dyn ChoiceModel,
     ) -> Option<String> {
         let literal = || scope.chars().filter(|c| *c != '\'').collect();
-        if english || (self.shuangpin.is_none() && !self.zhuyin) {
+        if english || self.composing_code() || (self.shuangpin.is_none() && !self.zhuyin) {
             return Some(literal());
         }
         if self.direct_aux_active() {

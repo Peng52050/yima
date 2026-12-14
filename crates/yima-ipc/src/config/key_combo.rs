@@ -121,6 +121,17 @@ impl KeyCombo {
         key: 't',
     };
 
+    /// 顶功 42顶 ↔ 3定 热切换快捷键（默认 `ctrl+shift+d`）。
+    pub const TOGGLE_DING_MODE_DEFAULT: Self = Self {
+        modifiers: Modifiers {
+            control: true,
+            shift: true,
+            option: false,
+            command: false,
+        },
+        key: 'd',
+    };
+
     pub const PREDICT_DEFAULT: Self = Self {
         key: 'j',
         ..Self::TRANSLATE_DEFAULT

@@ -30,6 +30,14 @@ impl ModelDirs {
     pub(super) fn resolve(&self, wanted: &LocalModelConfig) -> Option<ModelFiles> {
         match wanted.name {
             LocalModel::Zhiyi => self.resolve_zhiyi(wanted),
+            LocalModel::YimaMicro => {
+                let micro = find_yima_micro(self.downloaded.as_deref(), &self.bundled_root)
+                    .or_else(|| find_model(self.downloaded.as_deref(), &self.bundled_root));
+                if micro.is_none() {
+                    tracing::warn!("选了默认内置逸码微模型（yima-micro-24m-q8.ymm）但权重尚未就绪，降级为无神经模型");
+                }
+                micro.map(ModelFiles::Sentence)
+            }
             LocalModel::Tongbian => {
                 let found = find_model(self.downloaded.as_deref(), &self.bundled_root);
                 if found.is_none() {
@@ -76,6 +84,10 @@ impl ModelDirs {
                 .as_deref()
                 .map(|downloaded| model_dir_stamp(&wanted.zhiyi_dir(downloaded)))
                 .unwrap_or_default(),
+            LocalModel::YimaMicro => find_yima_micro(self.downloaded.as_deref(), &self.bundled_root)
+                .or_else(|| find_model(self.downloaded.as_deref(), &self.bundled_root))
+                .map(|path| model_dir_stamp(&path))
+                .unwrap_or_default(),
             LocalModel::Tongbian => find_model(self.downloaded.as_deref(), &self.bundled_root)
                 .map(|path| model_dir_stamp(&path))
                 .unwrap_or_default(),
@@ -92,6 +104,24 @@ impl ModelDirs {
         .into_iter()
         .find(|path| path.is_file())
     }
+}
+
+/// 查找默认内置 6 层 GQA `yima-micro-24m-q8.ymm`（优先用户下载目录，其次随包 `data/models/yima-micro`）。
+pub fn find_yima_micro(downloaded: Option<&Path>, bundled_root: &Path) -> Option<PathBuf> {
+    let candidates = [
+        downloaded.map(|dir| dir.join("yima-micro")),
+        Some(bundled_root.join("data/models/yima-micro")),
+    ];
+    for dir in candidates.into_iter().flatten() {
+        let ymm = dir.join("yima-micro-24m-q8.ymm");
+        if ymm.is_file() {
+            return Some(ymm);
+        }
+        if let Some(found) = yima_neural::find_model(&dir) {
+            return Some(found);
+        }
+    }
+    None
 }
 
 /// 含章·通变：下载的（或自己放的）优先于随包的。含章·知微已下线，它的目录不再找。

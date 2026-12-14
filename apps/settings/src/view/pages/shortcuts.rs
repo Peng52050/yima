@@ -398,6 +398,13 @@ pub fn shortcuts(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rende
         rows.push(Branch::leaf(recorder(
             ui,
             page,
+            Shortcut::ToggleDingMode,
+            Some("形码/顶功方案下在 42顶（AUBB）与 3定（三码定长）间即时切换（默认 Ctrl + Shift + D，可清除禁用）"),
+            false,
+        )?));
+        rows.push(Branch::leaf(recorder(
+            ui,
+            page,
             Shortcut::SuperTipsToggle,
             Some("组句时快速开启或关闭超级 Tips 提示区（默认 Ctrl + T，可清除禁用）"),
             false,

@@ -583,10 +583,98 @@ impl App for Settings {
                 self.write("predict", "base_url", base_url);
                 self.write("predict", "model", model);
                 self.write("predict", "enabled", true);
+                if base_url.contains("11434") {
+                    self.write("model", "ollama_model", model);
+                }
                 self.notice = Some((
                     "cloud",
                     format!("已应用本地预设：{model}（{base_url}，本机环回地址免 API Key）"),
                 ));
+            }
+            Message::PickOctagramDir => {
+                if let Some(dir) = self
+                    .file_dialog()
+                    .set_title("选择包含万象 / Rime .gram 语法模型的文件夹")
+                    .pick_folder()
+                {
+                    let dir_str = dir.to_string_lossy().into_owned();
+                    self.write("model", "octagram_dir", dir_str);
+                    self.refresh_octagram_status();
+                    self.notice = Some(("octagram", self.octagram_status.summary()));
+                }
+            }
+            Message::ClearOctagramDir => {
+                self.write("model", "octagram_dir", "");
+                self.refresh_octagram_status();
+                self.notice = Some(("octagram", self.octagram_status.summary()));
+            }
+            Message::ToggleOllamaService => {
+                let host = self.config.model.ollama_host.clone();
+                let dir = self.config.model.ollama_dir.clone();
+                if self.ollama.is_running() {
+                    let msg = self.ollama.stop(&host);
+                    self.notice = Some(("ollama", msg));
+                } else {
+                    if !self.config.model.ollama_enabled {
+                        self.write("model", "ollama_enabled", true);
+                    }
+                    let msg = match self.ollama.start(&dir, &host) {
+                        Ok(ok) => ok,
+                        Err(err) => err,
+                    };
+                    self.notice = Some(("ollama", msg));
+                }
+            }
+            Message::PickOllamaDir => {
+                if let Some(dir) = self
+                    .file_dialog()
+                    .set_title("选择便携版 Ollama 所在文件夹（含 ollama.exe）")
+                    .pick_folder()
+                {
+                    let dir_str = dir.to_string_lossy().into_owned();
+                    self.write("model", "ollama_dir", dir_str.clone());
+                    let msg = if super::ollama::resolve_ollama_bin(&dir_str).is_some() {
+                        format!("已指定便携版 Ollama 目录：{dir_str}（模型将自动存于其 models 子目录）")
+                    } else {
+                        format!("已保存目录，但未在 {dir_str} 内找到 ollama.exe")
+                    };
+                    self.notice = Some(("ollama", msg));
+                }
+            }
+            Message::ClearOllamaDir => {
+                self.write("model", "ollama_dir", "");
+                self.notice = Some(("ollama", "已清除便携目录，将回退使用系统 PATH 中的 ollama".to_owned()));
+            }
+            Message::PullOllamaModel => {
+                let dir = self.config.model.ollama_dir.clone();
+                let host = self.config.model.ollama_host.clone();
+                let model = if !self.config.predict.model.trim().is_empty()
+                    && self.config.predict.base_url.contains("11434")
+                {
+                    self.config.predict.model.clone()
+                } else {
+                    self.config.model.ollama_model.clone()
+                };
+                if !self.config.model.ollama_enabled {
+                    self.write("model", "ollama_enabled", true);
+                }
+                self.write("model", "ollama_model", model.clone());
+                let msg = match self.ollama.start_pull(&dir, &host, &model, self.waker.clone()) {
+                    Ok(ok) => ok,
+                    Err(err) => err,
+                };
+                self.notice = Some(("ollama", msg));
+            }
+            Message::RefreshOllamaStatus => {
+                let host = self.config.model.ollama_host.clone();
+                self.ollama.refresh(&host);
+                self.refresh_octagram_status();
+                let state = if self.ollama.is_running() {
+                    "Ollama 服务运行中"
+                } else {
+                    "Ollama 服务未启动"
+                };
+                self.notice = Some(("ollama", state.to_owned()));
             }
             Message::WebDav(action) => {
                 if !self.webdav.running() {
@@ -850,6 +938,12 @@ impl App for Settings {
         let mut changed = self.search.expire(Instant::now());
         if let Some(text) = self.cloud_test.finish() {
             self.notice = Some(("cloud", text));
+            changed = true;
+        }
+        if let Some(text) = self.ollama.poll_pull(&self.config.model.ollama_host) {
+            self.notice = Some(("ollama", text));
+            changed = true;
+        } else if self.ollama.pulling() {
             changed = true;
         }
         if let Some(report) = self.import.finish() {

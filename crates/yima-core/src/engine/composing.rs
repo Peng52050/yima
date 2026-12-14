@@ -82,6 +82,8 @@ impl Engine {
     /// 壳告知正在输入的应用（macOS bundle identifier / Windows exe 名），写进输入日志；不知道就给 `None`。
     pub fn set_application(&mut self, app: Option<String>) {
         self.history.set_application(app.as_deref());
+        self.learner
+            .set_app_profile(super::learning::AppProfile::from_app(app.as_deref()));
         self.application = app;
     }
 

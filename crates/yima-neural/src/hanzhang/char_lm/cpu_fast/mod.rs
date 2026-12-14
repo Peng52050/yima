@@ -13,6 +13,7 @@ use crate::hanzhang::config::ModelConfig;
 mod attention;
 mod kv_cache;
 mod ops;
+pub(crate) mod rope_gqa;
 mod session;
 mod top_k;
 mod workspace;

@@ -107,6 +107,15 @@ impl Router {
             });
             return Effect::Changed(None);
         }
+        if self
+            .config
+            .toggle_ding_mode
+            .is_some_and(|combo| combo.matches(event))
+            && let Some((_mode_key, tip)) = self.engine.toggle_ding_42_fixed3()
+        {
+            self.notice = Some(tip.to_owned());
+            return Effect::Changed(None);
+        }
         if self.composing()
             && self
                 .config

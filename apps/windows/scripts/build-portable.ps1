@@ -158,6 +158,12 @@ if (Test-Path -LiteralPath $builtinSchemesSrc) {
 
 $assetsDst = Join-Path $OutputDir 'data\assets'
 New-Item -ItemType Directory -Force -Path (Join-Path $OutputDir 'data\models') | Out-Null
+$microModelSrc = Join-Path $Repo 'data\models\yima-micro'
+if (Test-Path -LiteralPath $microModelSrc) {
+    $microModelDst = Join-Path $OutputDir 'data\models\yima-micro'
+    New-Item -ItemType Directory -Force -Path $microModelDst | Out-Null
+    Copy-Item -Path (Join-Path $microModelSrc '*') -Destination $microModelDst -Recurse -Force
+}
 foreach ($sub in @('emoji', 'levels', 'sample', 'stroke')) {
     $src = Join-Path $Repo "assets\$sub"
     if (Test-Path -LiteralPath $src) {
