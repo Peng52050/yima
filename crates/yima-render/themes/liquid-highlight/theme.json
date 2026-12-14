@@ -1,0 +1,31 @@
+{
+  "extends": "glass",
+  "schema": 1,
+  "meta": {
+    "id": "liquid-highlight",
+    "name": "轻液态高光",
+    "author": "逸码",
+    "license": "GPL-3.0-or-later"
+  },
+
+  // 现代玻璃态 + 静态镜面高光变体：保底不透明度 >= 78%，不做 CPU 实时折射，兼顾清透质感与锐利读字。
+  "variables": {
+    "text": { "light": "#0f172a", "dark": "#f8fafc" },
+    "gloss": { "light": "#334155c8", "dark": "#e2e8f0bd" },
+    "faint": { "light": "#4755699e", "dark": "#cbd5e18f" },
+    "dim": { "light": "#47556938", "dark": "#cbd5e133" },
+    "surface": { "light": "#f8fafcd6", "dark": "#1e222cd1" },
+    "edge": { "light": "#ffffffa6", "dark": "#ffffff45" },
+    "divider": { "light": "#0f172a1c", "dark": "#ffffff24" },
+    "accent": { "light": "#2563eb", "dark": "#3b82f6" },
+    "status_accent": { "light": "#2563eb", "dark": "#60a5fa" },
+    "hl_text": "#ffffff",
+    "hl_gloss": "#ffffffe0",
+    "hl_faint": "#ffffffc7",
+    "hl_fresh": "#fde68a",
+    "hl_cloud": "#ffffff",
+    "hl_diff": "#fef08a"
+  },
+
+  "material": { "kind": "glass" }
+}

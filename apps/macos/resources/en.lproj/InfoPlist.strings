@@ -1,0 +1,5 @@
+/* Name shown in the input source list and the input method menu */
+CFBundleName = "Yima";
+CFBundleDisplayName = "Yima";
+/* Input mode display name, keyed by the mode ID in Info.plist */
+"app.yima.inputmethod.Hans" = "Yima";

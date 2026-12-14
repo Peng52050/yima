@@ -1,0 +1,12 @@
+# Portable Windows build: self-contained MinGW CRT linked with rust-lld,
+# so no Visual Studio Build Tools and no vcruntime140.dll dependency.
+[build]
+target-dir = "D:/ProgramData/.Temp/yima-target"
+
+[env]
+TEMP = { value = "D:\\ProgramData\\.Temp", force = true }
+TMP = { value = "D:\\ProgramData\\.Temp", force = true }
+
+[target.x86_64-pc-windows-gnu]
+linker = "rust-lld"
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-self-contained=yes"]

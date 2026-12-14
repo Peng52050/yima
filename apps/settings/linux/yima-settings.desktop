@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Yima Settings
+Name[zh_CN]=逸码设置
+Comment=Settings for the Yima input method
+Comment[zh_CN]=逸码输入法的设置
+Exec=yima-settings
+Icon=yima
+Categories=Settings;
+Terminal=false

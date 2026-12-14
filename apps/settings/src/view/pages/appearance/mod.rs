@@ -1,0 +1,357 @@
+//! 「外观」页：预览卡，外观（外观、主题），排布（排布、拼音显示位置），文字（渲染引擎、字体、两个字号、候选字粗细），动效。
+
+mod themes;
+
+use bamboo_slip::taffy::NodeId;
+use bamboo_slip::{
+    Branch, Button, Checkbox, Look, RenderError, SettingRow, Stepper, Ui, group, section_title,
+};
+use yima_platform::{
+    Appearance, CandidateRenderer, LayoutMode, PreeditMode, appearance_label, layout_mode_label,
+    preedit_mode_label,
+};
+
+use crate::i18n::tr;
+use crate::message::{Message, Popup, SizeKind};
+use crate::support::Feature;
+use crate::view::Page;
+use crate::view::parts::actions::with_notice;
+use crate::view::parts::branch::{branch, check_row, nested};
+use crate::view::parts::controls::{choice, percent_slider, select, toggle, toggle_info};
+
+pub fn appearance(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderError> {
+    let theme = &page.theme;
+    let general = &page.settings.config.general;
+    let mut out = vec![themes::preview(ui, page)?];
+
+    let appearance = choice(
+        ui,
+        page,
+        "appearance",
+        &Appearance::ALL,
+        general.appearance(),
+        appearance_label,
+        |value| Message::set("general", "appearance", value.key()),
+    )?;
+    let appearance = SettingRow::new(tr("appearance.appearance"))
+        .control(appearance)
+        .build(ui, theme)?;
+    let current_theme_name = page
+        .settings
+        .themes
+        .themes()
+        .iter()
+        .find(|t| t.id() == general.theme_id())
+        .map(|t| t.name().to_owned())
+        .unwrap_or_else(|| general.theme_id().to_owned());
+    let theme_count = page.settings.themes.themes().len();
+    let import_theme = Button::new(tr("appearance.import_theme")).build(
+        ui,
+        theme,
+        "import-theme",
+        Message::ImportTheme,
+    )?;
+    let themes_head = with_notice(
+        ui,
+        page,
+        SettingRow::new(tr("appearance.theme"))
+            .info(&format!("当前：{current_theme_name}（共 {theme_count} 套，点击展开选择）"))
+            .control(import_theme),
+        "themes",
+    )?;
+    let themes_branch = branch(ui, page, "appearance-themes", themes_head, |ui| {
+        let cards = themes::cards(ui, page)?;
+        Ok(vec![cards])
+    })?;
+    out.push(section_title(ui, theme, tr("appearance.appearance"))?);
+    out.push(nested(ui, page, vec![Branch::leaf(appearance), themes_branch])?);
+
+    let layout = choice(
+        ui,
+        page,
+        "layout",
+        &LayoutMode::ALL,
+        general.layout,
+        layout_mode_label,
+        |value| Message::set("general", "layout", value.key()),
+    )?;
+    // 竹青照旧把勾选挂在控件下面；系统设置外观是这一行的从属项，一项一行
+    let layout_row = SettingRow::new(tr("appearance.layout")).control(layout);
+    let any = Feature::HorizontalGrid.here()
+        || Feature::VerticalReverseAbove.here()
+        || Feature::GridPageKeys.here();
+    let layout = if theme.look == Look::Plain || !any {
+        let row = layout_checks(ui, page)?
+            .into_iter()
+            .fold(layout_row, |row, check| row.below(check));
+        Branch::leaf(row.build(ui, theme)?)
+    } else {
+        let head = layout_row.build(ui, theme)?;
+        branch(ui, page, "layout", head, |ui| {
+            layout_checks(ui, page)?
+                .into_iter()
+                .map(|check| check_row(ui, page, check))
+                .collect()
+        })?
+    };
+    let preedit = choice(
+        ui,
+        page,
+        "preedit",
+        &PreeditMode::ALL,
+        general.preedit,
+        preedit_mode_label,
+        |value| Message::set("general", "preedit", value.key()),
+    )?;
+    let preedit = SettingRow::new(tr("appearance.preedit"))
+        .info(tr("appearance.preedit_info"))
+        .control(preedit)
+        .build(ui, theme)?;
+    out.push(section_title(ui, theme, tr("appearance.layout"))?);
+    out.push(nested(ui, page, vec![layout, Branch::leaf(preedit)])?);
+
+    let own = general.renderer == CandidateRenderer::Yima;
+    let mut glass_rows = Vec::new();
+    if Feature::GlassBackdrop.here() {
+        glass_rows.push(toggle_info(
+            ui,
+            page,
+            tr("appearance.glass_backdrop"),
+            Some(tr("appearance.glass_backdrop_info")),
+            ("general", "glass_backdrop"),
+            general.glass_backdrop,
+            !own,
+        )?);
+    }
+    if Feature::GlassOpacity.here() {
+        glass_rows.push(percent_slider(
+            ui,
+            page,
+            (tr("appearance.glass_opacity"), ("general", "glass_opacity")),
+            general.glass_opacity_ratio(),
+            (20.0, 95.0),
+            !own || !general.glass_backdrop,
+        )?);
+    }
+    if Feature::CompactPanel.here() {
+        glass_rows.push(toggle_info(
+            ui,
+            page,
+            tr("appearance.compact_panel"),
+            Some(tr("appearance.compact_panel_info")),
+            ("general", "compact_panel"),
+            general.compact_panel,
+            !own,
+        )?);
+        let radius = general.corner_radius.min(32);
+        let radius_label = if radius == 0 {
+            tr("common.follow_theme").to_owned()
+        } else {
+            format!("{radius} pt")
+        };
+        let radius_ctrl = Stepper::new(&radius_label)
+            .limits(radius > 0, radius < 32)
+            .disabled(!own)
+            .build(
+                ui,
+                theme,
+                "corner-radius",
+                Message::set("general", "corner_radius", i64::from(radius.saturating_sub(2))),
+                Message::set("general", "corner_radius", i64::from((radius + 2).min(32))),
+            )?;
+        glass_rows.push(
+            SettingRow::new(tr("appearance.corner_radius"))
+                .info(tr("appearance.corner_radius_info"))
+                .control(radius_ctrl)
+                .build(ui, theme)?,
+        );
+    }
+    if !glass_rows.is_empty() {
+        out.push(section_title(ui, theme, tr("appearance.section_glass"))?);
+        out.push(group(ui, theme, &glass_rows)?);
+    }
+
+    let renderer = choice(
+        ui,
+        page,
+        "renderer",
+        &CandidateRenderer::ALL,
+        general.renderer,
+        CandidateRenderer::label,
+        |value| Message::set("general", "renderer", value.key()),
+    )?;
+    let renderer = SettingRow::new(tr("appearance.renderer"))
+        .control(renderer)
+        .build(ui, theme)?;
+    // 字体与字号只对逸码渲染器生效
+    let active_font = page.settings.config.active_font();
+    let font_name = if active_font.is_empty() {
+        tr("common.follow_theme")
+    } else {
+        active_font
+    };
+    let font = select(ui, page, Popup::Font, (font_name, &[]), 180.0, !own)?;
+    let font = SettingRow::new(tr("appearance.font"))
+        .control(font)
+        .build(ui, theme)?;
+    let candidate = size(ui, page, SizeKind::Candidate, own)?;
+    let preset_17 = Button::new("紧凑 17")
+        .disabled(!own)
+        .build(ui, theme, "size-preset-17", Message::set("general", "candidate_font_size", 17.0))?;
+    let preset_19 = Button::new("推荐 19")
+        .disabled(!own)
+        .build(ui, theme, "size-preset-19", Message::set("general", "candidate_font_size", 19.0))?;
+    let preset_22 = Button::new("大字 22")
+        .disabled(!own)
+        .build(ui, theme, "size-preset-22", Message::set("general", "candidate_font_size", 22.0))?;
+    let preset_bar = ui.scene().node(
+        bamboo_slip::taffy::Style {
+            flex_direction: bamboo_slip::taffy::FlexDirection::Row,
+            gap: page.gap(8.0),
+            ..bamboo_slip::taffy::Style::default()
+        },
+        bamboo_slip::Visual::Group,
+        &[preset_17, preset_19, preset_22],
+    )?;
+    let candidate = SettingRow::new(tr("appearance.candidate_size"))
+        .control(candidate)
+        .below(preset_bar)
+        .build(ui, theme)?;
+    let annotation = size(ui, page, SizeKind::Annotation, own)?;
+    let customized = general.candidate_font_size.get().is_some()
+        || general.annotation_font_size.get().is_some()
+        || general.candidate_font_weight().is_some();
+    let reset = Button::new(tr("appearance.reset_sizes"))
+        .disabled(!own || !customized)
+        .build(ui, theme, "reset-sizes", Message::ResetSizes)?;
+    let annotation = SettingRow::new(tr("appearance.annotation_size"))
+        .control(annotation)
+        .below(reset)
+        .build(ui, theme)?;
+    let mut rows = vec![renderer, font, candidate];
+    if Feature::CandidateFontWeight.here() {
+        let value = page.settings.weight();
+        let weight = Stepper::new(&value.to_string())
+            .limits(value > 100, value < 900)
+            .disabled(!own)
+            .build(
+                ui,
+                theme,
+                "candidate-weight",
+                Message::Weight(-1),
+                Message::Weight(1),
+            )?;
+        rows.push(
+            SettingRow::new(tr("appearance.candidate_weight"))
+                .info(tr("appearance.candidate_weight_info"))
+                .control(weight)
+                .build(ui, theme)?,
+        );
+    }
+    rows.push(annotation);
+    if Feature::CandidateDiffHighlight.here() {
+        rows.push(toggle_info(
+            ui,
+            page,
+            tr("appearance.diff_highlight"),
+            Some(tr("appearance.diff_highlight_info")),
+            ("general", "candidate_diff_highlight"),
+            general.candidate_diff_highlight,
+            !own,
+        )?);
+    }
+    out.push(section_title(ui, theme, tr("appearance.section_text"))?);
+    out.push(group(ui, theme, &rows)?);
+
+    let animations = toggle(
+        ui,
+        page,
+        tr("appearance.animations"),
+        ("general", "animations"),
+        general.animations,
+    )?;
+    out.push(section_title(ui, theme, tr("appearance.section_motion"))?);
+    out.push(group(ui, theme, &[animations])?);
+    Ok(out)
+}
+
+fn size(
+    ui: &mut Ui<Message>,
+    page: &Page,
+    kind: SizeKind,
+    enabled: bool,
+) -> Result<NodeId, RenderError> {
+    let value = page.settings.size(kind);
+    let text = format!("{} pt", trim(value));
+    let local = match kind {
+        SizeKind::Candidate => "candidate-size",
+        SizeKind::Annotation => "annotation-size",
+    };
+    Stepper::new(&text)
+        .limits(value > 6.0, value < 72.0)
+        .disabled(!enabled)
+        .build(
+            ui,
+            &page.theme,
+            local,
+            Message::Size(kind, -1),
+            Message::Size(kind, 1),
+        )
+}
+
+/// 整数不带小数点，其余留一位。
+fn trim(value: f32) -> String {
+    if value.fract() == 0.0 {
+        format!("{value:.0}")
+    } else {
+        format!("{value:.1}")
+    }
+}
+
+/// 排布的几个勾选：横排展开成多行、竖排倒着排、翻页键也展开，按平台有哪几个。
+fn layout_checks(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderError> {
+    let theme = &page.theme;
+    let general = &page.settings.config.general;
+    let mut checks = Vec::new();
+    if Feature::HorizontalGrid.here() {
+        let grid = Checkbox::new(general.horizontal_grid, tr("appearance.horizontal_grid"))
+            .disabled(general.layout != LayoutMode::Horizontal)
+            .build(
+                ui,
+                theme,
+                "grid",
+                Message::set("general", "horizontal_grid", !general.horizontal_grid),
+            )?;
+        checks.push(grid);
+    }
+    if Feature::VerticalReverseAbove.here() {
+        let reverse = Checkbox::new(
+            general.vertical_reverse_above,
+            tr("appearance.reverse_above"),
+        )
+        .disabled(general.layout != LayoutMode::Vertical)
+        .build(
+            ui,
+            theme,
+            "reverse-above",
+            Message::set(
+                "general",
+                "vertical_reverse_above",
+                !general.vertical_reverse_above,
+            ),
+        )?;
+        checks.push(reverse);
+    }
+    if Feature::GridPageKeys.here() {
+        let paging = Checkbox::new(general.grid_page_keys, tr("appearance.grid_page_keys"))
+            .disabled(general.layout != LayoutMode::Horizontal)
+            .build(
+                ui,
+                theme,
+                "grid-page-keys",
+                Message::set("general", "grid_page_keys", !general.grid_page_keys),
+            )?;
+        checks.push(paging);
+    }
+    Ok(checks)
+}

@@ -1,0 +1,188 @@
+//! 通用简码表（拼音 + 形码通用）：支持导入 `.txt` / `.tsv` / `.dict.yaml`，
+//! 按「全局简码 + 当前方案绑定简码」加载，精确命中时强制置顶（高于用户造词、词频与神经重排）。
+
+use std::collections::HashMap;
+use std::path::Path;
+
+/// 简码映射表：小写编码串 → 按导入顺序去重后的候选词列表。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShortcodeTable {
+    entries: HashMap<String, Vec<String>>,
+}
+
+impl ShortcodeTable {
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.values().map(Vec::len).sum()
+    }
+
+    /// 精确查询编码 `code` 对应的简码词条（按导入顺序）。
+    pub fn lookup(&self, code: &str) -> &[String] {
+        let key = code.trim().to_ascii_lowercase();
+        self.entries.get(&key).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// `text` 是否为当前编码 `code` 的精确简码命中。
+    pub fn contains(&self, code: &str, text: &str) -> bool {
+        self.lookup(code).iter().any(|w| w == text)
+    }
+
+    /// 合并另一张简码表（保持先后顺序并去重）。
+    pub fn merge(&mut self, other: Self) {
+        for (code, words) in other.entries {
+            let slot = self.entries.entry(code).or_default();
+            for word in words {
+                if !slot.contains(&word) {
+                    slot.push(word);
+                }
+            }
+        }
+    }
+
+    /// 解析 `.txt` / `.tsv` / `.dict.yaml` 简码文本。
+    /// 自动识别 `编码\t词条` 与 `词条\t编码` 两种列序，忽略注释与 YAML 头。
+    pub fn parse_text(raw: &str) -> Self {
+        let text = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+        let mut in_body = !text.lines().any(|l| l.trim() == "...");
+        let mut table = Self::default();
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if !in_body {
+                if trimmed == "..." {
+                    in_body = true;
+                }
+                continue;
+            }
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            let cols: Vec<&str> = if trimmed.contains('\t') {
+                trimmed.split('\t').map(str::trim).filter(|s| !s.is_empty()).collect()
+            } else {
+                trimmed.split_whitespace().collect()
+            };
+            if cols.len() < 2 {
+                continue;
+            }
+            let (code_raw, word) = if looks_like_code(cols[0]) && !looks_like_code(cols[1]) {
+                (cols[0], cols[1])
+            } else if looks_like_code(cols[1]) {
+                (cols[1], cols[0])
+            } else {
+                (cols[0], cols[1])
+            };
+            let code = normalize_code(code_raw);
+            if code.is_empty() || word.is_empty() {
+                continue;
+            }
+            let slot = table.entries.entry(code).or_default();
+            if !slot.iter().any(|existing| existing == word) {
+                slot.push(word.to_owned());
+            }
+        }
+        table
+    }
+
+    /// 从 `user/schemes/shortcodes/` 加载全局简码与当前方案绑定简码。
+    /// - 全局简码：`global.{txt,tsv,dict.yaml}` 及 `global/` 子目录下所有文本文件；
+    /// - 方案简码：`<scheme_id>.{txt,tsv,dict.yaml}` 及 `<scheme_id>/` 子目录下所有文本文件。
+    pub fn load_from_dir(dir: &Path, active_scheme: Option<&str>) -> Self {
+        let mut merged = Self::default();
+        if !dir.is_dir() {
+            return merged;
+        }
+        load_scope_files(dir, "global", &mut merged);
+        if let Some(scheme) = active_scheme.map(str::trim).filter(|s| !s.is_empty()) {
+            load_scope_files(dir, scheme, &mut merged);
+        }
+        merged
+    }
+}
+
+fn load_scope_files(dir: &Path, scope: &str, out: &mut ShortcodeTable) {
+    for ext in ["dict.yaml", "tsv", "txt"] {
+        let file = dir.join(format!("{scope}.{ext}"));
+        if file.is_file()
+            && let Ok(text) = std::fs::read_to_string(&file)
+        {
+            out.merge(ShortcodeTable::parse_text(&text));
+        }
+    }
+    let subdir = dir.join(scope);
+    if subdir.is_dir()
+        && let Ok(entries) = std::fs::read_dir(&subdir)
+    {
+        let mut files: Vec<_> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .collect();
+        files.sort();
+        for file in files {
+            if let Ok(text) = std::fs::read_to_string(&file) {
+                out.merge(ShortcodeTable::parse_text(&text));
+            }
+        }
+    }
+}
+
+fn looks_like_code(col: &str) -> bool {
+    !col.is_empty()
+        && col
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ';' | '/' | '\'' | '-' | '_' | ' '))
+        && col.chars().any(|c| c.is_ascii_alphabetic())
+}
+
+fn normalize_code(raw: &str) -> String {
+    let mut out = String::new();
+    for part in raw.split_whitespace() {
+        let head = part
+            .split_once(|c: char| !c.is_ascii_alphanumeric())
+            .map_or(part, |(h, _)| h);
+        for c in head.chars() {
+            if c.is_ascii_alphanumeric() {
+                out.push(c.to_ascii_lowercase());
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_code_word_and_rime_dict_yaml_preserving_order() {
+        let tsv = "# comment\nym\t逸码\n你好\tnh\nym\t一码\n";
+        let table = ShortcodeTable::parse_text(tsv);
+        assert_eq!(table.lookup("ym"), &["逸码", "一码"]);
+        assert_eq!(table.lookup("nh"), &["你好"]);
+        assert!(table.contains("YM", "逸码"));
+
+        let yaml = "---\nname: shortcodes\n...\n逸码输入法\tym;ab\t100\n";
+        let table2 = ShortcodeTable::parse_text(yaml);
+        assert_eq!(table2.lookup("ym"), &["逸码输入法"]);
+    }
+
+    #[test]
+    fn loads_global_and_active_scheme_only() {
+        let dir = std::env::temp_dir().join(format!("yima-shortcodes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("global.tsv"), "ym\t逸码\n").unwrap();
+        std::fs::write(dir.join("wubi86.tsv"), "g\t一\n").unwrap();
+        std::fs::write(dir.join("other.tsv"), "x\t别处\n").unwrap();
+
+        let table = ShortcodeTable::load_from_dir(&dir, Some("wubi86"));
+        assert_eq!(table.lookup("ym"), &["逸码"]);
+        assert_eq!(table.lookup("g"), &["一"]);
+        assert!(table.lookup("x").is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -1,0 +1,412 @@
+{
+  "extends": "glass",
+  "schema": 1,
+  "meta": {
+    "id": "shuishan-glass",
+    "name": "水杉玻璃",
+    "author": "逸码",
+    "license": "GPL-3.0-or-later"
+  },
+
+  // 借鉴水杉输入法 Fluent / Acrylic 玻璃态视觉并优化候选词面板占比：
+  // 1) 启用系统亚克力/玻璃实时模糊材质 + 细高光描边；
+  // 2) 竖排将翻页器并入顶部紧凑栏，消除底部独立占行；
+  // 3) 压缩外边距与项内留白，放大候选词字号与行内占比。
+  "variables": {
+    "text": { "light": "#0f172a", "dark": "#f5f7fa" },
+    "gloss": { "light": "#334155c4", "dark": "#e2e8f0b8" },
+    "faint": { "light": "#4755699e", "dark": "#cbd5e188" },
+    "dim": { "light": "#47556938", "dark": "#cbd5e130" },
+    "fresh": { "light": "#ea580c", "dark": "#fb923c" },
+    "cloud": { "light": "#0284c7", "dark": "#38bdf8" },
+    "diff": { "light": "#dc2626", "dark": "#f87171" },
+    "surface": { "light": "#f4f7fceb", "dark": "#1c1f26eb" },
+    "edge": { "light": "#0f172a1f", "dark": "#ffffff29" },
+    "divider": { "light": "#0f172a16", "dark": "#ffffff1f" },
+    "accent": { "light": "#0067c0", "dark": "#4cc2ff" },
+    "status_accent": { "light": "#0067c0", "dark": "#4cc2ff" },
+
+    "hl_text": { "light": "#ffffff", "dark": "#0b111c" },
+    "hl_gloss": { "light": "#ffffffe0", "dark": "#0b111ccc" },
+    "hl_faint": { "light": "#ffffffb8", "dark": "#0b111ca6" },
+    "hl_fresh": { "light": "#ffd89b", "dark": "#9a3412" },
+    "hl_cloud": { "light": "#ffffff", "dark": "#0b111c" },
+    "hl_diff": { "light": "#ffe484", "dark": "#7f1d1d" }
+  },
+
+  "material": { "kind": "glass" },
+
+  "text": {
+    "styles": {
+      "candidate": { "size": 17, "line_height": 20 },
+      "annotation": { "size": 11, "line_height": 13.5 },
+      "index": { "size": 10, "line_height": 12 }
+    }
+  },
+
+  "components": {
+    "glass-edge": {
+      "type": "frame",
+      "position": "absolute",
+      "inset": [0, 0, 0, 0],
+      "radius": 10,
+      "border": { "width": 1, "color": "@edge" }
+    },
+
+    "compact-pager": {
+      "type": "frame",
+      "when": "page",
+      "align_self": "center",
+      "gap": 1,
+      "children": [
+        {
+          "type": "icon",
+          "icon": "chevron-left",
+          "size": 9,
+          "width": 12,
+          "height": 15,
+          "action": "previous_page",
+          "color": { "if": "page.previous", "then": "@faint", "else": "@dim" }
+        },
+        {
+          "type": "text",
+          "bind": "page",
+          "font": "index",
+          "color": "@faint"
+        },
+        {
+          "type": "icon",
+          "icon": "chevron-right",
+          "size": 9,
+          "width": 12,
+          "height": 15,
+          "action": "next_page",
+          "color": { "if": "page.next", "then": "@faint", "else": "@dim" }
+        }
+      ]
+    },
+
+    "header_line": {
+      "type": "frame",
+      "when": "preedit|trailing|page",
+      "align_self": "stretch",
+      "padding": [0, 3, 2, 3],
+      "gap": 8,
+      "children": [
+        {
+          "type": "preedit",
+          "when": "preedit",
+          "font": "annotation",
+          "typed": "@gloss",
+          "rest": "@faint",
+          "struck": "@faint",
+          "caret": { "width": 1.5, "color": "@text" }
+        },
+        {
+          "type": "frame",
+          "when": "trailing",
+          "children": [
+            {
+              "type": "icon",
+              "icon": "cloud",
+              "when": "trailing.cloud",
+              "size": 12,
+              "height": 14,
+              "color": "@cloud",
+              "margin": [0, 3, 0, 0]
+            },
+            {
+              "type": "text",
+              "bind": "trailing.text",
+              "when": "trailing.cloud",
+              "font": "annotation",
+              "color": "@cloud"
+            },
+            {
+              "type": "text",
+              "bind": "trailing.text",
+              "when": "!trailing.cloud",
+              "font": "annotation",
+              "color": "@gloss"
+            }
+          ]
+        },
+        {
+          "type": "use",
+          "component": "compact-pager",
+          "margin": [0, 0, 0, "auto"]
+        }
+      ]
+    },
+
+    "top_line": {
+      "type": "frame",
+      "when": "preedit|trailing",
+      "padding": [0, 3, 1, 3],
+      "gap": 8,
+      "children": [
+        {
+          "type": "preedit",
+          "when": "preedit",
+          "font": "annotation",
+          "typed": "@gloss",
+          "rest": "@faint",
+          "struck": "@faint",
+          "caret": { "width": 1.5, "color": "@text" }
+        },
+        {
+          "type": "frame",
+          "when": "trailing",
+          "children": [
+            {
+              "type": "icon",
+              "icon": "cloud",
+              "when": "trailing.cloud",
+              "size": 12,
+              "height": 14,
+              "color": "@cloud",
+              "margin": [0, 3, 0, 0]
+            },
+            {
+              "type": "text",
+              "bind": "trailing.text",
+              "when": "trailing.cloud",
+              "font": "annotation",
+              "color": "@cloud"
+            },
+            {
+              "type": "text",
+              "bind": "trailing.text",
+              "when": "!trailing.cloud",
+              "font": "annotation",
+              "color": "@gloss"
+            }
+          ]
+        }
+      ]
+    },
+
+    "glass-pager": {
+      "type": "frame",
+      "when": "page",
+      "margin": [0, 0, 0, "auto"],
+      "align_self": "center",
+      "gap": 1,
+      "children": [
+        {
+          "type": "frame",
+          "width": 1,
+          "height": 14,
+          "fill": "@divider",
+          "margin": [0, 2, 0, 2],
+          "align_self": "center"
+        },
+        {
+          "type": "icon",
+          "icon": "chevron-left",
+          "size": 9,
+          "width": 12,
+          "height": 18,
+          "action": "previous_page",
+          "color": { "if": "page.previous", "then": "@faint", "else": "@dim" }
+        },
+        {
+          "type": "icon",
+          "icon": "chevron-right",
+          "size": 9,
+          "width": 12,
+          "height": 18,
+          "action": "next_page",
+          "color": { "if": "page.next", "then": "@faint", "else": "@dim" }
+        }
+      ]
+    },
+
+    "word": {
+      "type": "frame",
+      "children": [
+        {
+          "type": "icon",
+          "icon": "cloud",
+          "when": "cloud",
+          "size": 12,
+          "height": 20,
+          "color": { "if": "highlighted", "then": "@hl_cloud", "else": "@cloud" },
+          "margin": [0, 2, 0, 0]
+        },
+        {
+          "type": "text",
+          "bind": "text",
+          "when": "cloud",
+          "font": "candidate",
+          "color": { "if": "highlighted", "then": "@hl_cloud", "else": "@cloud" },
+          "diff": { "if": "highlighted", "then": "@hl_diff", "else": "@diff" }
+        },
+        {
+          "type": "text",
+          "bind": "text",
+          "when": "!cloud",
+          "font": "candidate",
+          "color": { "if": "highlighted", "then": "@hl_text", "else": "@text" },
+          "diff": { "if": "highlighted", "then": "@hl_diff", "else": "@diff" }
+        },
+        {
+          "type": "text",
+          "bind": "code",
+          "when": "code",
+          "font": "annotation",
+          "color": { "if": "highlighted", "then": "@hl_gloss", "else": "@gloss" },
+          "margin": [2, 2, 0, 2]
+        }
+      ]
+    },
+
+    "row": {
+      "type": "frame",
+      "children": [
+        {
+          "type": "frame",
+          "id": "highlight",
+          "transition": { "duration": 100, "easing": "ease-out" },
+          "when": "highlighted",
+          "span": "row",
+          "margin": [0, 0, 0, 0],
+          "fill": "@accent",
+          "radius": 6
+        },
+        {
+          "type": "text",
+          "bind": "index",
+          "font": "index",
+          "margin": [4, 0, 0, 4],
+          "color": { "if": "highlighted", "then": "@hl_faint", "else": "@faint" }
+        },
+        {
+          "type": "use",
+          "component": "word",
+          "margin": [1, 0, 0, 4]
+        },
+        {
+          "type": "annotation",
+          "bind": "annotation",
+          "when": "annotations",
+          "font": "annotation",
+          "gloss": { "if": "highlighted", "then": "@hl_gloss", "else": "@gloss" },
+          "fresh": { "if": "highlighted", "then": "@hl_fresh", "else": "@fresh" },
+          "faint": { "if": "highlighted", "then": "@hl_faint", "else": "@faint" },
+          "margin": [3, 4, 0, 6]
+        }
+      ]
+    },
+
+    "item": {
+      "type": "frame",
+      "padding": [1, 4, 1, 4],
+      "children": [
+        {
+          "type": "frame",
+          "id": "highlight",
+          "transition": { "duration": 100, "easing": "ease-out" },
+          "when": "highlighted",
+          "position": "absolute",
+          "inset": [0, 0, 0, 0],
+          "fill": "@accent",
+          "radius": 6
+        },
+        {
+          "type": "text",
+          "bind": "index",
+          "font": "index",
+          "margin": [4, 2, 0, 0],
+          "color": { "if": "highlighted", "then": "@hl_faint", "else": "@faint" }
+        },
+        {
+          "type": "use",
+          "component": "word"
+        }
+      ]
+    }
+  },
+
+  "windows": {
+    "vertical": {
+      "type": "frame",
+      "direction": "column",
+      "padding": 3,
+      "min_width": 110,
+      "fill": "@surface",
+      "radius": 10,
+      "border": { "width": 1, "color": "@edge" },
+      "effects": [{ "type": "drop-shadow", "y": 4, "blur": 12, "color": "#00000026" }],
+      "children": [
+        { "type": "use", "component": "header_line" },
+        {
+          "type": "frame",
+          "when": "candidates",
+          "table": { "row_height": 22 },
+          "align_self": "stretch",
+          "children": [{ "type": "repeat", "bind": "candidates", "component": "row" }]
+        }
+      ]
+    },
+    "horizontal": {
+      "type": "frame",
+      "direction": "column",
+      "padding": [2, 3, 2, 3],
+      "fill": "@surface",
+      "radius": 10,
+      "border": { "width": 1, "color": "@edge" },
+      "effects": [{ "type": "drop-shadow", "y": 4, "blur": 12, "color": "#00000026" }],
+      "children": [
+        { "type": "use", "component": "top_line", "margin": [0, 2, 0, 2] },
+        {
+          "type": "frame",
+          "when": "candidates",
+          "align_self": "stretch",
+          "gap": 1,
+          "children": [
+            { "type": "repeat", "bind": "candidates", "component": "item" },
+            { "type": "use", "component": "glass-pager" }
+          ]
+        },
+        {
+          "type": "annotation",
+          "bind": "highlighted.annotation",
+          "when": "highlighted.annotation|annotation_slot",
+          "font": "annotation",
+          "gloss": "@gloss",
+          "fresh": "@fresh",
+          "faint": "@faint",
+          "margin": [1, 3, 0, 3],
+          "padding": 0
+        }
+      ]
+    }
+  },
+
+  "status": {
+    "padding": 6,
+    "radius": 10,
+    "separator": "@divider",
+    "emphasized": "@status_accent",
+    "gear_size": 14,
+    "effects": [{ "type": "drop-shadow", "y": 4, "blur": 12, "color": "#00000026" }]
+  },
+
+  "panel": {
+    "radius": 12,
+    "cell_radius": 8,
+    "background": "@surface",
+    "divider": "@divider",
+    "close_fill": "@edge",
+    "effects": [{ "type": "drop-shadow", "y": 4, "blur": 12, "color": "#00000026" }],
+    "decorations": { "back": [{ "type": "use", "component": "glass-edge" }] }
+  },
+
+  "keyboard": {
+    "radius": 12,
+    "key_radius": 8,
+    "effects": [{ "type": "drop-shadow", "y": 4, "blur": 12, "color": "#00000026" }],
+    "decorations": { "back": [{ "type": "use", "component": "glass-edge" }] }
+  }
+}

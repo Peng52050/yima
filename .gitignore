@@ -1,0 +1,33 @@
+# Build, temp, and runtime artifacts
+/target
+/logs
+*.log
+*.tmp
+*.bak
+**/*.rs.bk
+.DS_Store
+*.app
+.env
+.playwright-mcp/
+__pycache__/
+.vscode/
+.idea/
+
+# Large generated/downloaded binary data (keep built-in scheme configs tracked)
+/data/*
+!/data/schemes/
+
+# Process notes, planning docs, and todo checklists (not uploaded)
+docs/plan/
+docs/notes/
+Todo/
+
+# Test files, test fixtures, and local test scripts (not uploaded)
+**/tests/
+**/tests.rs
+**/*_tests.rs
+**/*_test.rs
+**/test_*.rs
+**/testdata/
+**/fixtures/
+apps/windows/scripts/test-local.ps1

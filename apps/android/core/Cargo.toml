@@ -1,0 +1,45 @@
+[package]
+name = "yima-android"
+description = "Android 输入法的 Rust 侧：Engine 装配 + JNI 接口，编成 libyima_android.so"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "yima_android"
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+jiff.workspace = true
+jni = "0.21"
+yima-clipboard-sync.workspace = true
+yima-core.workspace = true
+yima-dictionary.workspace = true
+# 词库仓库的清单与下载；与云联想同理只开 rustls
+yima-download = { path = "../../../crates/yima-download", default-features = false, features = ["rustls"] }
+yima-format.workspace = true
+yima-learning.workspace = true
+yima-lm.workspace = true
+# 安卓没有可链的系统 TLS，走 rustls；工作区那份默认开着 native-tls，这里直接引路径才关得掉
+yima-predict = { path = "../../../crates/yima-predict", default-features = false, features = ["rustls"] }
+yima-render.workspace = true
+yima-translate.workspace = true
+yima-voice.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# 测试里固定界面语言，比对中文选项名
+bamboo-slip-i18n.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+tracing-android = "0.2.0"
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true

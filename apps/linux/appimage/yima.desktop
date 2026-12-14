@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Yima
+Name[zh_CN]=逸码
+Comment=Yima input method: install for Fcitx5 and open settings
+Comment[zh_CN]=逸码输入法：装进 Fcitx5，打开设置
+Exec=yima-settings
+Icon=yima
+Categories=Utility;
+Terminal=false
+X-AppImage-Version=@VERSION@

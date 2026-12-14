@@ -1,0 +1,189 @@
+//! 上屏的词记进学习：转移、推进上下文链、自动造词，以及判断词是否已知。
+
+use yima_dictionary::Dictionary;
+
+use super::Transition;
+use crate::candidate::{Candidate, CandidateKind};
+use crate::engine::learning::Learner;
+use crate::engine::{
+    AUTO_WORD_MAX_CHARS, AUTO_WORD_THRESHOLD, AUTO_WORD_THRESHOLD_SAME_BUFFER,
+    EXPLICIT_TRANSITION_WEIGHT, Engine,
+};
+
+/// 造词触发策略（配置项 `[general] auto_word_mode`）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AutoWordMode {
+    /// 默认：仅通过 `Shift + Space` 或显式 ` 触发造词；其余普通选词/上屏一律不自动造词。
+    #[default]
+    ExplicitOnly,
+
+    /// 自动累积连选造词（旧版默认行为）。
+    Auto,
+
+    /// 完全关闭自动造词。
+    Off,
+}
+
+impl Engine {
+    /// 进入一次主动造词模式：本次整段上屏时立即合成用户词并落盘。
+    pub fn start_making_word(&mut self) {
+        self.making_word = true;
+    }
+
+    pub fn is_making_word(&self) -> bool {
+        self.making_word
+    }
+
+    /// 一个中文词上屏了：记 `times` 份转移、推进链；`auto_word` 为真（用户自己选的词）或处于主动造词态时，
+    /// 紧接着上一个词、合起来词库里没有、且这条接续记够次数还自动造词。
+    pub(in crate::engine) fn record_word(
+        &mut self,
+        text: &str,
+        syllables: &[String],
+        times: u32,
+        auto_word: bool,
+        buffer_left: bool,
+    ) {
+        self.learner
+            .record_transition(self.chain.context(), text, times);
+        self.recording
+            .push(Transition::new(self.chain.context(), text, times));
+        if self.making_word
+            || (auto_word && self.auto_word_mode == AutoWordMode::Auto)
+        {
+            let threshold = if self.making_word {
+                1
+            } else if self.chain.same_buffer() {
+                AUTO_WORD_THRESHOLD_SAME_BUFFER
+            } else {
+                AUTO_WORD_THRESHOLD
+            };
+            self.try_auto_word(text, syllables, threshold);
+        }
+        self.chain.advance(text, syllables, buffer_left);
+        if self.making_word && !buffer_left {
+            self.making_word = false;
+            self.learner.flush();
+        }
+    }
+
+    /// 上一个词 + 这个词合成用户词的条件见 [`AUTO_WORD_THRESHOLD`]。
+    pub(in crate::engine) fn try_auto_word(
+        &mut self,
+        text: &str,
+        syllables: &[String],
+        threshold: u32,
+    ) {
+        let Some(previous) = self.chain.previous().map(str::to_owned) else {
+            return;
+        };
+        // 同一个词连打几遍（试输入、强调）不是在造新词：屎山 + 屎山 不合成 屎山屎山
+        if previous == text {
+            return;
+        }
+        let joined = format!("{previous}{text}");
+        let chars = joined.chars().count();
+        let mut joined_syllables = self.chain.previous_syllables().to_vec();
+        joined_syllables.extend(syllables.iter().cloned());
+        if chars > AUTO_WORD_MAX_CHARS || chars != joined_syllables.len() {
+            return;
+        }
+        // 这条转移刚记过，计数已含本次；阈值按「选了几次」算，计数是按份记的
+        let seen = self
+            .learner
+            .user_ngram()
+            .map_or(0, |b| b.pair(Some(&previous), text));
+        if seen < threshold * EXPLICIT_TRANSITION_WEIGHT {
+            return;
+        }
+        let candidate = Candidate {
+            text: joined,
+            kind: CandidateKind::Chinese,
+            syllables: joined_syllables,
+            reading: None,
+            translation: None,
+            aux_code: None,
+        };
+        if self.knows_word(&candidate) {
+            return;
+        }
+        tracing::debug!(text = %candidate.text, "自动造词");
+        self.learner
+            .learn_word(&candidate.text, &candidate.syllables);
+        self.learner.record(&candidate);
+    }
+
+    /// 用户词（自造词、接受过的云端词）里有这个词（同音节）。
+    pub(in crate::engine) fn is_user_word(&self, candidate: &Candidate) -> bool {
+        self.is_user_word_text(&candidate.text, &candidate.syllables)
+    }
+
+    pub(in crate::engine) fn is_user_word_text(&self, text: &str, syllables: &[String]) -> bool {
+        let patterns: Vec<_> = syllables
+            .iter()
+            .map(|s| yima_dictionary::SyllablePattern::complete(s))
+            .collect();
+        !patterns.is_empty()
+            && self.learner.user_words().is_some_and(|words| {
+                words
+                    .lookup_exact(&patterns)
+                    .iter()
+                    .any(|hit| hit.text == text)
+            })
+    }
+
+    pub(in crate::engine) fn is_user_extra_dict_word(
+        &self,
+        text: &str,
+        syllables: &[String],
+    ) -> bool {
+        if syllables.is_empty() || self.extra_dictionaries.is_empty() {
+            return false;
+        }
+        let patterns: Vec<_> = syllables
+            .iter()
+            .map(|s| yima_dictionary::SyllablePattern::complete(s))
+            .collect();
+        self.extra_dictionaries
+            .iter()
+            .filter(|dict| dict.is_user())
+            .any(|dict| {
+                dict.lookup_exact(&patterns)
+                    .iter()
+                    .any(|hit| hit.text == text)
+            })
+    }
+
+    /// 主词库、用户词或已启用的自定义短语里是否已有这个词（同音节 / 同编码）。
+    ///
+    /// 置顶候选产生的自定义短语编码是作用域原文（全拼拼串或双拼键串），造词前一起判重，
+    /// 避免同一个词在自定义短语与用户词表里各记一份（#1038）。
+    pub(in crate::engine) fn knows_word(&self, candidate: &Candidate) -> bool {
+        let syllables: Vec<&str> = candidate.syllables.iter().map(String::as_str).collect();
+        if syllables.is_empty() {
+            return true;
+        }
+        let known = |dictionary: &Dictionary| {
+            dictionary
+                .lookup(&syllables, false)
+                .iter()
+                .any(|hit| hit.exact && hit.text == candidate.text)
+        };
+        if self.all_dictionaries().into_iter().any(known) {
+            return true;
+        }
+        let full_code = syllables.concat();
+        self.custom_phrases.iter().any(|phrase| {
+            if !phrase.enabled || phrase.text != candidate.text {
+                return false;
+            }
+            if phrase.code == full_code {
+                return true;
+            }
+            self.shuangpin.as_deref().is_some_and(|layout| {
+                let decoded = layout.decode_fuzzy(&phrase.code, &self.fuzzy);
+                decoded.is_complete() && decoded.pinyin().split('\'').eq(syllables.iter().copied())
+            })
+        })
+    }
+}
