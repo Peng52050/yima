@@ -93,6 +93,9 @@ impl Engine {
             if self.aux_filter().is_none() {
                 self.insert_custom_phrases(&mut query.candidates.items);
             }
+            if !self.shortcode_priority {
+                self.insert_shortcodes(&mut query.candidates.items);
+            }
             self.order_by_context(&mut query.candidates.items);
             query
         };
@@ -135,7 +138,7 @@ impl Engine {
                         && (c.syllables.len() == scope_chars || c.kind == CandidateKind::Code))
                         || (target_syls > 0 && c.syllables.len() == target_syls);
                     let tier = match self.candidate_origin(&c) {
-                        CandidateOrigin::ShortCode => 0,
+                        CandidateOrigin::ShortCode if self.shortcode_priority => 0,
                         CandidateOrigin::CustomPhrase => 1,
                         CandidateOrigin::UserPhrase if covers => 2,
                         CandidateOrigin::UserDict if covers => 3,
@@ -169,8 +172,10 @@ impl Engine {
         // 屏蔽词过滤、备选整句截断、单字首页保底都会抽走前排中文词，把英文块往前顺移；
         // 最后再兜底对齐一次 `[general] english_min_position`，避免设定第 7 位却滑到第 6 位。
         self.place_english(&mut query.candidates.items);
-        // 简码（📌）强制稳居最顶层：高于用户造词、个人词库、词频与神经模型重排
-        self.prepend_shortcodes(&mut query.candidates.items);
+        // 开启置顶时，精确简码在重排之后插入，仍遵守屏蔽及字集过滤。
+        if self.shortcode_priority {
+            self.insert_shortcodes(&mut query.candidates.items);
+        }
         self.insert_next_marks(&mut query.candidates.items);
         query.spelled = result::spelling_for(&query.segmentations, query.candidates.items.first());
         // 给输入日志留个摘要：上屏时才知道选了什么，这里才知道看到了什么

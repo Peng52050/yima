@@ -164,6 +164,9 @@ pub struct Config {
     /// 万象风格候选来源标记与个人词优先排序（`[super_comment]`）。
     pub super_comment: SuperCommentConfig,
 
+    /// 各方案的简码置顶开关。老配置缺省开启。
+    pub shortcode_priority: BTreeMap<String, bool>,
+
     /// 超级 Tips 独立提示与快捷上屏（`[super_tips]`）。
     pub super_tips: SuperTipsConfig,
 
@@ -706,6 +709,44 @@ show_toned_pinyin = true
 );
 
 impl Config {
+    /// 导入、启动、轮切和热重载使用同一个方案标识。
+    pub fn shortcode_scope(&self) -> String {
+        self.general.code()
+            .or_else(|| self.general.custom_shuangpin())
+            .unwrap_or_else(|| self.general.scheme().key().to_owned())
+    }
+
+    pub fn shortcode_pinned(&self) -> bool {
+        self.shortcode_priority.get(&self.shortcode_scope()).copied().unwrap_or(true)
+    }
+
+    pub fn apply_shortcodes(&self, engine: &mut yima_core::Engine, user_root: &Path) {
+        engine.set_shortcode_priority(self.shortcode_pinned());
+        engine.set_shortcodes(yima_core::ShortcodeTable::for_scheme(
+            &user_root.join("schemes"), &self.shortcode_scope(),
+        ));
+    }
+
+    /// 轮切必须一次写入两个方案轴，避免热重载观察到半套配置。
+    pub fn set_scheme_pair(path: &Path, scheme: &str, code: &str) -> Result<Self, ConfigError> {
+        let source = std::fs::read_to_string(path).map_err(|source| ConfigError::Read {
+            path: path.to_owned(), source,
+        })?;
+        let mut document: DocumentMut = source.parse().map_err(|source| ConfigError::Edit {
+            path: path.to_owned(), source: Box::new(source),
+        })?;
+        let general = section_table(&mut document, "general");
+        general["scheme"] = toml_edit::value(scheme);
+        general["code"] = toml_edit::value(code);
+        let updated = document.to_string();
+        let config: Self = toml::from_str(&updated).map_err(|source| ConfigError::Parse {
+            path: path.to_owned(),
+            source: Box::new(source),
+        })?;
+        write_file(path, &updated)?;
+        Ok(config)
+    }
+
     /// 用户给形码方案 `id` 改的按键规则；没改过时全是 `None`。
     pub fn code_rules(&self, id: &str) -> CodeRules {
         self.code.get(id).cloned().unwrap_or_default()

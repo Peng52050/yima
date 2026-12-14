@@ -63,6 +63,11 @@ impl Router {
             .cloned()
             .or_else(|| self.resolve_user_dirs())
             .map(|dirs| dirs.custom());
+        if let Some(root) = &custom {
+            config.apply_shortcodes(&mut self.engine, root);
+        } else {
+            self.engine.set_shortcodes(yima_core::ShortcodeTable::default());
+        }
         self.scheme_slot.apply(
             &mut self.engine,
             config,
@@ -330,17 +335,14 @@ impl Router {
                 .unwrap_or(0)
         };
         let next = &ring[(pos + 1) % ring.len()];
-        if next.is_code {
-            yima_platform::Config::set_value(cfg_path, "general", "code", next.id.as_str()).ok()?;
-            yima_platform::Config::set_value(cfg_path, "general", "scheme", "none").ok()?;
+        let (scheme, code) = if next.is_code {
+            ("none", next.id.as_str())
         } else {
-            yima_platform::Config::set_value(cfg_path, "general", "scheme", next.id.as_str()).ok()?;
-            yima_platform::Config::set_value(cfg_path, "general", "code", "off").ok()?;
-        }
-        if let Ok(new_cfg) = yima_platform::Config::load(cfg_path) {
-            self.restore_scheme_baseline(&new_cfg, user_dirs);
-            self.configure_schemes_in(&new_cfg, self.bundled_schemes.clone(), Some(user_dirs));
-        }
+            (next.id.as_str(), "off")
+        };
+        let new_cfg = yima_platform::Config::set_scheme_pair(cfg_path, scheme, code).ok()?;
+        self.restore_scheme_baseline(&new_cfg, user_dirs);
+        self.configure_schemes_in(&new_cfg, self.bundled_schemes.clone(), Some(user_dirs));
         Some(next.label.clone())
     }
 }

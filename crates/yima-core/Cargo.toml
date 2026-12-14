@@ -21,6 +21,7 @@ yima-code.workspace = true
 yima-dictionary.workspace = true
 regex.workspace = true
 serde.workspace = true
+sha2 = "0.11"
 yima-ipc.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

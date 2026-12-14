@@ -419,16 +419,6 @@ impl Router {
         {
             self.engine.reload_symbols_dir(&user.root().join("schemes"));
             self.engine.reload_tips_dir(&user.root().join("schemes"));
-            let active_scheme = config
-                .general
-                .code()
-                .or_else(|| config.general.custom_shuangpin())
-                .unwrap_or_else(|| config.general.scheme().key().to_owned());
-            self.engine
-                .set_shortcodes(yima_core::ShortcodeTable::load_from_dir(
-                    &user.root().join("schemes").join("shortcodes"),
-                    Some(&active_scheme),
-                ));
         }
         self.engine.set_tips_enabled(config.super_tips.enabled);
         self.engine.set_pair_punctuation(

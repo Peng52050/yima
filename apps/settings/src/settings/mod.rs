@@ -4,6 +4,7 @@
 mod app;
 mod clipboard;
 mod config;
+mod shortcodes;
 mod fields;
 mod library;
 mod navigation;

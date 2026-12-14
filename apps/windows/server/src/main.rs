@@ -343,15 +343,7 @@ fn main() -> ExitCode {
     engine.set_user_word_code_rule(config.general.user_word_code_rule_value());
     engine.set_user_word_priority_top(config.super_comment.priority_top());
     if let Some(user_dirs) = &user {
-        let active_scheme = config
-            .general
-            .code()
-            .or_else(|| config.general.custom_shuangpin())
-            .unwrap_or_else(|| config.general.scheme().key().to_owned());
-        engine.set_shortcodes(yima_core::ShortcodeTable::load_from_dir(
-            &user_dirs.root().join("schemes").join("shortcodes"),
-            Some(&active_scheme),
-        ));
+        config.apply_shortcodes(&mut engine, user_dirs.root());
     }
     engine.set_tips_enabled(config.super_tips.enabled);
     engine.set_reverse_settings(config.reverse_lookup.to_core_settings());

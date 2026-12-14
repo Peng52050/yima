@@ -11,14 +11,19 @@ use crate::shortcut;
 use yima_dictionary::WordList;
 
 impl Engine {
-    /// 加载或替换通用简码表（`user/schemes/shortcodes/`）。
+    pub fn set_shortcode_priority(&mut self, top: bool) {
+        self.shortcode_priority = top;
+        self.invalidate_choice_snapshot();
+    }
+
+    /// 加载或替换当前方案的简码表。
     pub fn set_shortcodes(&mut self, table: super::ShortcodeTable) {
         self.shortcodes = table;
         self.invalidate_choice_snapshot();
     }
 
-    /// 将精确命中当前编码的简码词条按导入顺序前置到候选列表最顶层并去重。
-    pub(super) fn prepend_shortcodes(&self, items: &mut Vec<Candidate>) {
+    /// 将当前方案的精确简码合入候选，启用置顶时保留导入顺序。
+    pub(super) fn insert_shortcodes(&self, items: &mut Vec<Candidate>) {
         if self.english_mode || self.aux_filter().is_some() {
             return;
         }
@@ -29,6 +34,12 @@ impl Engine {
         }
         let mut pinned = Vec::with_capacity(hits.len());
         for word in hits {
+            if self.blocked.iter().any(|blocked| word.contains(blocked.as_str())) {
+                continue;
+            }
+            if !self.shortcode_priority && items.iter().any(|item| item.text == *word) {
+                continue;
+            }
             items.retain(|existing| existing.text != *word);
             pinned.push(Candidate {
                 text: word.clone(),
@@ -39,8 +50,18 @@ impl Engine {
                 aux_code: None,
             });
         }
-        pinned.append(items);
-        *items = pinned;
+        if self.shortcode_priority {
+            if self.single_char_lock || self.composition.single_chars() {
+                crate::ranking::keep_only_single_chars(&mut pinned);
+            }
+            if self.charset_filter {
+                super::charset::filter_candidates(&mut pinned);
+            }
+            pinned.append(items);
+            *items = pinned;
+        } else {
+            items.extend(pinned);
+        }
     }
 
     /// 供引擎外按规则导出系统造词/用户词（与当前方案词库格式一致）。

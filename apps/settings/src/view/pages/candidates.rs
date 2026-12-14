@@ -240,7 +240,7 @@ pub fn candidates(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
         )?)
         .build(ui, theme)?;
     let code_rule_row = SettingRow::new("显式造词存码规则")
-        .info("保存到 user_words.dict.yaml 的编码格式；逐字辅码会在切字时记录实际命中的辅码")
+        .info("仅影响新造词的保存格式。纯拼音也可按当前单字表使用直接辅码，逐字辅码会保留实际选字用码。")
         .control(choice(
             ui,
             page,

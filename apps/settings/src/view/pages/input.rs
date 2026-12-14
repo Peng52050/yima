@@ -178,35 +178,22 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
             crate::view::parts::actions::with_notice(ui, page, import_row, "symbol_guide")?,
         ])
     })?);
-    let import_global_sc = bamboo_slip::Button::new("导入全局简码…").build(
-        ui,
-        theme,
-        "import-shortcodes-global",
-        Message::ImportShortcodes { global: true },
+    let import_scheme_sc = Button::new("导入当前方案简码…").build(
+        ui, theme, "import-shortcodes-scheme", Message::ImportShortcodes,
     )?;
-    let import_scheme_sc = bamboo_slip::Button::new("导入当前方案简码…").build(
-        ui,
-        theme,
-        "import-shortcodes-scheme",
-        Message::ImportShortcodes { global: false },
-    )?;
-    let sc_controls = ui.scene().node(
-        Style {
-            flex_direction: FlexDirection::Row,
-            gap: page.gap(8.0),
-            ..Style::default()
-        },
-        Visual::Group,
-        &[import_global_sc, import_scheme_sc],
-    )?;
+    let info = format!("当前方案 {} · 支持 TXT、TSV 和 Rime 词典。仅替换此方案的简码。", config.shortcode_scope());
     rows.push(Branch::leaf(with_notice(
-        ui,
-        page,
-        SettingRow::new("导入简码（最高优先级 📌）")
-            .info("拼音与形码通用，支持 .txt / .tsv / .dict.yaml，精确命中时强制稳居首位")
-            .control(sc_controls),
+        ui, page,
+        SettingRow::new("方案简码").detail(&info).stacked().control(import_scheme_sc),
         "shortcodes",
     )?));
+    let pinned = config.shortcode_pinned();
+    rows.push(Branch::leaf(
+        SettingRow::new("词库置顶")
+            .info("仅对当前方案生效。精确匹配的简码优先显示，关闭后参与正常排序。")
+            .control(switch(page, pinned).build(ui, theme, "shortcodes-priority", Message::ShortcodePriority(!pinned))?)
+            .build(ui, theme)?,
+    ));
     if Feature::Schemes.here() {
         rows.push(code(ui, page)?);
     }

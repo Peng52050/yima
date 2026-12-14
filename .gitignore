@@ -35,3 +35,8 @@ Todo/
 **/testdata/
 **/fixtures/
 apps/windows/scripts/test-local.ps1
+
+# Keep the portable regression suite in the repository.
+!crates/yima-platform/tests/
+crates/yima-platform/tests/*
+!crates/yima-platform/tests/portable_input.rs

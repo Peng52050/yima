@@ -89,8 +89,9 @@ pub enum Message {
     ImportPhrases,
     /// 选文件导入符号引导表（`.yaml` / `.yml` / `.txt`），编译为二进制文件存入 `user/schemes/symbols.ymsym`。
     ImportSymbols,
-    /// 导入通用简码表（`global = true` 全局生效，否则绑定当前方案）。
-    ImportShortcodes { global: bool },
+    /// 仅向当前方案导入，切换方案后重新核对目标。
+    ImportShortcodes,
+    ShortcodePriority(bool),
     /// 导出系统/用户造词（按当前方案编码格式导出 `.dict.yaml` 或 TSV）。
     ExportSystemWords { yaml: bool },
     /// 选文件导入万象 `tips_show.txt` / YAML / TSV，编译为 `user/schemes/tips.ymtip`。

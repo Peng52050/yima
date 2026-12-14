@@ -53,7 +53,7 @@ impl App for Settings {
                 | Message::VocabularyExport(_)
                 | Message::ImportPhrases
                 | Message::ImportSymbols
-                | Message::ImportShortcodes { .. }
+                | Message::ImportShortcodes
                 | Message::ExportSystemWords { .. }
                 | Message::ImportTips
                 | Message::ImportReverse
@@ -128,58 +128,13 @@ impl App for Settings {
                 }
             }
             Message::ImportPhrases => self.import_phrases(),
-            Message::ImportShortcodes { global } => {
-                let dialog = self
-                    .file_dialog()
-                    .set_title(if global { "导入全局简码表" } else { "导入当前方案简码表" })
-                    .add_filter("简码表", &["txt", "tsv", "yaml", "yml"]);
-                if let Some(src) = dialog.pick_file() {
-                    let Some(user_dir) = crate::system::paths::user_dir() else {
-                        self.notice = Some(("shortcodes", tr("common.no_data_dir").to_owned()));
-                        return true;
-                    };
-                    match std::fs::read_to_string(&src) {
-                        Ok(text) => {
-                            let parsed = yima_core::ShortcodeTable::parse_text(&text);
-                            if parsed.is_empty() {
-                                self.notice = Some(("shortcodes", "未解析到有效简码条目（格式：编码<Tab>词条）".to_owned()));
-                                return true;
-                            }
-                            let dir = user_dir.join("schemes").join("shortcodes");
-                            let _ = std::fs::create_dir_all(&dir);
-                            let scope = if global {
-                                "global".to_owned()
-                            } else {
-                                self.config
-                                    .general
-                                    .code()
-                                    .or_else(|| self.config.general.custom_shuangpin())
-                                    .unwrap_or_else(|| self.config.general.scheme().key().to_owned())
-                            };
-                            let ext = if src.to_string_lossy().ends_with(".dict.yaml") {
-                                "dict.yaml"
-                            } else {
-                                "tsv"
-                            };
-                            let dst = dir.join(format!("{scope}.{ext}"));
-                            match std::fs::write(&dst, text) {
-                                Ok(()) => {
-                                    self.notice = Some((
-                                        "shortcodes",
-                                        format!("已导入 {} 条简码（作用域：{scope}），重载生效", parsed.len()),
-                                    ));
-                                }
-                                Err(err) => {
-                                    self.notice = Some(("shortcodes", format!("保存简码失败：{err}")));
-                                }
-                            }
-                        }
-                        Err(err) => {
-                            self.notice = Some(("shortcodes", format!("读取简码文件失败：{err}")));
-                        }
-                    }
+            Message::ShortcodePriority(enabled) => {
+                let scope = self.config.shortcode_scope();
+                if yima_core::ShortcodeTable::valid_scope(&scope) {
+                    self.write("shortcode_priority", &scope, enabled);
                 }
             }
+            Message::ImportShortcodes => self.import_shortcodes(),
             Message::ExportSystemWords { yaml } => {
                 let Some(user_dir) = crate::system::paths::user_dir() else {
                     self.notice = Some(("system_words_export", tr("common.no_data_dir").to_owned()));

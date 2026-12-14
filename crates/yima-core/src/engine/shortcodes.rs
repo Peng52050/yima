@@ -1,8 +1,10 @@
 //! 通用简码表（拼音 + 形码通用）：支持导入 `.txt` / `.tsv` / `.dict.yaml`，
-//! 按「全局简码 + 当前方案绑定简码」加载，精确命中时强制置顶（高于用户造词、词频与神经重排）。
+//! 只加载当前方案，保留旧全局源文件供用户手工迁移。
 
 use std::collections::HashMap;
 use std::path::Path;
+
+mod cache;
 
 /// 简码映射表：小写编码串 → 按导入顺序去重后的候选词列表。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -13,6 +15,24 @@ pub struct ShortcodeTable {
 impl ShortcodeTable {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    pub fn preview(&self, limit: usize) -> String {
+        let mut keys = self.entries.keys().collect::<Vec<_>>();
+        keys.sort_unstable();
+        keys.into_iter()
+            .flat_map(|k| {
+                self.entries[k].iter().map(move |w| {
+                    format!(
+                        "{} → {}",
+                        k.chars().take(24).collect::<String>(),
+                        w.chars().take(36).collect::<String>()
+                    )
+                })
+            })
+            .take(limit)
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     pub fn len(&self) -> usize {
@@ -60,7 +80,11 @@ impl ShortcodeTable {
                 continue;
             }
             let cols: Vec<&str> = if trimmed.contains('\t') {
-                trimmed.split('\t').map(str::trim).filter(|s| !s.is_empty()).collect()
+                trimmed
+                    .split('\t')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect()
             } else {
                 trimmed.split_whitespace().collect()
             };
@@ -86,17 +110,11 @@ impl ShortcodeTable {
         table
     }
 
-    /// 从 `user/schemes/shortcodes/` 加载全局简码与当前方案绑定简码。
-    /// - 全局简码：`global.{txt,tsv,dict.yaml}` 及 `global/` 子目录下所有文本文件；
-    /// - 方案简码：`<scheme_id>.{txt,tsv,dict.yaml}` 及 `<scheme_id>/` 子目录下所有文本文件。
+    /// 仅兼容旧版的当前方案文本，不再自动引入 global 词表。
     pub fn load_from_dir(dir: &Path, active_scheme: Option<&str>) -> Self {
         let mut merged = Self::default();
-        if !dir.is_dir() {
-            return merged;
-        }
-        load_scope_files(dir, "global", &mut merged);
-        if let Some(scheme) = active_scheme.map(str::trim).filter(|s| !s.is_empty()) {
-            load_scope_files(dir, scheme, &mut merged);
+        if let Some(id) = active_scheme.filter(|id| Self::valid_scope(id)) {
+            load_scope_files(dir, id, &mut merged);
         }
         merged
     }
@@ -170,7 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn loads_global_and_active_scheme_only() {
+    fn loads_active_scheme_only() {
         let dir = std::env::temp_dir().join(format!("yima-shortcodes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -179,7 +197,8 @@ mod tests {
         std::fs::write(dir.join("other.tsv"), "x\t别处\n").unwrap();
 
         let table = ShortcodeTable::load_from_dir(&dir, Some("wubi86"));
-        assert_eq!(table.lookup("ym"), &["逸码"]);
+        assert!(table.lookup("ym").is_empty());
+        assert!(ShortcodeTable::load_from_dir(&dir, Some("global")).is_empty());
         assert_eq!(table.lookup("g"), &["一"]);
         assert!(table.lookup("x").is_empty());
 

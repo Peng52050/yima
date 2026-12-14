@@ -547,6 +547,7 @@ pub struct Engine {
 
     /// 通用简码表（最高优先级，精确命中强制置顶）。
     shortcodes: ShortcodeTable,
+    shortcode_priority: bool,
 
     /// 显式造词持久化 YAML 词库文件路径（`user/learning/user_words.dict.yaml`）。
     user_words_yaml: Option<std::path::PathBuf>,
@@ -845,6 +846,7 @@ impl Engine {
             user_word_code_rule: UserWordCodeRule::PerChar,
             user_word_priority_top: false,
             shortcodes: ShortcodeTable::default(),
+            shortcode_priority: true,
             user_words_yaml: None,
             tips: tips::TipsTable::default(),
             tips_enabled: true,
