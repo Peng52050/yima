@@ -26,6 +26,7 @@ pub mod nine_key;
 pub mod otp;
 pub mod panel;
 pub mod parser;
+pub use parser::{MAX_TOLERANT_ALIAS_LEN, validate_tolerant_spelling_rules};
 pub mod punctuation;
 pub mod ranking;
 pub mod root_chart;
@@ -54,23 +55,31 @@ pub use code_scheme::{
 };
 pub use composition::Composition;
 pub use contacts::{Contact, ContactBook};
-pub use correction::Correction;
+pub use correction::{
+    Correction, MAX_EXPANDED_SPELLING_RULES, RimeDerivations, RimeRuleError, RimeRuleIssue,
+    RimeRuleWarning, SpellingRule, compile_rime_derivations, compile_rime_tolerant_derivations,
+    validate_spelling_rules,
+};
 pub use email::{EmailCompletion, email_completions};
 pub use emoji::{EmojiTable, skin_tone_variants};
+pub use engine::CodeWordUndo;
 pub use engine::{
     AnnotationReport, AppProfile, AutoWordMode, AuxCodeMode, AuxSegment, BOOKS, Backspace, Book,
     CandidateOrigin, CharTable, ChoiceModel, ChoiceNote, ChoiceProfile, ChoiceScore, ChoiceTier,
     CloudWord, CommitEntry, DEFAULT_AUX_CODE_KEY, DEFAULT_AUX_GATHER_KEY, DelimiterSingleCharMode,
     ENGLISH_CANDIDATES_MAX, Encounter, Engine, EngineSession, FRESH_UNTIL, FilledGloss, Forgotten,
-    GlossFiller, INPUT_LOG_VERSION, InputLogEntry, InputLogger, InputSource, Learner, LevelCount,
-    MadeWord, MarkedKind, MarkedSegment, ModeKeys, NEURAL_MARGIN, NEURAL_WEIGHT, NoGlossFiller,
-    NoInputLogger, NoLearner, NoPredictor, NoTranslator, NoUsageMeter, NoVocabularyTracker,
-    Prediction, PredictionKind, PredictionPolicy, PredictionRequest, Predictor, QUESTION_PREFIX,
-    Query, RESCORE_CONTEXT_CHARS, RawPreedit, ReverseCategory, ReverseSettings, ReverseTable,
-    SYMBOLS_BIN_FILE, SequenceAction, ShortcodeTable, SurroundingText, TIPS_BIN_FILE, Timings,
-    TipsTable, Translator, Usage, UsageMeter, UsageSummary, UserWordCodeRule, VocabularySummary,
+    GlossFiller, INPUT_LOG_VERSION, ImportPreview, InputLogEntry, InputLogger, InputSource,
+    Learner, LevelCount, MadeWord, MarkedKind, MarkedSegment, ModeKeys, NEURAL_MARGIN,
+    NEURAL_WEIGHT, NoGlossFiller, NoInputLogger, NoLearner, NoPredictor, NoTranslator,
+    NoUsageMeter, NoVocabularyTracker, Prediction, PredictionKind, PredictionPolicy,
+    PredictionRequest, Predictor, QUESTION_PREFIX, Query, RESCORE_CONTEXT_CHARS, RawPreedit,
+    ReverseCategory, ReverseSettings, ReverseTable, SYMBOLS_BIN_FILE, SequenceAction,
+    ShortcodeColumns, ShortcodeStamp, ShortcodeTable, ShortcodeUndoGeneration, SurroundingText,
+    SymbolFileIssue, SymbolFileIssueKind, SymbolFileSnapshot, TIPS_BIN_FILE, Timings, TipsTable,
+    Translator, Usage, UsageMeter, UsageSummary, UserWordCodeRule, VocabularySummary,
     VocabularyTracker, Wake, book_scale, compile_reverse_to_bin, compile_symbols_to_bin,
     compile_tips_to_bin, export_words_with_codes, is_valid_aux_code_key, load_or_compile_reverse,
+    restore_symbols_backup, symbol_file_issues, symbol_file_snapshot, symbol_shortcut_conflicts,
 };
 pub use fuzzy::{CustomRule, FuzzyRules};
 pub use history::{DEFAULT_FRESH_SECONDS, InputHistory};
@@ -81,7 +90,6 @@ pub use panel::{
 };
 pub use parser::{ParseError, Segmentation};
 pub use punctuation::{CustomPair, PRESET_PAIRS, PairEdit, Punctuation};
-pub use yima_dictionary as dictionary;
 pub use shuangpin::{Layout as ShuangpinLayout, Scheme as ShuangpinScheme};
 pub use swipe::{CornerDecoder, ShapeDecoder, SwipeDecoder, SwipeKey, SwipeLexicon, SwipePoint};
 pub use traditional::{Traditional, TraditionalVariant};
@@ -89,3 +97,4 @@ pub use vietnamese::{
     TelexComposer, complete as complete_vietnamese, suggest as suggest_vietnamese,
 };
 pub use voice::{NoTranscriber, Transcriber, TranscriptEvent};
+pub use yima_dictionary as dictionary;

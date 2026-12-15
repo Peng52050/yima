@@ -258,6 +258,9 @@ impl Router {
             || is_zhuyin_key
             || (c.is_ascii_uppercase() && self.config.shift_letter_compose)
         {
+            if self.engine.standard_yima_passes_key(c) {
+                return Effect::Passthrough;
+            }
             return Effect::Changed(self.push_letter(c));
         }
         if c.is_ascii_uppercase() {
@@ -272,13 +275,28 @@ impl Router {
     }
 
     fn push_letter(&mut self, character: char) -> Option<String> {
-        let topped = self
+        if let Some(commit) = self
             .engine
-            .code_tops(character)
-            .then(|| self.commit_highlighted());
+            .commit_protected_ding_42(character, self.navigated)
+        {
+            return (!commit.is_empty()).then_some(commit);
+        }
+        let can_top = self.engine.code_tops(character)
+            && (!self.engine.requires_exact_ding_top()
+                || self
+                    .layout_candidate(self.highlight)
+                    .is_some_and(|candidate| self.engine.code_accepts_highlighted_top(&candidate)));
+        let topped = can_top.then(|| self.commit_highlighted());
         if topped.is_none() && self.engine.code_clears_empty(character) {
             self.engine.clear();
         }
+
+        let selected = self
+            .navigated
+            .then(|| self.layout_candidate(self.highlight))
+            .flatten();
+        self.engine
+            .protect_ding_42_selection(character, self.navigated, selected.as_ref());
         self.engine.push(character);
         let committed: String = topped
             .into_iter()
@@ -418,6 +436,7 @@ impl Router {
             && (expression
                 || self.engine.question_mode()
                 || ((self.config.punct_commits || self.engine.composing_code())
+                    && !self.engine.offers_custom_spelling()
                     && punctuation::converts(c)))
         {
             // 高亮候选没吃完拼音时它留在组句里：连同前面留着的先交给应用，标点才接得在后面

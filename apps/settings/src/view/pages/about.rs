@@ -314,9 +314,7 @@ mod tests {
             "[apps] english_candidates_off 里 * 结尾的条目"
         );
         assert_eq!(
-            plain_note(
-                "投稿到 [yima-themes](https://github.com/Peng52050/yima) 仓库"
-            ),
+            plain_note("投稿到 [yima-themes](https://github.com/Peng52050/yima) 仓库"),
             "投稿到 yima-themes 仓库"
         );
         assert_eq!(

@@ -93,8 +93,7 @@ impl Painter {
                 }
                 // 设置变了才会走到这里（含主题文件的戳），每次都从主题目录重读
                 if let Some(painter) = painter.as_mut() {
-                    let themes =
-                        ThemeLibrary::load(yima_platform::dirs::themes_dir().as_deref());
+                    let themes = ThemeLibrary::load(yima_platform::dirs::themes_dir().as_deref());
                     let (candidate, annotation) = settings.font_sizes;
                     painter.theme = themes
                         .resolve(&settings.theme, false)
@@ -131,6 +130,7 @@ impl Painter {
         layout: LayoutMode,
         dark: bool,
         dpi: u32,
+        cue: Option<yima_render::CharacterCue>,
     ) -> Option<Rendered> {
         let layout = match layout {
             LayoutMode::Vertical => Layout::Vertical,
@@ -140,7 +140,7 @@ impl Painter {
         self.renderer.set_reduce_motion(reduce_motion());
         let rendered = self
             .renderer
-            .render(frame, layout, &self.theme.with_dark(dark), scale(dpi))
+            .render_with_character_cue(frame, layout, &self.theme.with_dark(dark), scale(dpi), cue)
             .inspect_err(|error| tracing::warn!(%error, "候选窗渲染失败"))
             .ok()?;
         tracing::debug!(

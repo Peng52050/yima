@@ -15,9 +15,6 @@ use crate::LmError;
 
 const RIME_GRAMMAR_PREFIX: &[u8] = b"Rime::Grammar/";
 const YIMA_GRAM_MAGIC: &[u8; 8] = b"YIMAGRAM";
-/// Rime Octagram 将对数概率乘以 10000 存为有符号整数或浮点缩放值时的默认换算因子。
-const OCTAGRAM_LOG_SCALE: f64 = 10_000.0;
-
 /// 万象 / Rime `.gram` 目录状态检测结果（用于设置界面实时状态显示）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OctagramStatus {
@@ -34,6 +31,12 @@ pub enum OctagramStatus {
         size_bytes: u64,
         format: String,
     },
+    /// 已识别外部模型结构；未经参考计分验证，不作为引擎模型。
+    Unverified {
+        path: PathBuf,
+        file_name: String,
+        format: String,
+    },
     /// 找到 `.gram` 文件但头部损坏或格式不兼容。
     Invalid { path: PathBuf, reason: String },
 }
@@ -42,7 +45,9 @@ impl OctagramStatus {
     /// 面向设置界面的简洁中文状态文案。
     pub fn summary(&self) -> String {
         match self {
-            Self::Unconfigured => "未配置（可选择包含 wanxiang-lts-zh-hans.gram 的文件夹）".to_owned(),
+            Self::Unconfigured => {
+                "未配置（可选择包含 wanxiang-lts-zh-hans.gram 的文件夹）".to_owned()
+            }
             Self::DirMissing(p) => format!("目录不存在：{}", p.display()),
             Self::NoGramFile(p) => format!("目录内未找到 .gram 模型文件：{}", p.display()),
             Self::Ready {
@@ -53,6 +58,11 @@ impl OctagramStatus {
             } => {
                 let mb = *size_bytes as f64 / (1024.0 * 1024.0);
                 format!("已就绪：{file_name}（{mb:.1} MB · {format}）")
+            }
+            Self::Unverified {
+                file_name, format, ..
+            } => {
+                format!("已发现但未验证：{file_name}（{format}）；继续使用原模型")
             }
             Self::Invalid { path, reason } => {
                 format!("模型无效（{}）：{reason}", path.display())
@@ -72,9 +82,7 @@ enum GramBackend {
         trie_units: usize,
     },
     /// 逸码测试/精简只读表：`[YIMAGRAM][u32 count][key_len:u16, key_bytes, log_prob:f32]...`
-    YimaCompact {
-        entries: Vec<(usize, usize, f32)>,
-    },
+    YimaCompact { entries: Vec<(usize, usize, f32)> },
 }
 
 /// 零拷贝内存映射的 Rime / 万象 `.gram`（Octagram）语法模型。
@@ -114,6 +122,11 @@ impl OctagramModel {
             .unwrap_or("model.gram")
             .to_owned();
         match Self::open(&gram_path) {
+            Ok(model) if !model.can_score_runtime() => OctagramStatus::Unverified {
+                path: gram_path,
+                file_name,
+                format: model.format,
+            },
             Ok(model) => OctagramStatus::Ready {
                 path: gram_path,
                 file_name,
@@ -133,6 +146,11 @@ impl OctagramModel {
             return Ok(None);
         };
         Self::open(&path).map(Some)
+    }
+
+    /// 联机排序仅使用已实现和验证的评分格式，不把万象搭配值误当成条件对数概率。
+    pub fn can_score_runtime(&self) -> bool {
+        matches!(self.backend, GramBackend::YimaCompact { .. })
     }
 
     /// 零拷贝映射一个 `.gram` 文件。
@@ -157,6 +175,9 @@ impl OctagramModel {
                 .position(|&b| b == 0)
                 .unwrap_or(mmap.len().min(32));
             let format = String::from_utf8_lossy(&mmap[..header_end]).into_owned();
+            if format != "Rime::Grammar/1.0" {
+                return Err(LmError::Corrupt("unsupported Rime grammar format"));
+            }
             let (trie_offset, trie_units) = locate_rime_double_array(&mmap)?;
             return Ok(Self {
                 path: path.to_path_buf(),
@@ -193,21 +214,26 @@ impl OctagramModel {
                 }
                 None
             }
-            GramBackend::RimeDoubleArray {
-                trie_offset,
-                trie_units,
-            } => {
-                let raw = darts_exact_match(
-                    &self.mmap[*trie_offset..*trie_offset + *trie_units * 4],
-                    key.as_bytes(),
-                )?;
-                // librime-octagram 存储的整数权重为负对数概率缩放值（正整数编码 -ln(p)*scale）
-                if raw == 0 {
-                    return None;
-                }
-                Some(-(f64::from(raw) / OCTAGRAM_LOG_SCALE))
-            }
+            GramBackend::RimeDoubleArray { .. } => None,
         }
+    }
+
+    /// 仅供和上游对拍：返回完整编码键的原始整数，不当成条件概率。
+    pub fn lookup_rime_raw(&self, key: &str) -> Option<u32> {
+        let GramBackend::RimeDoubleArray {
+            trie_offset,
+            trie_units,
+        } = self.backend
+        else {
+            return None;
+        };
+        if key.is_empty() {
+            return None;
+        }
+        darts_exact_match(
+            &self.mmap[trie_offset..trie_offset + trie_units * 4],
+            &encode_rime_key(key),
+        )
     }
 }
 
@@ -250,7 +276,7 @@ impl LanguageModel for OctagramModel {
     }
 }
 
-/// 联合语言模型：优先查万象 `.gram`（Octagram），未命中时回退至随包三元模型 [`crate::TrigramModel`]。
+/// 联合语言模型：优先查经验证的 `YIMAGRAM`，未命中时回退至随包三元模型 [`crate::TrigramModel`]。
 pub struct CompositeLanguageModel {
     octagram: Arc<OctagramModel>,
     fallback: Arc<crate::TrigramModel>,
@@ -341,30 +367,53 @@ fn parse_yima_compact(bytes: &[u8]) -> Result<Vec<(usize, usize, f32)>, LmError>
 
 /// 解析 `Rime::Grammar/1.0` 头部后的 Darts-clone Double-Array 偏移与单元数。
 ///
-/// `librime-octagram` 头部布局：
-/// - `[0..32]`  `format[32]` (`"Rime::Grammar/1.0\0..."`)
-/// - `[32..36]` `dict_file_checksum` (`u32`)
-/// - `[36..40]` `key_trie_offset` (相对偏移 `i32`, 指向 `Darts::DoubleArray` 单元数组)
-/// - `[40..44]` `key_trie_size` (`u32`, `DoubleArray` 单元数)
+/// 固定头：格式 32 字节、词表校验 4 字节、单元数 u32、相对偏移 i32。
+/// 相对偏移的基点是字段本身（下标 40）。
 fn locate_rime_double_array(bytes: &[u8]) -> Result<(usize, usize), LmError> {
-    if bytes.len() < 48 {
-        return Err(LmError::Corrupt("Rime::Grammar header truncated"));
+    const HEADER_END: usize = 44;
+    if bytes.len() < HEADER_END {
+        return Err(LmError::Corrupt("Rime grammar header truncated"));
     }
-    let rel_offset = i32::from_le_bytes(bytes[36..40].try_into().unwrap());
-    let units = u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize;
-    let abs_offset = 36isize.saturating_add(rel_offset as isize);
-    if abs_offset >= 44
-        && units > 0
-        && (abs_offset as usize).saturating_add(units.saturating_mul(4)) <= bytes.len()
-    {
-        return Ok((abs_offset as usize, units));
+    let units = u32::from_le_bytes(bytes[36..40].try_into().unwrap()) as usize;
+    let rel = i32::from_le_bytes(bytes[40..44].try_into().unwrap());
+    let start = 40usize.checked_add_signed(rel as isize);
+    start
+        .filter(|&off| {
+            off >= HEADER_END
+                && off.is_multiple_of(4)
+                && units > 0
+                && units.checked_mul(4).and_then(|len| off.checked_add(len)) == Some(bytes.len())
+        })
+        .map(|off| (off, units))
+        .ok_or(LmError::Corrupt("invalid Rime grammar trie bounds"))
+}
+
+/// 参考 librime-octagram 的键格式。常见汉字两字节编码，其余使用带长度前缀的七位组。
+fn encode_rime_key(text: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for c in text.chars() {
+        let u = c as u32;
+        match u {
+            0 => out.push(0xe0),
+            1..=0x7f => out.push(u as u8),
+            0x4000..=0x9fff => {
+                let high = ((u >> 8) + 0x40) as u8;
+                if u & 0xff == 0 {
+                    out.extend([0xe1, high]);
+                } else {
+                    out.extend([high, u as u8]);
+                }
+            }
+            _ => {
+                let groups = (32 - u.leading_zeros()).div_ceil(7);
+                out.push(0xe0 | groups as u8);
+                for i in (0..groups).rev() {
+                    out.push(0x80 | ((u >> (7 * i)) & 0x7f) as u8);
+                }
+            }
+        }
     }
-    // 兼容无显式 OffsetPtr 的平铺 DoubleArray（紧跟 48 字节头之后）
-    let fallback_units = (bytes.len() - 48) / 4;
-    if fallback_units == 0 {
-        return Err(LmError::Corrupt("Rime::Grammar trie empty"));
-    }
-    Ok((48, fallback_units))
+    out
 }
 
 #[inline]
@@ -412,6 +461,40 @@ mod tests {
     }
 
     #[test]
+    fn rime_key_matches_pinned_reference_vectors() {
+        assert_eq!(encode_rime_key("中"), [0x8e, 0x2d]);
+        assert_eq!(encode_rime_key("一"), [0xe1, 0x8e]);
+        assert_eq!(encode_rime_key("A\0é"), [b'A', 0xe0, 0xe2, 0x81, 0xe9]);
+        assert_eq!(encode_rime_key("𠀀"), [0xe3, 0x88, 0x80, 0x80]);
+        let mut trie = vec![0; 4 * 256];
+        for (index, val) in [
+            (142, 142u32 | (1 << 10)),
+            (162, 45 | (1 << 8) | (1 << 10)),
+            (163, (1 << 31) | 114421),
+        ] {
+            trie[index * 4..index * 4 + 4].copy_from_slice(&val.to_le_bytes());
+        }
+        assert_eq!(
+            darts_exact_match(&trie, &encode_rime_key("中")),
+            Some(114421)
+        );
+        assert_eq!(darts_exact_match(&trie, &encode_rime_key("一")), None);
+    }
+
+    #[test]
+    fn strict_rime_header_reads_count_then_relative_pointer() {
+        let mut actual = vec![0u8; 44 + 4 * 9];
+        actual[36..40].copy_from_slice(&9u32.to_le_bytes());
+        actual[40..44].copy_from_slice(&4i32.to_le_bytes());
+        assert_eq!(locate_rime_double_array(&actual).unwrap(), (44, 9));
+        actual[40..44].copy_from_slice(&(-4i32).to_le_bytes());
+        assert!(locate_rime_double_array(&actual).is_err());
+        actual[36..40].copy_from_slice(&4u32.to_le_bytes());
+        actual[40..44].copy_from_slice(&9i32.to_le_bytes());
+        assert!(locate_rime_double_array(&actual).is_err());
+    }
+
+    #[test]
     fn inspects_and_scores_gram_from_directory() {
         let dir = std::env::temp_dir().join(format!("yima-octagram-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -422,7 +505,10 @@ mod tests {
         ));
 
         let gram = dir.join("wanxiang-lts-zh-hans.gram");
-        write_yima_gram(&gram, &[("$今天", -2.5), ("今天天气", -1.2), ("天气", -4.0)]);
+        write_yima_gram(
+            &gram,
+            &[("$今天", -2.5), ("今天天气", -1.2), ("天气", -4.0)],
+        );
         let status = OctagramModel::inspect_dir(&dir);
         assert!(status.is_ready(), "unexpected status: {status:?}");
         assert!(status.summary().contains("wanxiang-lts-zh-hans.gram"));

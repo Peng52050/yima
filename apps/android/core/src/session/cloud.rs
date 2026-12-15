@@ -10,22 +10,28 @@ impl Session {
     /// 接上或断开云端（快捷翻译用）：`None`、或配置起不来（没填密钥）都退回不联网。返回接没接上。
     /// 不记接口用量：用量文件靠文件锁合并，安卓上不支持（`lock() not supported`）。
     pub fn set_cloud(&mut self, settings: Option<&CloudSettings>) -> bool {
-        let predictor = settings.map(|settings| CloudPredictor::new(&settings.predict_config()));
-        match predictor {
-            Some(Ok(predictor)) => {
-                self.engine.set_predictor(Box::new(predictor));
-                true
-            }
-            Some(Err(error)) => {
-                tracing::warn!(%error, "云端配置起不来，快捷翻译不可用");
-                self.engine.set_predictor(Box::new(NoPredictor));
-                false
-            }
-            None => {
-                self.engine.set_predictor(Box::new(NoPredictor));
-                false
-            }
-        }
+        let config = settings
+            .map(CloudSettings::predict_config)
+            .unwrap_or_default();
+        let prediction = config
+            .prediction_allowed()
+            .then(|| CloudPredictor::new(&config))
+            .and_then(Result::ok);
+        let translation = config
+            .translation_allowed()
+            .then(|| CloudPredictor::new(&config))
+            .and_then(Result::ok);
+        let available = prediction.is_some() || translation.is_some();
+        self.engine.set_predictor(prediction.map_or_else(
+            || Box::new(NoPredictor) as Box<dyn yima_core::Predictor>,
+            |provider| Box::new(provider),
+        ));
+        self.engine
+            .set_translation_predictor(Some(translation.map_or_else(
+                || Box::new(NoPredictor) as Box<dyn yima_core::Predictor>,
+                |provider| Box::new(provider),
+            )));
+        available
     }
 
     /// 快捷翻译：汉字为主译成学习语言，外文译成中文（Core 的 `translation_target`）；只留最新一条。
@@ -69,7 +75,10 @@ impl Session {
     /// 释义兜底：开着时上屏了随包释义表查不到译词的词，后台问云端写进个人释义表，下次候选旁就有译词。
     /// 只发那个词本身；PC 的「生词本整句翻译」不跟着开。`None` 或起不来（没填密钥）都关掉，返回开没开上。
     pub fn set_gloss_fill(&mut self, settings: Option<&CloudSettings>) -> bool {
-        let filler = settings.map(|settings| CloudGlossFiller::new(&settings.predict_config()));
+        let filler = settings
+            .map(CloudSettings::predict_config)
+            .filter(|config| config.translation_allowed())
+            .map(|config| CloudGlossFiller::new(&config));
         match filler {
             Some(Ok(filler)) => {
                 self.engine.set_gloss_filler(Box::new(filler));

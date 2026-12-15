@@ -134,13 +134,17 @@ impl Builder<'_> {
             (0.55, 0.65, 1.0)
         };
         BoxSpec {
-            margin: spec
-                .margin
-                .map(|edges| scale_edges(edges, 0.55, 0.65, 1.0)),
+            margin: spec.margin.map(|edges| scale_edges(edges, 0.55, 0.65, 1.0)),
             padding: spec
                 .padding
                 .map(|edges| scale_edges(edges, h_pad, v_pad, floor)),
-            gap: spec.gap.map(|g| if g > 0.0 { (g * 0.6).max(1.0).min(g) } else { g }),
+            gap: spec.gap.map(|g| {
+                if g > 0.0 {
+                    (g * 0.6).max(1.0).min(g)
+                } else {
+                    g
+                }
+            }),
             min_width: if is_root {
                 spec.min_width.map(|w| (w * 0.7).max(96.0).min(w))
             } else {

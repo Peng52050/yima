@@ -1,6 +1,6 @@
 //! 组句中的云联想：发请求、收结果并进候选布局，按需联想与光标前文。
 
-use yima_core::{CloudWord, SurroundingText};
+use yima_core::CloudWord;
 
 use super::Composed;
 use crate::dispatch::Router;
@@ -8,7 +8,7 @@ use crate::dispatch::Router;
 impl Router {
     /// 拉一次云联想结果：云端词并进候选布局，整句补全记下；翻译评审时结果是译文。
     pub(in crate::dispatch) fn poll_prediction(&mut self) {
-        if !self.engine.prediction_enabled() {
+        if !self.engine.prediction_enabled() && !self.engine.translation_enabled() {
             return;
         }
         let Some(prediction) = self.engine.poll_prediction() else {
@@ -92,43 +92,16 @@ impl Router {
         {
             *manual_sequence = None;
         }
-        if self.engine.prediction_enabled() {
+        if self.engine.prediction_enabled() || self.engine.translation_enabled() {
             self.engine.cancel_prediction();
         }
     }
 
-    /// DLL 送来新的光标前文后重发一次云联想：作废在飞的空上下文请求，让云端拿得到 before。
-    pub(in crate::dispatch) fn refresh_prediction(&mut self) {
-        if !self.config.cloud_enabled {
-            return;
-        }
-        let Some(Composed::Candidates {
-            layout,
-            manual_sequence,
-            ..
-        }) = &self.composed
-        else {
-            return;
-        };
-        if manual_sequence.is_some() {
-            self.request_manual_prediction();
-            return;
-        }
-        // 手动结果已到后保持当前布局；新输入会重建状态并恢复自动联想。
-        if layout.cloud_first() {
-            return;
-        }
-        let local = layout.local().to_vec();
-        let surrounding = self.surrounding_for_prediction();
-        self.engine.request_prediction(surrounding, &local);
-    }
-
-    /// 显式触发时使用同一份应用上下文，并记录序号供结果布局匹配。
+    /// 显式触发只使用当前组句，并记录序号供结果布局匹配。
     pub(in crate::dispatch) fn request_manual_prediction(&mut self) -> bool {
         if !self.config.cloud_enabled {
             return false;
         }
-        let surrounding = self.surrounding_for_prediction();
         let Some(Composed::Candidates {
             layout,
             manual_sequence,
@@ -137,17 +110,7 @@ impl Router {
         else {
             return false;
         };
-        *manual_sequence = self
-            .engine
-            .request_manual_prediction(surrounding, layout.local());
+        *manual_sequence = self.engine.request_manual_prediction(None, layout.local());
         manual_sequence.is_some()
-    }
-
-    /// DLL 报来的光标前文包成云联想要的形状；没有就 `None`（Engine 只靠拼音猜）。
-    pub(in crate::dispatch) fn surrounding_for_prediction(&self) -> Option<SurroundingText> {
-        (!self.surrounding_before.is_empty()).then(|| SurroundingText {
-            before: self.surrounding_before.clone(),
-            after: String::new(),
-        })
     }
 }

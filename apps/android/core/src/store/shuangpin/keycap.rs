@@ -1,7 +1,7 @@
 //! 双拼键盘上一个键印的声韵母。
 
-use yima_core::ShuangpinScheme;
 use serde::Serialize;
+use yima_core::ShuangpinScheme;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ShuangpinKeycap {

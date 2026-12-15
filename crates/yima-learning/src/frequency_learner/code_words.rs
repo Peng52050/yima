@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::Path;
+use std::sync::Arc;
 
 use yima_core::storage::write_atomic;
 use yima_dictionary::CodeTable;
@@ -12,7 +13,13 @@ use crate::LearningError;
 #[derive(Debug, Default)]
 pub(super) struct CodeWords {
     /// （方案 id, 词）→ 编码，落盘的就是这张表。
-    words: BTreeMap<(String, String), String>,
+    pub(super) words: BTreeMap<(String, String), String>,
+
+    /// 同一方案同一词在旧 TSV 中出现多次，不可从内存合并结果反推记录。
+    pub(super) ambiguous: BTreeSet<(String, String)>,
+
+    /// 只有持有此代次的确切记录才能删除或撤销。
+    pub(super) revision: Arc<()>,
 
     /// 按方案 id 由 `words` 建出来的码表，查询用。
     tables: BTreeMap<String, CodeTable>,
@@ -29,8 +36,10 @@ impl CodeWords {
             if let [scheme, text, code] = fields.as_slice()
                 && valid(scheme, text, code)
             {
-                self.words
-                    .insert(((*scheme).into(), (*text).into()), (*code).into());
+                let key = ((*scheme).into(), (*text).into());
+                if self.words.insert(key.clone(), (*code).into()).is_some() {
+                    self.ambiguous.insert(key);
+                }
             } else {
                 skipped += 1;
             }
@@ -60,6 +69,7 @@ impl CodeWords {
         }
         let replaced = self.words.insert(key, code.to_owned()).is_some();
         self.dirty = true;
+        self.revision = Arc::new(());
         if replaced {
             self.rebuild(scheme);
         } else {
@@ -87,7 +97,16 @@ impl CodeWords {
         }
         let removed = !schemes.is_empty();
         self.dirty |= removed;
+        if removed {
+            self.revision = Arc::new(());
+        }
         removed
+    }
+
+    pub(super) fn remove_record(&mut self, key: &(String, String)) {
+        self.words.remove(key);
+        self.rebuild(&key.0);
+        self.revision = Arc::new(());
     }
 
     fn rebuild(&mut self, scheme: &str) {
@@ -113,6 +132,7 @@ impl CodeWords {
             Ok(())
         })?;
         self.dirty = false;
+        self.ambiguous.clear();
         Ok(())
     }
 }

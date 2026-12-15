@@ -618,10 +618,7 @@ impl Engine {
 
     /// 注音每个音节敲的声调：`patterns` 就是当前输入解出来的那串音节（或其开头一段）时才给，
     /// 纠错、英文尾段等换过切分的给空，免得声调错位到别的音节上。
-    fn sentence_tones(
-        &self,
-        patterns: &[yima_dictionary::SyllablePattern<'_>],
-    ) -> Vec<Option<u8>> {
+    fn sentence_tones(&self, patterns: &[yima_dictionary::SyllablePattern<'_>]) -> Vec<Option<u8>> {
         let Some(decoded) = self.decode(self.composition.scope()) else {
             return Vec::new();
         };

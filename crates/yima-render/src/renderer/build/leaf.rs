@@ -7,6 +7,7 @@ use bamboo_slip::taffy::{Dimension, NodeId, Style};
 use super::layout_style;
 use super::{Builder, Context};
 use crate::frame::{Preedit, PreeditStyle, Tone};
+use crate::renderer::cue::GlyphCue;
 use crate::theme::file::node::{BoxSpec, Direction, NodeKind, NodeSpec, ToneFilter};
 use bamboo_slip::RenderError;
 use bamboo_slip::{Color, Decoration, Visual};
@@ -58,7 +59,30 @@ impl Builder<'_> {
                         style: text_style,
                     },
                 };
-                self.scene.node(style, visual, &[])?
+                let node = self.scene.node(style, visual, &[])?;
+                if bind.as_deref() == Some("text")
+                    && !text_style.wrap
+                    && !text_style.truncate
+                    && self.cue_glyph.is_none()
+                    && let Some(row) = ctx.row
+                    && let Some(target) = &self.cue_target
+                    && target.still_visible(row.index, content)
+                {
+                    let edges = self.text.char_edges(content, &text_style);
+                    if let Some(&end) = edges.get(target.scalar + 1)
+                        && let Some(&start) = edges.get(target.scalar)
+                        && end > start
+                    {
+                        self.cue_glyph = Some(GlyphCue {
+                            text: node,
+                            start,
+                            end,
+                            line_height: text_style.line_height,
+                            color: text_style.color,
+                        });
+                    }
+                }
+                node
             }
             NodeKind::Icon { icon, size, color } => {
                 let size = size * self.scale;

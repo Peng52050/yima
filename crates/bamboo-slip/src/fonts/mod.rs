@@ -53,6 +53,11 @@ pub struct FontLibrary {
 }
 
 impl FontLibrary {
+    /// 检查独立字体文件能否由绘制引擎栅格化，不改动现有的字体库。
+    pub fn is_drawable_file(path: &Path) -> bool {
+        drawable(path)
+    }
+
     /// 按平台清单加载系统字体。`locale` 是起始的 Han 字形 locale（`zh-CN` / `zh-TW` / `ja`），画笔能随时换。
     pub fn system(locale: &str) -> Result<Self, RenderError> {
         Self::build(locale, None)

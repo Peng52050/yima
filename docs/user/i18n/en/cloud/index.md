@@ -24,8 +24,8 @@ For AI features on Android, see [Android: tools and AI](../platforms/android-too
 
 1. Sign up with an AI provider on its website and get an API key. Any service compatible with the OpenAI API works; DeepSeek's address is filled in by default.
 2. Open 设置 → 云服务 (Settings → Cloud services) and fill in 接口地址 (API address), 模型 (Model) and API 密钥 (API key). Fields are saved when you press `Enter` or leave them; `Esc` discards the change. The key field doesn't show a key that's already saved.
-3. Click 测试连接 (Test connection): it sends the shortest possible request with what you entered and shows the model name and response time on success, or the reason on failure.
-4. Turn on 启用 (Enable) and the features you want.
+3. Click 测试连接 (Test connection): it sends the shortest possible request with what you entered and shows only the response time or a brief reason for failure, not the raw response. Cancel the test with the button, by closing Settings, or by changing the cloud settings. Requests already sent cannot be taken back.
+4. Allow cloud prediction or translation separately. To use a loopback endpoint, also allow on-device service access. Changing the endpoint or model requires authorizing the features again.
 
 You can fill in and test the settings while they're off, and turn them on once the test passes. On macOS, a ☁︎ after 中 / 英 in the menu bar means they're on; the input method menu also has a switch.
 On Linux you can also turn them on by editing the configuration file directly; see [Editing the configuration file](../advanced/config-file.md#AI-services).
@@ -36,7 +36,7 @@ On Linux you can also turn them on by editing the configuration file directly; s
 
 ## What gets sent
 
-- **Cloud suggestions**: the pinyin you're typing, plus the segmentation and candidates produced locally. On macOS and Linux, when the app provides it, the text before and after the cursor may also be included (on Linux, at most 80 characters on each side, excluding selected text); Windows doesn't include it.
+- **Cloud suggestions**: only the current pinyin composition and its local candidate hints. Surrounding application text is not sent. Sentence completion runs only when you press the on-demand shortcut.
 - **Asking about a character**: the question you typed in pinyin.
 - **Translating selected text**: the selected text (up to 500 characters), read and sent only when you press the translation shortcut.
 - **Filling in glosses automatically**: the one word missing a gloss.
@@ -45,3 +45,9 @@ On Linux you can also turn them on by editing the configuration file directly; s
 
 Nothing is ever sent from password fields or input fields an app marks as private. On Linux, Fcitx4 can only recognize password fields, not other private input fields, so take care when using it.
 Once AI services are turned off, no more requests are sent.
+
+## Local Ollama
+
+Managing local Ollama and enabling prediction are separate. A local preset fills in the address and model without enabling prediction. Before Yima starts Ollama or downloads a model, allow local Ollama management in Settings. Management accepts loopback addresses such as `127.0.0.1:11434` only. You can still select and commit words offline if the service cannot connect.
+
+Refresh status checks service reachability and whether the model is listed on your device. A listed model is not necessarily ready for inference. Only **Test inference** sends a fixed test prompt to the local service. It sends none of your typing or app content. Start, refresh, download and test run in the background, and you can cancel the local request. **Stop or disconnect** only stops a process started by Yima, not an Ollama instance started by another app.

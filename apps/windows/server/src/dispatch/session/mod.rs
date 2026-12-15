@@ -38,7 +38,7 @@ impl Router {
     fn focused_private(&self) -> bool {
         self.focused
             .and_then(|session| self.sessions.get(&session))
-            .is_some_and(|info| info.private)
+            .is_none_or(|info| info.private)
     }
 
     /// DLL 报来该会话的输入框私密与否变了：记下；是当前会话就立刻让 Engine 进 / 出私密。
@@ -47,6 +47,12 @@ impl Router {
             info.private = private;
         }
         if self.focused == Some(session) {
+            if private && !self.engine.is_private() {
+                self.pending_selection = None;
+                self.user_code_undo = None;
+                self.end_translation();
+                let _ = self.take_clicked(session);
+            }
             self.engine.set_private(private);
         }
     }
@@ -79,9 +85,57 @@ impl Router {
         self.pending_selection = None;
         self.sentence = None;
         self.notice = None;
+        self.user_code_undo = None;
         self.highlight = 0;
         self.navigated = false;
         self.panel = None;
         self.hide_candidate_window();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dispatch::RouterConfig;
+    use yima_core::Engine;
+    use yima_dictionary::Dictionary;
+    use yima_platform::protocol::{ClientMessage, PROTOCOL_VERSION};
+
+    #[test]
+    fn unclassified_session_is_private_and_commits_never_enter_repeat_history() {
+        let engine = Engine::new(Dictionary::parse("你\tni\t100\n").unwrap());
+        let mut router = Router::new(engine, RouterConfig::default());
+        let session = SessionId(901);
+        router.handle(ClientMessage::OpenSession {
+            session,
+            app: None,
+            protocol: PROTOCOL_VERSION,
+        });
+        router.ensure_focus(session);
+        assert!(router.is_private());
+        assert_eq!(
+            router.finalize_commit("测试".into()).as_deref(),
+            Some("测试")
+        );
+        assert!(router.last_committed.is_none());
+        assert!(router.finalize_commit("{repeat}".into()).is_none());
+
+        router.handle(ClientMessage::Privacy {
+            session,
+            private: false,
+        });
+        assert!(!router.is_private());
+        assert_eq!(
+            router.finalize_commit("公开".into()).as_deref(),
+            Some("公开")
+        );
+        assert_eq!(router.last_committed.as_deref(), Some("公开"));
+        router.handle(ClientMessage::Privacy {
+            session,
+            private: true,
+        });
+        assert!(router.finalize_commit("{repeat}".into()).is_none());
+        router.finalize_commit("私密".into());
+        assert_eq!(router.last_committed.as_deref(), Some("公开"));
     }
 }

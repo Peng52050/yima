@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# publish job：把各平台传上来的 SHA256SUMS-<平台> / build-info-<平台>.json 合成一份 SHA256SUMS 与 build-info.json，删掉片段，草稿转正。
+# publish job：把各平台传上来的 SHA256SUMS-<平台> / build-info-<平台>.json 合成一份 SHA256SUMS 与 build-info.json，删掉片段，保持草稿直到索引验签和上传通过。
 #
 #   tools/release/finish-release.sh <标签> <版本> <输出目录>
 #
@@ -21,6 +21,3 @@ gh release upload "$TAG" "$OUT/SHA256SUMS" "$OUT/build-info.json" --clobber
 for fragment in "$OUT"/SHA256SUMS-* "$OUT"/build-info-*.json; do
   gh release delete-asset "$TAG" "$(basename "$fragment")" --yes
 done
-# 预发布（0.1.4-beta.1）不抢 GitHub 的 latest
-LATEST=(--latest); [[ "$VERSION" == *-* ]] && LATEST=(--latest=false)
-gh release edit "$TAG" --draft=false "${LATEST[@]}"

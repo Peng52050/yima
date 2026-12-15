@@ -17,8 +17,8 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use yima_core::{
-    CandidateList, Engine, NoTranscriber, RomajiComposer, ShapeDecoder, SurroundingText,
-    SwipeDecoder, SwipeLexicon, TraditionalVariant, Transcriber, differs_from_lead,
+    CandidateList, Engine, NoTranscriber, RomajiComposer, ShapeDecoder, SwipeDecoder, SwipeLexicon,
+    TraditionalVariant, Transcriber, differs_from_lead,
 };
 
 use crate::frame::{Frame, FrameCandidate};
@@ -64,9 +64,6 @@ pub struct Session {
 
     /// 挂着的学习语言释义表文件，变了就重挂；不翻译时为 `None`。
     glossary: Option<Mounted>,
-
-    /// 这段组句的光标前后文，发云联想时用；见 [`Self::set_surrounding`]。
-    surrounding: Option<SurroundingText>,
 
     /// 插进候选的整句补全在第几个；选它走 `accept_prediction`。
     sentence_at: Option<usize>,
@@ -125,7 +122,6 @@ impl Session {
             traditional_variant: TraditionalVariant::Taiwan,
             dictionaries: Vec::new(),
             glossary: None,
-            surrounding: None,
             sentence_at: None,
             tools_open: false,
             contact_details: false,
@@ -152,7 +148,6 @@ impl Session {
         self.preedit.clear();
         self.preedit_cursor = 0;
         self.pinyin_choices.clear();
-        self.surrounding = None;
         self.sentence_at = None;
         self.completions.clear();
         self.after_contact = None;

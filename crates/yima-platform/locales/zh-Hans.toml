@@ -51,6 +51,7 @@ info = "简略（info）"
 debug = "详细（debug）"
 
 [model]
+micro_experimental = "逸码微模型（实验，暂不可用）"
 tongbian = "含章·通变"
 zhiyi = "知意"
 
@@ -80,6 +81,8 @@ stable = "正式版"
 beta = "测试版"
 
 [scheme]
+switch_committed = "已切换方案：{label}"
+switch_not_committed = "未切换方案：找不到可用的下一套方案，或无法加载、保存。当前方案不变。"
 pinyin = "全拼"
 custom = "自定义双拼"
 zhuyin = "大千注音"
@@ -100,6 +103,8 @@ space = "空格"
 enter = "回车"
 
 [phrase_file]
+limit = "短语文件最多 2 MiB、4096 条。请分批导入。"
+columns = "无法读取 Rime 列定义或带空格的拼音码。"
 empty = "文件里没有自定义短语"
 is_config = "这是配置文件，不是短语文件；设置在「高级」页导入，短语请先在另一台电脑上导出"
 no_tab = "文字与输入码之间要用 Tab 隔开"

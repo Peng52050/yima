@@ -1,11 +1,11 @@
 //! 「候选窗口」页：外观、主题、排布、渲染引擎、字体与字号、过渡动画、拼音显示位置、悬浮状态条。
 
+use windows_reactor::*;
 use yima_platform::{
     Appearance, CandidateRenderer, FontSize, LayoutMode, PreeditMode, appearance_label,
     layout_mode_label, preedit_mode_label,
 };
 use yima_render::ThemeLibrary;
-use windows_reactor::*;
 
 use crate::panel::controls::{field, mode_combo, page};
 use crate::panel::{Message, Settings};

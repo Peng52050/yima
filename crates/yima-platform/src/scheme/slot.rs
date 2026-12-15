@@ -25,6 +25,9 @@ pub struct SchemeSlot {
 
     /// 已装入的形码方案与码表指纹。
     code: Option<(CodeSchemeEntry, Stamp)>,
+
+    /// 仅同一会话、完全相同的路径/版本与配置可恢复奕码临时切换。
+    grand_session: Option<(CodeSchemeEntry, Stamp)>,
 }
 
 impl SchemeSlot {
@@ -85,6 +88,7 @@ impl SchemeSlot {
             (entry, stamp)
         });
         if let (Some((entry, stamp)), Some((loaded, loaded_stamp))) = (&wanted, &self.code)
+            && entry.validate_ding().is_ok()
             && same_table(entry, loaded)
             && stamp == loaded_stamp
             && code_loaded
@@ -93,6 +97,7 @@ impl SchemeSlot {
                 slot: Self {
                     shuangpin,
                     code: wanted,
+                    grand_session: None,
                 },
                 pinyin,
                 code: None,
@@ -120,6 +125,7 @@ impl SchemeSlot {
             slot: Self {
                 shuangpin,
                 code: loaded,
+                grand_session: None,
             },
             pinyin,
             code,
@@ -127,7 +133,20 @@ impl SchemeSlot {
     }
 
     /// 应用已经读好的方案，不扫描目录或读取码表；与准备时的引擎、方案状态配对使用。
-    pub fn apply_prepared(&mut self, engine: &mut Engine, prepared: PreparedScheme) {
+    pub fn apply_prepared(&mut self, engine: &mut Engine, mut prepared: PreparedScheme) {
+        let mut grand_session = self.grand_session.take();
+        if let Some((entry, _)) = &self.code
+            && entry.id == "yima_yi"
+        {
+            grand_session = if engine.ding_toggle_overridden() {
+                self.code.clone()
+            } else {
+                None
+            };
+        }
+        let restored = prepared.code.is_some()
+            && grand_session.is_some()
+            && grand_session.as_ref() == prepared.slot.code.as_ref();
         if prepared.slot.shuangpin.is_none() || prepared.slot.shuangpin != self.shuangpin {
             match &prepared.slot.shuangpin {
                 Some(entry) => engine.set_shuangpin_layout(Some(Arc::clone(&entry.layout))),
@@ -151,6 +170,10 @@ impl SchemeSlot {
             engine.set_code_scheme(None);
         }
         engine.set_phonetic(prepared.pinyin.is_on() || prepared.slot.code.is_none());
+        if restored {
+            let _ = engine.toggle_ding_42_fixed3();
+        }
+        prepared.slot.grand_session = grand_session;
         *self = prepared.slot;
     }
 
@@ -179,9 +202,14 @@ impl SchemeSlot {
 fn same_table(a: &CodeSchemeEntry, b: &CodeSchemeEntry) -> bool {
     a.id == b.id
         && a.table == b.table
+        && a.fixed3_table == b.fixed3_table
+        && a.table_override == b.table_override
+        && a.fixed3_override == b.fixed3_override
         && a.words == b.words
         && a.code_length == b.code_length
         && a.phrase_rule == b.phrase_rule
+        && a.toggle_ding_mode == b.toggle_ding_mode
+        && a.ding_42 == b.ding_42
 }
 
 /// 形码词库与拼音词库共用 `[dictionaries] disabled`，按文件名开关。
@@ -193,6 +221,9 @@ fn is_enabled(config: &DictionariesConfig, path: &Path) -> bool {
 
 fn stamp(entry: &CodeSchemeEntry) -> Stamp {
     std::iter::once(&entry.table)
+        .chain(&entry.fixed3_table)
+        .chain(&entry.table_override)
+        .chain(&entry.fixed3_override)
         .chain(&entry.words)
         .map(|path| {
             std::fs::metadata(path).map_or((None, 0), |metadata| {

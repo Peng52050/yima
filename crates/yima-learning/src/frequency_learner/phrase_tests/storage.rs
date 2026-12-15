@@ -5,8 +5,7 @@ use yima_core::Learner;
 
 #[test]
 fn learned_code_words_round_trip_and_forget() {
-    let directory =
-        std::env::temp_dir().join(format!("yima-code-words-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("yima-code-words-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("frequency.tsv");
     let mut learner = FrequencyLearner::from_path(&path).unwrap();

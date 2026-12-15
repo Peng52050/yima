@@ -77,6 +77,17 @@ impl ChoiceRanker {
         }
     }
 
+    pub fn cancel(&self) {
+        self.worker.invalidate();
+        self.clear_snapshot();
+        self.scored.borrow_mut().take();
+        self.wanted.borrow_mut().take();
+        self.tables.borrow_mut().clear();
+        self.compose_wanted.borrow_mut().clear();
+        self.marks_scored.borrow_mut().take();
+        self.marks_wanted.borrow_mut().take();
+    }
+
     pub fn save_snapshot(&self, snapshot: PreRerankSnapshot) {
         *self.pending_snapshot.borrow_mut() = Some(snapshot);
     }

@@ -1,21 +1,9 @@
-# Yima-Micro-24M 蒸馏与 Q8 `.ymm` 导出工具
+# MicroQwen 实验夹具
 
-本目录提供将 Qwen 系列教师模型蒸馏至 **Yima-Micro-24M**（`arch = "micro_qwen"`：`RoPE + GQA 6:2 + SwiGLU + RMSNorm`，约 24 MB Int8 Q8）的训练与导出脚本。
+此目录现在只生成小型可重复的 PyTorch 骨架夹具，不提供可安装的模型。旧脚本用字节和学生交叉熵，没有调用教师网络；旧的逐张量 `.ymm` 流也不是运行时的 `CONF / VOCB / SAFT` 容器。不要把旧导出文件放进随包模型或签名索引。
 
-## 运行环境
-- Python 3.10+
-- `torch >= 2.2`（建议带 CUDA GPU 的机器上训练）
-- 导出后的 `config.json` 与 `yima-micro-24m-q8.ymm` 可直接放入 `yima-models` 仓库发布或本地 `user/models/` 加载。
-
-## 快速命令
-```bash
-# 1. 仅校验结构并导出 Q8 .ymm 骨架
-python tools/distill/distill_yima_micro.py --export-only --out-dir out/yima-micro-24m
-
-# 2. 在 GPU 上基于中文语料执行蒸馏训练并导出
-python tools/distill/distill_yima_micro.py \
-  --teacher Qwen/Qwen2.5-1.5B \
-  --corpus /path/to/zh_corpus.txt \
-  --steps 20000 \
-  --out-dir out/yima-micro-24m
+```sh
+python3 tools/distill/distill_yima_micro.py --fixture-only --out-dir /tmp/yima-micro-fixture
 ```
+
+需要 PyTorch，CPU 即可。脚本拒绝已有输出目录，生成测试专用的 Q8 数据、配置、固定输入及浮点参考输出。不使用语料或网络。真实模型开放前，需要共享同一分词和容器、核对 Rust 与 Python 在同一检查点上的张量形状和推理输出、最后用独立语料与真机验证。模型开关默认关闭；旧的 `yima-micro` 配置保留读取，Windows 使用既有的通变回退（有已安装模型时）或继续离线输入。

@@ -1,4 +1,4 @@
-//! 附加词库：随包的领域词库（`Resources/dicts/`，按 `[dictionaries] domains` 挑）与用户目录里导入的、下载的 `.qj`（或 TSV）
+//! 附加词库：随包的领域词库与用户目录里导入、下载的 `.ym`、`.qj` 或 TSV。
 //! 文件（`custom/dicts/` 与 `downloads/dicts/`，按 `[dictionaries] disabled` 过滤），加载后一起接到 Engine 上。
 //! 通用大词库（[`GENERAL_DICTIONARY`]）不管在哪都标成补充词库（排序低主词库一档，见 `Dictionary::set_secondary`）；随包的那本缺省打开、列进 `disabled` 才关。
 
@@ -13,9 +13,9 @@ const EXTENSIONS: [&str; 3] = ["ym", "qj", "tsv"];
 
 /// 可加载文件的快照：用于发现新增、移除与同名更新，不读取词库正文。
 pub fn snapshot(dir: &Path) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
-    list(dir)
+    variants(dir)
         .into_iter()
-        .filter_map(|(_, path)| {
+        .filter_map(|(_, _, path)| {
             let metadata = std::fs::metadata(&path).ok()?;
             Some((path, metadata.modified().ok(), metadata.len()))
         })
@@ -25,15 +25,28 @@ pub fn snapshot(dir: &Path) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
 /// 列出目录里的词库文件（按文件名排序，同名只留优先扩展名的那个），返回 (文件名不含扩展名, 路径)。目录不存在就是空。
 /// 以 `.` 开头的隐藏文件跳过：macOS 打包 / 拷贝带出的 `._*` 元数据不是词库。
 pub fn list(dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut files = variants(dir);
+    files.dedup_by(|a, b| a.0 == b.0);
+    files
+        .into_iter()
+        .map(|(stem, _, path)| (stem, path))
+        .collect()
+}
+
+fn variants(dir: &Path) -> Vec<(String, usize, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut files: Vec<(String, usize, PathBuf)> = entries
         .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter_map(|p| {
+        .filter_map(|entry| {
+            let p = entry.path();
             let name = p.file_name()?.to_str()?;
             if name.starts_with('.') {
+                return None;
+            }
+            let ty = entry.file_type().ok()?;
+            if !(ty.is_file() || ty.is_symlink() && p.is_file()) {
                 return None;
             }
             let extension = p.extension()?.to_str()?;
@@ -43,11 +56,7 @@ pub fn list(dir: &Path) -> Vec<(String, PathBuf)> {
         })
         .collect();
     files.sort();
-    files.dedup_by(|a, b| a.0 == b.0);
     files
-        .into_iter()
-        .map(|(stem, _, path)| (stem, path))
-        .collect()
 }
 
 /// 加载没被关掉的词库：先随包领域词库，再用户目录（导入的、下载的）。坏文件只记日志、跳过：一本词库坏了不能拖垮输入法。
@@ -60,24 +69,28 @@ pub fn load(
     let mut loaded = Vec::new();
     let mut bundled_general = false;
     if let Some(dir) = bundled_dir {
-        for (stem, path) in list(dir) {
+        for candidates in variants(dir).chunk_by(|a, b| a.0 == b.0) {
+            let stem = &candidates[0].0;
             if stem == GENERAL_DICTIONARY {
-                bundled_general = true;
-                if config.is_enabled(&stem) {
-                    loaded.extend(open(&stem, &path, false));
+                if config.is_enabled(stem)
+                    && let Some(dictionary) = open_first(candidates, false)
+                {
+                    bundled_general = true;
+                    loaded.push(dictionary);
                 }
                 continue;
             }
-            if !config.is_domain_enabled(&stem) {
+            if !config.is_domain_enabled(stem) {
                 tracing::debug!(name = %stem, "bundled domain dictionary off, skipped");
                 continue;
             }
-            loaded.extend(open(&stem, &path, false));
+            loaded.extend(open_first(candidates, false));
         }
     }
     for dir in user_dirs {
-        for (stem, path) in list(dir) {
-            if !config.is_enabled(&stem) {
+        for candidates in variants(dir).chunk_by(|a, b| a.0 == b.0) {
+            let (stem, _, path) = &candidates[0];
+            if !config.is_enabled(stem) {
                 tracing::debug!(name = %stem, "extra dictionary disabled, skipped");
                 continue;
             }
@@ -85,14 +98,25 @@ pub fn load(
                 tracing::debug!(file = %path.display(), "general dictionary is bundled, user copy skipped");
                 continue;
             }
-            loaded.extend(open(&stem, &path, stem != GENERAL_DICTIONARY));
+            loaded.extend(open_first(candidates, stem != GENERAL_DICTIONARY));
         }
     }
     loaded
 }
 
-fn open(stem: &str, path: &Path, is_user: bool) -> Option<Dictionary> {
-    match Dictionary::from_path(path) {
+fn open_first(candidates: &[(String, usize, PathBuf)], is_user: bool) -> Option<Dictionary> {
+    candidates
+        .iter()
+        .find_map(|(stem, rank, path)| open(stem, path, *rank < 2, is_user))
+}
+
+fn open(stem: &str, path: &Path, packed: bool, is_user: bool) -> Option<Dictionary> {
+    let result = if packed {
+        Dictionary::open_qj(path)
+    } else {
+        Dictionary::from_path(path)
+    };
+    match result {
         Ok(mut dictionary) => {
             dictionary.set_secondary(stem == GENERAL_DICTIONARY);
             dictionary.set_user(is_user);
@@ -101,12 +125,12 @@ fn open(stem: &str, path: &Path, is_user: bool) -> Option<Dictionary> {
                 file = %path.display(),
                 entries = dictionary.len(),
                 license = %dictionary.metadata().map_or("", |m| m.license.as_str()),
-                "附加词库已加载"
+                "extra dictionary loaded"
             );
             Some(dictionary)
         }
         Err(error) => {
-            tracing::warn!(file = %path.display(), %error, "附加词库加载失败，跳过");
+            tracing::warn!(file = %path.display(), %error, "extra dictionary could not be loaded");
             None
         }
     }
@@ -115,6 +139,7 @@ fn open(stem: &str, path: &Path, is_user: bool) -> Option<Dictionary> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::Scratch;
 
     #[test]
     fn list_prefers_packed_over_tsv_with_same_stem() {
@@ -155,8 +180,7 @@ mod tests {
     /// 通用大词库在用户目录里（设置里下载的）时也按补充词库排在主词库后面；别的用户词库照常。
     #[test]
     fn general_dictionary_in_user_dir_stays_secondary() {
-        let dir =
-            std::env::temp_dir().join(format!("yima-user-general-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yima-user-general-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -205,5 +229,78 @@ mod tests {
         let secondary: Vec<bool> = loaded.iter().map(Dictionary::is_secondary).collect();
         assert_eq!(secondary, [false]);
         let _ = std::fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn corrupt_new_dictionary_cannot_shadow_good_legacy_or_tsv() {
+        let dir = Scratch::new("extra-dict-variants");
+        let legacy = dir.0.join("general.qj");
+        let preferred = dir.0.join("general.ym");
+        let tsv = dir.0.join("general.tsv");
+        Dictionary::parse(
+            "旧词	jiu ci	10
+",
+        )
+        .unwrap()
+        .write_qj(&legacy, &yima_format::Metadata::default())
+        .unwrap();
+        let mut historical = std::fs::read(&legacy).unwrap();
+        historical[..8].copy_from_slice(b"QINGJIAN");
+        std::fs::write(&legacy, historical).unwrap();
+        std::fs::write(
+            &tsv,
+            "后备	hou bei	10
+",
+        )
+        .unwrap();
+        // 看起来是合法 TSV 的坏二进制也不能越过真正的旧容器。
+        std::fs::write(
+            &preferred,
+            "伪装	wei zhuang	10
+",
+        )
+        .unwrap();
+        let words = |syllables: &[&str]| {
+            let dictionaries = load(None, &[&dir.0], &DictionariesConfig::default());
+            assert_eq!(dictionaries.len(), 1);
+            dictionaries[0]
+                .lookup(syllables, false)
+                .into_iter()
+                .map(|m| m.text.to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(words(&["jiu", "ci"]), ["旧词"]);
+        assert!(words(&["wei", "zhuang"]).is_empty());
+        assert_eq!(snapshot(&dir.0).len(), 3);
+        std::fs::write(&legacy, b"QINGJIANbad").unwrap();
+        assert_eq!(words(&["hou", "bei"]), ["后备"]);
+        Dictionary::parse(
+            "新词	xin ci	10
+",
+        )
+        .unwrap()
+        .write_qj(&preferred, &yima_format::Metadata::default())
+        .unwrap();
+        assert_eq!(words(&["xin", "ci"]), ["新词"]);
+        assert!(legacy.is_file() && tsv.is_file());
+    }
+
+    #[test]
+    fn broken_bundled_general_keeps_usable_user_general() {
+        let bundled = Scratch::new("extra-bundled-bad");
+        let user = Scratch::new("extra-user-good");
+        std::fs::write(bundled.0.join("general.ym"), b"broken").unwrap();
+        std::fs::write(
+            user.0.join("general.tsv"),
+            "回退	hui tui	10
+",
+        )
+        .unwrap();
+        let dictionaries = load(Some(&bundled.0), &[&user.0], &DictionariesConfig::default());
+        assert_eq!(dictionaries.len(), 1);
+        assert!(dictionaries[0].is_secondary());
+        assert_eq!(
+            dictionaries[0].lookup(&["hui", "tui"], false)[0].text,
+            "回退"
+        );
     }
 }

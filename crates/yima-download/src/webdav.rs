@@ -1,18 +1,14 @@
 //! WebDAV 云同步客户端（零新增依赖，复用 `reqwest` + `crate::http::client()`）。
 //!
-//! 同步范围（均为 `user/` 下的轻量跨设备数据）：
-//! - `config.toml`（上传时自动剔除 `[predict] api_key`；拉取前自动备份 `config.toml.bak` 并保留本地 `api_key`）
-//! - `schemes/sequence.tsv`（手动排序：拉取与双向同步按行去重合并）
-//! - `schemes/symbols.ymsym`（二进制符号引导表）
-//! - `learning/*.tsv`（用户自造词、学习词频等：按词条去重取并集，数值列取较大值，避免多机互相覆盖）
-//!
-//! 明确排除：`user/.env`（密码凭据）、`data/models/`、`logs/`、`user/local/` 缓存。
+//! 缺省只同步明确列出的界面偏好。个人造词、词频和场景数据分别选择；不读取旧版远端配置或任意目录内容。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
 use reqwest::{Client, Method, StatusCode};
+use toml_edit::{DocumentMut, Item, Table, Value};
+use yima_platform::{Config, WebDavConfig};
 
 /// WebDAV 同步动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +20,7 @@ pub enum WebDavAction {
 }
 
 /// WebDAV 连接凭据（密码仅存在于内存与本地 `.env`，不落盘到 `config.toml`）。
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct WebDavCredentials {
     pub url: String,
     pub username: String,
@@ -37,8 +33,18 @@ impl WebDavCredentials {
         if trimmed.is_empty() {
             return Err("请先填写 WebDAV 服务器地址".to_owned());
         }
-        if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
-            return Err("WebDAV 地址必须以 https:// 或 http:// 开头".to_owned());
+        let url = reqwest::Url::parse(trimmed).map_err(|_| "WebDAV 地址格式无效".to_owned())?;
+        let loopback = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+        if !(url.scheme() == "https" || url.scheme() == "http" && loopback)
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || url.host_str().is_none()
+        {
+            return Err(
+                "WebDAV 需使用 HTTPS；仅本机允许 HTTP，地址不得包含凭据或查询串".to_owned(),
+            );
         }
         if self.username.trim().is_empty() {
             return Err("请先填写 WebDAV 用户名".to_owned());
@@ -77,9 +83,7 @@ async fn run_async(
             ensure_remote_dir(client, base, creds).await?;
             Ok("WebDAV 连接成功，远端同步目录已就绪".to_owned())
         }
-        WebDavAction::Upload => upload_all(client, base, creds, user_dir).await,
-        WebDavAction::Pull => pull_all(client, base, creds, user_dir).await,
-        WebDavAction::Sync => sync_all(client, base, creds, user_dir).await,
+        _ => preferences_and_learning(action, client, base, creds, user_dir).await,
     }
 }
 
@@ -95,7 +99,7 @@ async fn ensure_remote_dir(
         .timeout(Duration::from_secs(20))
         .send()
         .await
-        .map_err(|e| format!("连接 WebDAV 失败：{e}"))?;
+        .map_err(|e| format!("连接 WebDAV 失败：{}", e.without_url()))?;
     match resp.status() {
         StatusCode::CREATED
         | StatusCode::OK
@@ -123,10 +127,13 @@ async fn put_bytes(
         .body(bytes)
         .send()
         .await
-        .map_err(|e| format!("上传失败：{e}"))?;
+        .map_err(|e| format!("上传失败：{}", e.without_url()))?;
     if resp.status().is_success() {
         Ok(())
-    } else if matches!(resp.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+    } else if matches!(
+        resp.status(),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+    ) {
         Err("WebDAV 认证失败：请检查用户名与密码/应用授权码".to_owned())
     } else {
         Err(format!("上传 {url} 失败（HTTP {}）", resp.status()))
@@ -134,24 +141,28 @@ async fn put_bytes(
 }
 
 const MAX_WEBDAV_FILE_BYTES: usize = 16 * 1024 * 1024;
-const SYNC_MARKER_FILE: &str = ".webdav-synced";
+const SYNC_MARKER_FILE: &str = ".webdav-preferences-v1-synced";
+const PREFERENCES_FILE: &str = "preferences-v1.toml";
 
 async fn get_bytes(
     client: &Client,
     url: &str,
     creds: &WebDavCredentials,
 ) -> Result<Option<Vec<u8>>, String> {
-    let resp = client
+    let mut resp = client
         .get(url)
         .basic_auth(creds.username.trim(), Some(creds.password.trim()))
         .timeout(Duration::from_secs(30))
         .send()
         .await
-        .map_err(|e| format!("拉取失败：{e}"))?;
+        .map_err(|e| format!("拉取失败：{}", e.without_url()))?;
     if resp.status() == StatusCode::NOT_FOUND {
         return Ok(None);
     }
-    if matches!(resp.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+    if matches!(
+        resp.status(),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+    ) {
         return Err("WebDAV 认证失败：请检查用户名与密码/应用授权码".to_owned());
     }
     if !resp.status().is_success() {
@@ -166,170 +177,113 @@ async fn get_bytes(
             MAX_WEBDAV_FILE_BYTES / (1024 * 1024)
         ));
     }
-    let bytes = resp
-        .bytes()
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
         .await
-        .map_err(|e| format!("读取远端响应失败：{e}"))?;
-    if bytes.len() > MAX_WEBDAV_FILE_BYTES {
-        return Err(format!(
-            "远端文件 {url} 超过安全上限（{} MiB）",
-            MAX_WEBDAV_FILE_BYTES / (1024 * 1024)
-        ));
+        .map_err(|e| format!("读取远端响应失败：{}", e.without_url()))?
+    {
+        if chunk.len() > MAX_WEBDAV_FILE_BYTES - bytes.len() {
+            return Err("WebDAV 响应超过安全上限".to_owned());
+        }
+        bytes.extend_from_slice(&chunk);
     }
-    Ok(Some(bytes.to_vec()))
+    Ok(Some(bytes))
 }
 
-async fn list_remote_tsv(
-    client: &Client,
-    dir_url: &str,
-    creds: &WebDavCredentials,
-) -> Vec<String> {
-    let Ok(propfind) = Method::from_bytes(b"PROPFIND") else {
-        return Vec::new();
-    };
-    let Ok(resp) = client
-        .request(propfind, format!("{dir_url}/"))
-        .basic_auth(creds.username.trim(), Some(creds.password.trim()))
-        .header("Depth", "1")
-        .timeout(Duration::from_secs(20))
-        .send()
-        .await
-    else {
-        return Vec::new();
-    };
-    if !resp.status().is_success() && resp.status().as_u16() != 207 {
-        return Vec::new();
-    }
-    let Ok(xml) = resp.text().await else {
-        return Vec::new();
-    };
-    extract_propfind_files(&xml, ".tsv")
+const PREFERENCES: &[(&str, &[&str])] = &[
+    (
+        "general",
+        &[
+            "theme",
+            "appearance",
+            "layout",
+            "page_size",
+            "preedit",
+            "animations",
+            "compact_panel",
+            "glass_backdrop",
+            "glass_opacity",
+            "show_tones",
+            "candidate_font_size",
+        ],
+    ),
+    ("status_bar", &["enabled", "size"]),
+];
+
+fn parse_preferences(text: &str) -> Result<DocumentMut, String> {
+    text.parse::<DocumentMut>()
+        .map_err(|_| "偏好文件 TOML 无效，原文件未改动".to_owned())
 }
 
-/// 从 WebDAV PROPFIND XML 响应中提取以 `suffix` 结尾的文件名（不依赖 XML crate）。
-fn extract_propfind_files(xml: &str, suffix: &str) -> Vec<String> {
-    let mut names = BTreeSet::new();
-    let lower = xml.to_ascii_lowercase();
-    let mut rest = xml;
-    let mut rest_lower = lower.as_str();
-    while let Some(start) = rest_lower.find("href>") {
-        let after = start + 5;
-        rest = &rest[after..];
-        rest_lower = &rest_lower[after..];
-        let Some(end) = rest_lower.find("</") else {
-            break;
-        };
-        let href = rest[..end].trim().trim_end_matches('/');
-        if let Some(name) = href.rsplit('/').next()
-            && name.to_ascii_lowercase().ends_with(suffix)
-            && crate::is_safe_name(name)
-        {
-            names.insert(name.to_owned());
-        }
-        rest = &rest[end..];
-        rest_lower = &rest_lower[end..];
+fn scalar(value: &Value) -> Option<Value> {
+    // 重新构造标量；不上传注释、数组、表或机器专属路径。
+    if let Some(s) = value.as_str().filter(|s| s.len() <= 128) {
+        Some(Value::from(s))
+    } else if let Some(n) = value.as_integer() {
+        Some(Value::from(n))
+    } else if let Some(b) = value.as_bool() {
+        Some(Value::from(b))
+    } else {
+        value.as_float().filter(|n| n.is_finite()).map(Value::from)
     }
-    names.into_iter().collect()
 }
 
-fn local_learning_tsv_names(user_dir: &Path) -> Vec<String> {
-    let dir = user_dir.join("learning");
-    let Ok(rd) = std::fs::read_dir(&dir) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for entry in rd.flatten() {
-        let path = entry.path();
-        if path.is_file()
-            && path
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("tsv"))
-            && let Some(name) = path.file_name().and_then(|n| n.to_str())
-            && crate::is_safe_name(name)
-        {
-            out.push(name.to_owned());
-        }
-    }
-    out.sort();
-    out
-}
-
-/// 上传前清除 `config.toml` 中的 `[predict] api_key`（含带注释表头、点分键及内联表），避免云联想密钥上传到 WebDAV。
-pub fn sanitize_config_for_sync(text: &str) -> String {
-    if let Ok(mut doc) = text.parse::<toml_edit::DocumentMut>() {
-        if let Some(item) = doc.get_mut("predict") {
-            if let Some(table) = item.as_table_like_mut() {
-                table.remove("api_key");
-            }
-        }
-        return doc.to_string();
-    }
-    // 语法异常时退回保守逐行剔除（支持 `[predict] # comment`）
-    let mut out = Vec::new();
-    let mut in_predict = false;
-    for line in text.lines() {
-        let trimmed = line.trim();
-        let header = trimmed.split('#').next().unwrap_or("").trim();
-        if header.starts_with('[') && header.ends_with(']') {
-            in_predict = header.eq_ignore_ascii_case("[predict]");
-        }
-        if in_predict
-            && let Some((k, _)) = trimmed.split_once('=')
-            && k.trim() == "api_key"
-        {
+fn copy_preferences(from: &DocumentMut, to: &mut DocumentMut) -> Result<(), String> {
+    for (section, keys) in PREFERENCES {
+        let Some(source) = from.get(section).and_then(Item::as_table_like) else {
             continue;
+        };
+        for &key in *keys {
+            let Some(value) = source.get(key).and_then(Item::as_value).and_then(scalar) else {
+                continue;
+            };
+            if to.get(section).is_none() {
+                to.insert(section, Item::Table(Table::new()));
+            }
+            let target = to
+                .get_mut(section)
+                .and_then(Item::as_table_like_mut)
+                .ok_or_else(|| "本机偏好分节格式无效".to_owned())?;
+            target.insert(key, Item::Value(value));
         }
-        out.push(line);
     }
-    let mut joined = out.join("\n");
-    if !joined.is_empty() {
-        joined.push('\n');
-    }
-    joined
+    Ok(())
 }
 
-/// 提取本地 `config.toml` 中原有的 `[predict] api_key = ...` 行，拉取远端配置时保留。
-fn extract_local_api_key_line(text: &str) -> Option<String> {
-    let mut in_predict = false;
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            in_predict = trimmed.eq_ignore_ascii_case("[predict]");
-        }
-        if in_predict
-            && let Some((k, _)) = trimmed.split_once('=')
-            && k.trim() == "api_key"
-        {
-            return Some(line.to_owned());
-        }
-    }
-    None
+pub fn sanitize_config_for_sync(text: &str) -> Result<String, String> {
+    let from = parse_preferences(text)?;
+    let mut output = DocumentMut::new();
+    copy_preferences(&from, &mut output)?;
+    let result = output.to_string();
+    Config::from_text(&result).map_err(|_| "可同步偏好值无效".to_owned())?;
+    Ok(result)
 }
 
-fn restore_local_api_key(remote_cfg: &str, local_api_key_line: Option<&str>) -> String {
-    let Some(key_line) = local_api_key_line else {
-        return remote_cfg.to_owned();
-    };
-    if extract_local_api_key_line(remote_cfg).is_some() {
-        return remote_cfg.to_owned();
+fn merge_config(current: &str, remote: &str) -> Result<String, String> {
+    let mut local = parse_preferences(current)?;
+    copy_preferences(&parse_preferences(remote)?, &mut local)?;
+    let result = local.to_string();
+    Config::from_text(&result).map_err(|_| "远端偏好值无效，原文件未改动".to_owned())?;
+    Ok(result)
+}
+
+fn approved_learning(config: &WebDavConfig) -> Vec<&'static str> {
+    let mut paths = Vec::new();
+    if config.sync_user_words {
+        paths.extend(["user-words.tsv", "user-code-words.tsv"]);
     }
-    let mut out = Vec::new();
-    let mut inserted = false;
-    for line in remote_cfg.lines() {
-        out.push(line.to_owned());
-        if !inserted && line.trim().eq_ignore_ascii_case("[predict]") {
-            out.push(key_line.to_owned());
-            inserted = true;
-        }
+    if config.sync_frequency {
+        paths.extend(["user.tsv", "user-english.tsv"]);
     }
-    if !inserted {
-        out.push(String::new());
-        out.push("[predict]".to_owned());
-        out.push(key_line.to_owned());
+    if config.sync_scenes {
+        paths.extend([
+            "user-ngram-dev.tsv",
+            "user-ngram-chat.tsv",
+            "user-ngram-doc.tsv",
+        ]);
     }
-    let mut joined = out.join("\n");
-    joined.push('\n');
-    joined
+    paths
 }
 
 /// 合并两份 TSV（自造词 / 学习词频 / 手动排序）：
@@ -385,10 +339,16 @@ fn write_local_with_backup(path: &Path, bytes: &[u8], backup: bool) -> Result<()
         std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{e}"))?;
     }
     if backup && path.is_file() {
-        let bak = path.with_extension("toml.bak");
-        let _ = std::fs::copy(path, bak);
+        let mut backup = path.as_os_str().to_owned();
+        backup.push(".bak");
+        let backup = std::path::PathBuf::from(backup);
+        let before = std::fs::read(path).map_err(|_| "无法备份原文件".to_owned())?;
+        yima_core::storage::write_atomic_private_strict(&backup, |w| {
+            std::io::Write::write_all(w, &before)
+        })
+        .map_err(|_| "创建备份失败，原文件未改动".to_owned())?;
     }
-    yima_core::storage::write_atomic(path, |w| std::io::Write::write_all(w, bytes))
+    yima_core::storage::write_atomic_private_strict(path, |w| std::io::Write::write_all(w, bytes))
         .map_err(|e| format!("写入 {} 失败：{e}", path.display()))
 }
 
@@ -398,255 +358,102 @@ fn mark_synced(user_dir: &Path) {
     });
 }
 
-async fn upload_all(
+async fn preferences_and_learning(
+    action: WebDavAction,
     client: &Client,
     base: &str,
     creds: &WebDavCredentials,
     user_dir: &Path,
 ) -> Result<String, String> {
-    ensure_remote_dir(client, base, creds).await?;
-    ensure_remote_dir(client, &format!("{base}/schemes"), creds).await?;
-    ensure_remote_dir(client, &format!("{base}/learning"), creds).await?;
-    let mut count = 0usize;
-
     let cfg_path = user_dir.join("config.toml");
-    if let Ok(text) = std::fs::read_to_string(&cfg_path) {
-        let clean = sanitize_config_for_sync(&text);
-        put_bytes(client, &format!("{base}/config.toml"), creds, clean.into_bytes()).await?;
-        count += 1;
+    if cfg_path.is_symlink() {
+        return Err("不允许同步指向其他文件的配置".to_owned());
     }
+    let local_text = match std::fs::read_to_string(&cfg_path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return Err("无法读取本机配置，未开始同步".to_owned()),
+    };
+    let config =
+        Config::from_text(&local_text).map_err(|_| "本机配置无效，未开始同步".to_owned())?;
+    let clean = sanitize_config_for_sync(&local_text)?;
+    let files = approved_learning(&config.webdav);
+    let writable = action != WebDavAction::Pull;
+    let mut count = 0;
 
-    for rel in ["schemes/sequence.tsv", "schemes/symbols.ymsym"] {
-        let p = user_dir.join(rel);
-        if let Ok(bytes) = std::fs::read(&p) {
-            put_bytes(client, &format!("{base}/{rel}"), creds, bytes).await?;
-            count += 1;
+    if writable {
+        ensure_remote_dir(client, base, creds).await?;
+        if !files.is_empty() {
+            ensure_remote_dir(client, &format!("{base}/learning"), creds).await?;
         }
     }
-
-    for name in local_learning_tsv_names(user_dir) {
-        let p = user_dir.join("learning").join(&name);
-        if let Ok(bytes) = std::fs::read(&p) {
-            put_bytes(client, &format!("{base}/learning/{name}"), creds, bytes).await?;
-            count += 1;
-        }
-    }
-
-    mark_synced(user_dir);
-    Ok(format!("WebDAV 上传完成：共上传 {count} 个文件"))
-}
-
-async fn pull_all(
-    client: &Client,
-    base: &str,
-    creds: &WebDavCredentials,
-    user_dir: &Path,
-) -> Result<String, String> {
-    let mut count = 0usize;
-
-    if let Some(bytes) = get_bytes(client, &format!("{base}/config.toml"), creds).await? {
-        let remote_text = String::from_utf8_lossy(&bytes);
-        let cfg_path = user_dir.join("config.toml");
-        let local_key = std::fs::read_to_string(&cfg_path)
-            .ok()
-            .and_then(|t| extract_local_api_key_line(&t));
-        let final_text = restore_local_api_key(&remote_text, local_key.as_deref());
-        write_local_with_backup(&cfg_path, final_text.as_bytes(), true)?;
-        count += 1;
-    }
-
-    if let Some(bytes) = get_bytes(client, &format!("{base}/schemes/sequence.tsv"), creds).await? {
-        let p = user_dir.join("schemes/sequence.tsv");
-        let local = std::fs::read_to_string(&p).unwrap_or_default();
-        let merged = merge_tsv_lines(&local, &String::from_utf8_lossy(&bytes));
-        write_local_with_backup(&p, merged.as_bytes(), false)?;
-        count += 1;
-    }
-
-    if let Some(bytes) =
-        get_bytes(client, &format!("{base}/schemes/symbols.ymsym"), creds).await?
-    {
-        write_local_with_backup(&user_dir.join("schemes/symbols.ymsym"), &bytes, false)?;
-        count += 1;
-    }
-
-    let mut names: BTreeSet<String> = local_learning_tsv_names(user_dir).into_iter().collect();
-    for remote_name in list_remote_tsv(client, &format!("{base}/learning"), creds).await {
-        names.insert(remote_name);
-    }
-    for name in names {
-        if let Some(bytes) =
-            get_bytes(client, &format!("{base}/learning/{name}"), creds).await?
+    let preferences_url = format!("{base}/{PREFERENCES_FILE}");
+    let remote = if action == WebDavAction::Upload {
+        None
+    } else {
+        get_bytes(client, &preferences_url, creds).await?
+    };
+    let first = !user_dir.join(SYNC_MARKER_FILE).is_file();
+    match (action, remote) {
+        (WebDavAction::Pull, Some(remote)) | (WebDavAction::Sync, Some(remote))
+            if first || action == WebDavAction::Pull =>
         {
-            let p = user_dir.join("learning").join(&name);
-            let local = std::fs::read_to_string(&p).unwrap_or_default();
-            let merged = merge_tsv_lines(&local, &String::from_utf8_lossy(&bytes));
-            write_local_with_backup(&p, merged.as_bytes(), false)?;
+            let remote =
+                std::str::from_utf8(&remote).map_err(|_| "远端偏好不是 UTF-8".to_owned())?;
+            let merged = merge_config(&local_text, remote)?;
+            if merged != local_text {
+                write_local_with_backup(&cfg_path, merged.as_bytes(), true)?;
+                count += 1;
+            }
+        }
+        (WebDavAction::Pull, _) => {}
+        (_, remote) if !clean.is_empty() && remote.as_deref() != Some(clean.as_bytes()) => {
+            put_bytes(client, &preferences_url, creds, clean.into_bytes()).await?;
+            count += 1;
+        }
+        _ => {}
+    }
+
+    for name in files {
+        let path = user_dir.join("learning").join(name);
+        if path.is_symlink() {
+            return Err("不允许同步指向其他文件的学习表".to_owned());
+        }
+        let local = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(_) => return Err("无法读取授权同步的学习表".to_owned()),
+        };
+        let url = format!("{base}/learning/{name}");
+        let remote = if action == WebDavAction::Upload {
+            None
+        } else {
+            get_bytes(client, &url, creds).await?
+        };
+        let remote = remote
+            .as_deref()
+            .map(std::str::from_utf8)
+            .transpose()
+            .map_err(|_| "远端学习表不是 UTF-8".to_owned())?
+            .unwrap_or_default();
+        let merged = if remote.is_empty() {
+            local.clone()
+        } else {
+            merge_tsv_lines(&local, remote)
+        };
+        if action != WebDavAction::Upload && merged != local {
+            write_local_with_backup(&path, merged.as_bytes(), true)?;
+            count += 1;
+        }
+        if writable && !merged.is_empty() && merged != remote {
+            put_bytes(client, &url, creds, merged.into_bytes()).await?;
             count += 1;
         }
     }
-
     mark_synced(user_dir);
     Ok(format!(
-        "WebDAV 拉取完成：更新/合并 {count} 个文件（原配置已备份为 config.toml.bak）"
+        "WebDAV 完成：写入 {count} 次（仅偏好与已单独授权的数据）"
     ))
-}
-
-async fn sync_all(
-    client: &Client,
-    base: &str,
-    creds: &WebDavCredentials,
-    user_dir: &Path,
-) -> Result<String, String> {
-    ensure_remote_dir(client, base, creds).await?;
-    ensure_remote_dir(client, &format!("{base}/schemes"), creds).await?;
-    ensure_remote_dir(client, &format!("{base}/learning"), creds).await?;
-
-    let mut synced = 0usize;
-    let has_synced_before = user_dir.join(SYNC_MARKER_FILE).is_file();
-
-    // 1) config.toml：新设备首次同步且远端已有配置时，优先拉取远端（保留本机 api_key 并备份 config.toml.bak），
-    //    避免默认配置静默覆写云端；已同步过的设备则上传最新本机配置。
-    let cfg_path = user_dir.join("config.toml");
-    let local_cfg = std::fs::read_to_string(&cfg_path).ok();
-    match get_bytes(client, &format!("{base}/config.toml"), creds).await? {
-        Some(remote_bytes) => {
-            if let Some(local_text) = local_cfg {
-                if !has_synced_before {
-                    let remote_text = String::from_utf8_lossy(&remote_bytes);
-                    let local_key = extract_local_api_key_line(&local_text);
-                    let final_text = restore_local_api_key(&remote_text, local_key.as_deref());
-                    write_local_with_backup(&cfg_path, final_text.as_bytes(), true)?;
-                    synced += 1;
-                } else {
-                    let clean = sanitize_config_for_sync(&local_text);
-                    if clean.as_bytes() != remote_bytes.as_slice() {
-                        put_bytes(
-                            client,
-                            &format!("{base}/config.toml"),
-                            creds,
-                            clean.into_bytes(),
-                        )
-                        .await?;
-                        synced += 1;
-                    }
-                }
-            } else {
-                write_local_with_backup(&cfg_path, &remote_bytes, true)?;
-                synced += 1;
-            }
-        }
-        None => {
-            if let Some(local_text) = local_cfg {
-                let clean = sanitize_config_for_sync(&local_text);
-                put_bytes(
-                    client,
-                    &format!("{base}/config.toml"),
-                    creds,
-                    clean.into_bytes(),
-                )
-                .await?;
-                synced += 1;
-            }
-        }
-    }
-
-    // 2) schemes/sequence.tsv：双向合并写回本地与远端
-    let seq_path = user_dir.join("schemes/sequence.tsv");
-    let local_seq = std::fs::read_to_string(&seq_path).unwrap_or_default();
-    let remote_seq = get_bytes(client, &format!("{base}/schemes/sequence.tsv"), creds)
-        .await?
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default();
-    if !local_seq.is_empty() || !remote_seq.is_empty() {
-        let merged = merge_tsv_lines(&local_seq, &remote_seq);
-        if merged != local_seq {
-            write_local_with_backup(&seq_path, merged.as_bytes(), false)?;
-        }
-        if merged != remote_seq {
-            put_bytes(
-                client,
-                &format!("{base}/schemes/sequence.tsv"),
-                creds,
-                merged.into_bytes(),
-            )
-            .await?;
-        }
-        synced += 1;
-    }
-
-    // 3) schemes/symbols.ymsym：首次同步且远端已有时拉取，避免覆写云端；已同步过的设备或远端缺失时上传
-    let sym_path = user_dir.join("schemes/symbols.ymsym");
-    let remote_sym = get_bytes(client, &format!("{base}/schemes/symbols.ymsym"), creds).await?;
-    match (std::fs::read(&sym_path).ok(), remote_sym) {
-        (Some(local_bytes), Some(remote_bytes)) if !has_synced_before => {
-            if local_bytes != remote_bytes {
-                write_local_with_backup(&sym_path, &remote_bytes, false)?;
-                synced += 1;
-            }
-        }
-        (Some(local_bytes), Some(remote_bytes)) => {
-            if local_bytes != remote_bytes {
-                put_bytes(
-                    client,
-                    &format!("{base}/schemes/symbols.ymsym"),
-                    creds,
-                    local_bytes,
-                )
-                .await?;
-                synced += 1;
-            }
-        }
-        (Some(local_bytes), None) => {
-            put_bytes(
-                client,
-                &format!("{base}/schemes/symbols.ymsym"),
-                creds,
-                local_bytes,
-            )
-            .await?;
-            synced += 1;
-        }
-        (None, Some(remote_bytes)) => {
-            write_local_with_backup(&sym_path, &remote_bytes, false)?;
-            synced += 1;
-        }
-        (None, None) => {}
-    }
-
-    // 4) learning/*.tsv：双端并集 + 按词条合并后同时写回本地和远端
-    let mut names: BTreeSet<String> = local_learning_tsv_names(user_dir).into_iter().collect();
-    for remote_name in list_remote_tsv(client, &format!("{base}/learning"), creds).await {
-        names.insert(remote_name);
-    }
-    for name in names {
-        let p = user_dir.join("learning").join(&name);
-        let local = std::fs::read_to_string(&p).unwrap_or_default();
-        let remote = get_bytes(client, &format!("{base}/learning/{name}"), creds)
-            .await?
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
-            .unwrap_or_default();
-        if local.is_empty() && remote.is_empty() {
-            continue;
-        }
-        let merged = merge_tsv_lines(&local, &remote);
-        if merged != local {
-            write_local_with_backup(&p, merged.as_bytes(), false)?;
-        }
-        if merged != remote {
-            put_bytes(
-                client,
-                &format!("{base}/learning/{name}"),
-                creds,
-                merged.into_bytes(),
-            )
-            .await?;
-        }
-        synced += 1;
-    }
-
-    mark_synced(user_dir);
-    Ok(format!("WebDAV 双向同步完成：已同步/合并 {synced} 项"))
 }
 
 #[cfg(test)]
@@ -654,31 +461,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sanitizes_api_key_and_merges_tsv_union() {
-        let cfg = "[general]\ntheme = \"zhiyi\"\n[predict] # cloud\nenabled = true\napi_key = \"sk-secret\"\nmodel = \"gpt\"\n";
-        let clean = sanitize_config_for_sync(cfg);
-        assert!(!clean.contains("sk-secret"));
-        assert!(clean.contains("model = \"gpt\""));
-
-        let inline_cfg = "predict = { enabled = true, api_key = \"sk-inline\" }\n";
-        assert!(!sanitize_config_for_sync(inline_cfg).contains("sk-inline"));
-
-        let restored = restore_local_api_key(&clean, Some("api_key = \"sk-local\""));
-        assert!(restored.contains("sk-local"));
-
-        let local = "逸码\tyima\t5\n测试\tceshi\t2\n";
-        let remote = "逸码\tyima\t9\n同步\ttongbu\t3\n";
-        let merged = merge_tsv_lines(local, remote);
-        assert!(merged.contains("逸码\tyima\t9"));
-        assert!(!merged.contains("逸码\tyima\t5"));
-        assert!(merged.contains("测试\tceshi\t2"));
-        assert!(merged.contains("同步\ttongbu\t3"));
+    fn preferences_roundtrip_ignores_secrets_and_comments_even_in_inline_or_dotted_tables() {
+        let local = r#"predict = { api_key = "sk-local" }
+webdav.username = "local-account"
+[general] # private notes
+theme = "old" # private comment
+"#;
+        let upload = sanitize_config_for_sync(local).unwrap();
+        assert!(upload.contains("old"));
+        for excluded in ["sk-local", "private", "local-account"] {
+            assert!(!upload.contains(excluded));
+        }
+        let remote = r#"predict.api_key = "sk-remote"
+general.theme = "new"
+[webdav]
+sync_scenes = true
+"#;
+        let merged = merge_config(local, remote).unwrap();
+        assert!(
+            merged.contains("sk-local")
+                && merged.contains("local-account")
+                && merged.contains("new")
+        );
+        assert!(!merged.contains("sk-remote") && !merged.contains("sync_scenes"));
+        assert!(sanitize_config_for_sync(r#"predict = { api_key = "unclosed"#).is_err());
     }
 
     #[test]
-    fn extracts_propfind_tsv_filenames() {
-        let xml = r#"<d:multistatus><d:response><d:href>/dav/yima/learning/custom_words.tsv</d:href></d:response><d:response><d:href>/dav/yima/learning/notes.txt</d:href></d:response></d:multistatus>"#;
-        let files = extract_propfind_files(xml, ".tsv");
-        assert_eq!(files, vec!["custom_words.tsv".to_owned()]);
+    fn learning_groups_must_be_selected_independently() {
+        let mut config = WebDavConfig::default();
+        assert!(approved_learning(&config).is_empty());
+        config.sync_user_words = true;
+        assert_eq!(
+            approved_learning(&config),
+            ["user-words.tsv", "user-code-words.tsv"]
+        );
+        config.sync_user_words = false;
+        config.sync_scenes = true;
+        assert_eq!(approved_learning(&config).len(), 3);
+        assert!(!approved_learning(&config).contains(&"user.tsv"));
+    }
+
+    #[test]
+    fn merges_tsv_union_without_deleting_words() {
+        let merged = merge_tsv_lines(
+            "逸码\tyima\t5\n测试\tceshi\t2\n",
+            "逸码\tyima\t9\n同步\ttongbu\t3\n",
+        );
+        assert!(
+            merged.contains("逸码\tyima\t9") && merged.contains("测试") && merged.contains("同步")
+        );
     }
 }

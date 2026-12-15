@@ -25,7 +25,7 @@ pub fn write_atomic(
     path: &Path,
     write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
 ) -> io::Result<()> {
-    write_atomic_with(path, false, write)
+    write_atomic_with(path, false, true, write)
 }
 
 /// 同 [`write_atomic`]，但文件只有本用户可读写（0600）：放密钥的 `.env` 用。
@@ -33,12 +33,29 @@ pub fn write_atomic_private(
     path: &Path,
     write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
 ) -> io::Result<()> {
-    write_atomic_with(path, true, write)
+    write_atomic_with(path, true, true, write)
+}
+
+/// 以私密权限写入，并在原子替换失败时保留旧文件。
+pub fn write_atomic_private_strict(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
+) -> io::Result<()> {
+    write_atomic_with(path, true, false, write)
+}
+
+/// 禁止原子替换失败后直接覆写，适用于需要保留上一版的数据。
+pub fn write_atomic_strict(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
+) -> io::Result<()> {
+    write_atomic_with(path, false, false, write)
 }
 
 fn write_atomic_with(
     path: &Path,
     private: bool,
+    allow_overwrite: bool,
     write: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
 ) -> io::Result<()> {
     let temporary = temporary_path(path);
@@ -54,7 +71,11 @@ fn write_atomic_with(
             writer.flush()?;
             writer.get_ref().sync_all()?;
         }
-        rename_with_fallback(&temporary, path)
+        if allow_overwrite {
+            rename_with_fallback(&temporary, path)
+        } else {
+            fs::rename(&temporary, path)
+        }
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
@@ -136,8 +157,7 @@ mod tests {
 
     /// 每个测试一个目录：测试并行跑，共用目录时一个测试的临时文件会被另一个测试的目录扫描撞见
     fn scratch(test: &str, name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("yima-storage-{}-{test}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yima-storage-{}-{test}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         dir.join(name)
     }

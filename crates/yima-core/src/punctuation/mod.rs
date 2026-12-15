@@ -3,6 +3,10 @@
 //! 组句期间 `,` `.` 是翻页键、`-` `=` 也是，这些由壳决定；这里只回答「这个半角字符在中文模式下该变成什么」。
 
 mod pairs;
+mod rime;
+
+pub(crate) use rime::Rule as RimePunctuationRule;
+pub use rime::{MAX_RIME_PUNCTUATION_BYTES, RimePunctuation};
 
 pub use pairs::{CustomPair, PRESET_PAIRS, PairEdit, Pairs};
 
@@ -92,6 +96,18 @@ impl Punctuation {
             _ => return None,
         };
         Some(converted)
+    }
+
+    pub(crate) fn after_ascii_digit(&self) -> bool {
+        self.after_digit
+    }
+
+    pub(crate) fn explicit_pair(&mut self, opener: char, closer: char, enabled: bool) -> PairEdit {
+        self.pairs.explicit(opener, closer, enabled)
+    }
+
+    pub(crate) fn committed_pair(&mut self, opener: char, closer: char) -> bool {
+        self.pairs.committed_pair(opener, closer)
     }
 
     /// 壳把没有转换的字符原样交给应用后调用，用来记住「刚打了数字」。

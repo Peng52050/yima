@@ -35,10 +35,13 @@ impl CloudGlossFiller {
         config: &PredictConfig,
         usage_path: Option<PathBuf>,
     ) -> Result<Self, PredictError> {
+        if PredictConfig::endpoint(&config.base_url).is_none() {
+            return Err(PredictError::ConnectionUnavailable);
+        }
         let api_key = config
             .resolve_api_key()
             .ok_or_else(|| PredictError::MissingApiKey(config.api_key_env.clone()))?;
-        let client = ChatClient::new(config, api_key).with_usage(usage_path);
+        let client = ChatClient::new(config, api_key)?.with_usage(usage_path);
         let (requests, request_rx) = mpsc::channel();
         let (response_tx, responses) = mpsc::channel();
         let (translation_tx, translations) = mpsc::channel();

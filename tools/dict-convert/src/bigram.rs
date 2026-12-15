@@ -636,10 +636,8 @@ mod tests {
 
     #[test]
     fn vocabulary_skips_hidden_temp_and_non_file_dicts() {
-        let dir = std::env::temp_dir().join(format!(
-            "yima-dict-convert-bigram-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("yima-dict-convert-bigram-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("dicts")).unwrap();
         let base = dir.join("dict.tsv");
@@ -659,10 +657,8 @@ mod tests {
 
     #[test]
     fn brand_words_missing_from_the_dictionary_stop_the_build() {
-        let dir = std::env::temp_dir().join(format!(
-            "yima-dict-convert-brand-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("yima-dict-convert-brand-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let dict = dir.join("dict.tsv");

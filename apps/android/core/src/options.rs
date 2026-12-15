@@ -1,7 +1,7 @@
 //! 键盘设置里影响候选的几项：模糊音、中文标点全半角、成对符号、打拼音时给不给英文词、学习语言、繁体字形、学习开关、附加词库、分次选词留在组句里、拼写纠错、零声母简写、上屏后联想、候选后面配几个 emoji / 颜文字 / 符号。Kotlin 按设置整份交过来。
 
-use yima_core::{ENGLISH_CANDIDATES_MAX, FuzzyRules, Language, TraditionalVariant};
 use serde::Deserialize;
+use yima_core::{ENGLISH_CANDIDATES_MAX, FuzzyRules, Language, TraditionalVariant};
 
 /// 名字与 PC 配置文件一致（`[fuzzy]` 的字段、`[general]` 的同名项）。
 #[derive(Debug, Deserialize)]

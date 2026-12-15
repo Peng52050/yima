@@ -30,6 +30,7 @@ mod reverse_lookup;
 mod scheme;
 mod shift_letter;
 mod shortcut;
+mod spelling_rules;
 mod status_bar;
 mod super_comment;
 mod super_tips;
@@ -42,10 +43,10 @@ mod webdav;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use yima_core::FuzzyRules;
-use yima_predict::PredictConfig;
 use serde::{Deserialize, Serialize};
 use toml_edit::DocumentMut;
+use yima_core::FuzzyRules;
+use yima_predict::PredictConfig;
 
 use crate::error::ConfigError;
 
@@ -84,7 +85,7 @@ pub use model::{LocalModel, LocalModelConfig, ModelFilesStamp, ZhiyiTier, model_
 pub use modifiers::Modifiers;
 pub use numpad_digit::NumpadDigit;
 pub use page_keys::PageKeys;
-pub use phrases::{export_phrases, import_phrases};
+pub use phrases::{MAX_PHRASE_IMPORT_BYTES, export_phrases, import_phrases};
 pub use preedit_mode::{PreeditMode, preedit_mode_label};
 pub use quick_select::QuickSelectKeys;
 pub use reverse_lookup::ReverseLookupConfig;
@@ -93,6 +94,9 @@ pub use shift_letter::ShiftLetter;
 pub use shortcut::{
     KeyBinding, KeyConflict, KeyScope, PickCharKeys, ShortcutConfig, validate_key_bindings,
 };
+pub use spelling_rules::{
+    MAX_SPELLING_RULE_BYTES, SpellingInputError, SpellingRulesConfig, SpellingRulesSummary,
+};
 pub use status_bar::StatusBarConfig;
 pub use super_comment::{BUILTIN_MARKER_SYMBOLS, MarkerFactor, SuperCommentConfig};
 pub use super_tips::SuperTipsConfig;
@@ -100,9 +104,7 @@ pub use switch_key::{SwitchKey, SwitchKeys, switch_key_label, switch_keys_descri
 pub use third_input_method::ThirdInputMethod;
 pub use transfer::{export_settings, import_settings};
 pub use update::{UpdateChannel, UpdateConfig};
-pub use webdav::{
-    WEBDAV_PASSWORD_ENV, WebDavConfig, load_webdav_password, save_webdav_password,
-};
+pub use webdav::{WEBDAV_PASSWORD_ENV, WebDavConfig, load_webdav_password, save_webdav_password};
 
 /// 用户配置文件（TOML）。所有平台同一份格式，缺省值全部在各分节的 `Default` 里。
 ///
@@ -124,6 +126,12 @@ pub struct Config {
 
     /// 模糊音开关。
     pub fuzzy: FuzzyRules,
+
+    /// 单向的自定义全拼错拼纠正，默认关闭。
+    pub spelling_rules: SpellingRulesConfig,
+
+    /// 自定义全拼的单音节容错别名，与整段纠错分别保存。
+    pub tolerant_spelling_rules: SpellingRulesConfig,
 
     /// 附加词库开关。
     pub dictionaries: DictionariesConfig,
@@ -352,6 +360,9 @@ traditional_variant = "off"
 chinese_first = false
 # 拼写纠错：拼音敲错时给纠正后的候选（nihooma → 你好吗）；敲的拼音照原样读得通时纠正只当备选。false 时只按敲的原样读
 spelling_correction = true
+super_abbreviation = true
+uv_equivalence = true
+tolerant_spelling = false
 # 零声母简写：全拼下用 a / e / o 代表对应零声母音节（aquan → 安全、e'liao → 饵料）；可能与全拼重码，缺省关
 zero_initial_abbreviation = false
 # 中文模式下整段是英文词或英文词的开头时给英文候选与补全（hello、compa → company）；false 时中文模式只出中文，英文模式不受影响
@@ -399,6 +410,8 @@ half_width_symbols = ""
 punct_commits = false
 # 辅码输入模式：trigger 引导键模式（缺省，按触发键进辅码态）/ direct 万象式直接辅码（仅双拼生效：第 3 码直接作 1 位辅码，4 码后按聚拢键锁为「2 码双拼 + 2 码辅码」单字；全拼下自动回退引导键模式）
 aux_code_mode = "trigger"
+# Windows 逐字辅码：Shift+左右定位后，输入显式辅码，仅替换该字。
+phrase_aux_enabled = false
 # 辅码触发键：引导键模式下拼音打完之后敲它进辅码态，之后敲的字母按码表缩小候选范围；缺省是分号
 # 单个可见字符，字母、数字与翻页键不能当触发键；微软 / 搜狗双拼里分号先当 ing 的韵母键
 aux_code_key = ";"
@@ -519,6 +532,16 @@ custom = []
 # custom 里暂时关掉的那些，删掉就重新开。
 custom_off = []
 
+[spelling_rules]
+# 自定义整串全拼纠错，默认关闭。每行「错拼 = 正确全拼」，只接受小写 a-z。
+enabled = false
+rules = ""
+
+[tolerant_spelling_rules]
+# 自定义单音节容错：先开启 general.tolerant_spelling，再开启这里。
+enabled = false
+rules = ""
+
 "#,
     template_apps!(),
     r#"
@@ -541,14 +564,15 @@ disabled = []
 [model]
 # 本地模型：在本机给整句候选重新排序或直接造句，全程离线；停顿后几十毫秒生效。缺省关，只用词库统计
 enabled = false
-# 用哪个：yima-micro 逸码 6 层 GQA 默认内置模型 / tongbian 含章·通变（按拼音造句）/ zhiyi 知意（按前文挑首选）
-name = "yima-micro"
+# 用哪个：tongbian 含章·通变（按拼音造句）/ zhiyi 知意（按前文挑首选）；旧的 yima-micro 只兼容读取
+name = "tongbian"
 # 知意用哪一版：zhiyi 1.4V2-Long-L12 / zhiyi-feather zhen-feather-preview-1121，在「实验功能」里下载、切换
 zhiyi_model = "zhiyi"
 # 知意的档位：auto 自动（插电准确、电池均衡、低电量省电）/ saver 省电 / balanced 均衡 / accurate 准确（比的候选更多、看的前文更长，也更费电）
 zhiyi_tier = "balanced"
 # 应用读不到光标前的文字时，拿这个应用、这个输入框里刚打的字当前文；多少秒没打字就不算（0 表示一直算）
 context_memory_seconds = 60
+scene_global_fallback = false # 场景为空时是否回退到旧的全局合并表
 # 给本地模型参考的最大光标前文字符数
 max_context_chars = 32
 # 知意每页最多展示的上下文标点预测数量
@@ -569,9 +593,10 @@ device = "cpu"
 static_lm = "auto"
 
 [predict]
-# 云联想：把光标附近的文本发到下面的接口，让模型补全整句 / 联想下文。默认关闭。
-# 开启后菜单栏的「中 / 英」旁会带一个云朵标识；Secure Input（密码框）里绝不发送。
+# 联想、翻译和本机环回连接是独立授权。私密输入绝不发送。
 enabled = false
+translation_enabled = false
+local_service_enabled = false
 # OpenAI 兼容接口地址与模型名（DeepSeek 默认值）
 base_url = "https://api.deepseek.com"
 model = "deepseek-flash"
@@ -583,19 +608,19 @@ api_key_env = "YIMA_API_KEY"
 # 单次请求超时（毫秒）、停止敲键多久后才发请求（毫秒）
 timeout_ms = 5000
 debounce_ms = 300
-# Windows 自动联想开关；关闭后在组句中按 Ctrl+Alt+J 手动请求，快捷键在 [shortcut] predict 中设置
-automatic = true
+# 自动联想只请求词候选；整句补全必须按 [shortcut] predict 设定的快捷键主动触发。
+automatic = false
 # 两次网络请求起始之间的最短间隔，失败也计入；缓存命中不等待
 min_interval_ms = 3000
-# 光标前 / 后最多发多少个字符——这是发往云端的上下文上限
+# 历史字段保留兼容；云联想不再发送应用中的光标上下文。
 lookback = 64
 lookahead = 32
 # 云端词到了补进候选窗口第一页末尾几格（比如 2 就是 8、9 两格），前面的本地候选不动；0 表示不要云端词
 slots = 2
 # 组句中除了词候选还要不要整句补全（preedit 右侧，Tab 接受）
 sentence = true
-# 上屏的整句（含分几次打完的一句）翻成学习语言，记进生词本的时间线；只发那一句，不发光标前后的文字
-vocabulary_translation = true
+# 另行授权生词本发送已上屏的文字，须同时已授权翻译。
+vocabulary_translation = false
 
 [status_bar]
 # 桌面上常驻、可拖动的悬浮状态条（Windows）：「中 / 英」格点一下切换模式（开着双拼时还显示方案名）、「，。」格切全角 / 半角标点、齿轮打开设置。
@@ -709,42 +734,81 @@ show_toned_pinyin = true
 );
 
 impl Config {
+    /// 在内存校验配置；不改本机语言和日志掩码。
+    pub fn from_text(source: &str) -> Result<Self, String> {
+        toml::from_str(source).map_err(|_| "invalid settings TOML".to_owned())
+    }
+
     /// 导入、启动、轮切和热重载使用同一个方案标识。
     pub fn shortcode_scope(&self) -> String {
-        self.general.code()
+        self.general
+            .code()
             .or_else(|| self.general.custom_shuangpin())
             .unwrap_or_else(|| self.general.scheme().key().to_owned())
     }
 
     pub fn shortcode_pinned(&self) -> bool {
-        self.shortcode_priority.get(&self.shortcode_scope()).copied().unwrap_or(true)
+        self.shortcode_priority
+            .get(&self.shortcode_scope())
+            .copied()
+            .unwrap_or(true)
     }
 
     pub fn apply_shortcodes(&self, engine: &mut yima_core::Engine, user_root: &Path) {
         engine.set_shortcode_priority(self.shortcode_pinned());
         engine.set_shortcodes(yima_core::ShortcodeTable::for_scheme(
-            &user_root.join("schemes"), &self.shortcode_scope(),
+            &user_root.join("schemes"),
+            &self.shortcode_scope(),
         ));
     }
 
     /// 轮切必须一次写入两个方案轴，避免热重载观察到半套配置。
     pub fn set_scheme_pair(path: &Path, scheme: &str, code: &str) -> Result<Self, ConfigError> {
-        let source = std::fs::read_to_string(path).map_err(|source| ConfigError::Read {
-            path: path.to_owned(), source,
-        })?;
-        let mut document: DocumentMut = source.parse().map_err(|source| ConfigError::Edit {
-            path: path.to_owned(), source: Box::new(source),
-        })?;
-        let general = section_table(&mut document, "general");
-        general["scheme"] = toml_edit::value(scheme);
-        general["code"] = toml_edit::value(code);
-        let updated = document.to_string();
-        let config: Self = toml::from_str(&updated).map_err(|source| ConfigError::Parse {
+        Self::set_scheme_pair_if_prepared(path, scheme, code, |_| Some(()))?
+            .map(|(config, ())| config)
+            .ok_or_else(|| ConfigError::Write {
+                path: path.to_owned(),
+                source: std::io::Error::other("configuration changed during scheme preparation"),
+            })
+    }
+
+    /// 保留原配置文字，先准备目标资源。准备失败或期间配置改变时不写入。
+    pub fn set_scheme_pair_if_prepared<T>(
+        path: &Path,
+        scheme: &str,
+        code: &str,
+        prepare: impl FnOnce(&Self) -> Option<T>,
+    ) -> Result<Option<(Self, T)>, ConfigError> {
+        let read = || {
+            std::fs::read_to_string(path).map_err(|source| ConfigError::Read {
+                path: path.to_owned(),
+                source,
+            })
+        };
+        let original = read()?;
+        let mut document: DocumentMut = original.parse().map_err(|source| ConfigError::Edit {
             path: path.to_owned(),
             source: Box::new(source),
         })?;
-        write_file(path, &updated)?;
-        Ok(config)
+        let general = section_table(&mut document, "general");
+        replace_value(general, "scheme", scheme);
+        replace_value(general, "code", code);
+        let updated = document.to_string();
+        let config = Self::parse_config(path, &updated)?;
+        let Some(prepared) = prepare(&config) else {
+            return Ok(None);
+        };
+        if read()? != original {
+            return Ok(None);
+        }
+        yima_core::storage::write_atomic_strict(path, |file| {
+            std::io::Write::write_all(file, updated.as_bytes())
+        })
+        .map_err(|source| ConfigError::Write {
+            path: path.to_owned(),
+            source,
+        })?;
+        Ok(Some((config, prepared)))
     }
 
     /// 用户给形码方案 `id` 改的按键规则；没改过时全是 `None`。
@@ -782,16 +846,57 @@ impl Config {
                 });
             }
         };
-        let config: Self = toml::from_str(&source).map_err(|source| ConfigError::Parse {
+        let config = Self::parse_config(path, &source)?;
+        config.activate_loaded();
+        Ok(config)
+    }
+
+    fn parse_config(path: &Path, text: &str) -> Result<Self, ConfigError> {
+        toml::from_str(text).map_err(|source| ConfigError::Parse {
+            path: path.to_owned(),
+            source: Box::new(source),
+        })
+    }
+
+    fn activate_loaded(&self) {
+        // 配置或环境变量里的密钥登记给日志掩码；界面语言跟着同一份有效配置切换。
+        if let Some(key) = self.predict.resolve_api_key() {
+            crate::logs::secrets::register(&key);
+        }
+        bamboo_slip_i18n::set_locale(self.general.ui_locale());
+    }
+
+    /// 一次读、一次原子写入多个配置项，并直接返回已验证的配置；不需要同步再读文件。
+    /// 保持原注释与顺序，语法或数据不合法时保留旧文件；内容未变时跳过磁盘写入。
+    pub fn edit_and_load<'a>(
+        path: &Path,
+        edits: impl IntoIterator<Item = (&'a str, &'a str, toml_edit::Value)>,
+    ) -> Result<Self, ConfigError> {
+        let (source, exists) = match std::fs::read_to_string(path) {
+            Ok(source) => (source, true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                (TEMPLATE.to_owned(), false)
+            }
+            Err(source) => {
+                return Err(ConfigError::Read {
+                    path: path.to_owned(),
+                    source,
+                });
+            }
+        };
+        let mut document: DocumentMut = source.parse().map_err(|source| ConfigError::Edit {
             path: path.to_owned(),
             source: Box::new(source),
         })?;
-        // 配置或环境变量里的密钥登记给日志掩码；各进程都从这里加载配置，登记在这一处就够
-        if let Some(key) = config.predict.resolve_api_key() {
-            crate::logs::secrets::register(&key);
+        for (section, key, value) in edits {
+            set_document_value(&mut document, section, key, value);
         }
-        // 界面语言同理：输入法进程里的候选菜单、提示与设置程序都按这一项
-        bamboo_slip_i18n::set_locale(config.general.ui_locale());
+        let revised = document.to_string();
+        let config = Self::parse_config(path, &revised)?;
+        if !exists || revised != source {
+            write_file(path, &revised)?;
+        }
+        config.activate_loaded();
         Ok(config)
     }
 
@@ -823,14 +928,21 @@ impl Config {
             path: path.to_owned(),
             source: Box::new(source),
         })?;
-        // 旧写法（外观写在 theme 里）要在改键之前认出来：写的正是 theme 时，新值会把它盖掉
-        let legacy = (section == "general" && matches!(key, "appearance" | "theme"))
-            .then(|| legacy_appearance(&document))
-            .flatten();
-        section_table(&mut document, section)[key] = toml_edit::value(value);
-        if let Some(old) = legacy {
-            migrate_legacy_theme(&mut document, old);
+        let value = value.into();
+        if section == "predict"
+            && matches!(key, "base_url" | "model")
+            && document
+                .get(section)
+                .and_then(|item| item.get(key))
+                .and_then(toml_edit::Item::as_str)
+                != value.as_str()
+        {
+            // 旧版偏好设置也不能把先前授予其他服务的权限带到新地址或模型。
+            for permission in ["enabled", "translation_enabled", "local_service_enabled"] {
+                set_document_value(&mut document, section, permission, false.into());
+            }
         }
+        set_document_value(&mut document, section, key, value);
         // 写临时文件再改名：输入法进程随时可能被杀，不能留半个配置文件
         write_file(path, &document.to_string())
     }
@@ -861,7 +973,7 @@ impl Config {
         for value in values {
             array.push(value.as_ref());
         }
-        section_table(&mut document, section)[key] = toml_edit::value(array);
+        replace_value(section_table(&mut document, section), key, array);
         write_file(path, &document.to_string())
     }
 
@@ -942,6 +1054,31 @@ fn section_table<'a>(document: &'a mut DocumentMut, section: &str) -> &'a mut to
         table = table[part].as_table_mut().expect("刚确认过是表");
     }
     table
+}
+
+fn set_document_value(
+    document: &mut DocumentMut,
+    section: &str,
+    key: &str,
+    value: toml_edit::Value,
+) {
+    // 旧外观写在 theme 里；写的正是 theme 时，要在改键前认出来。
+    let legacy = (section == "general" && matches!(key, "appearance" | "theme"))
+        .then(|| legacy_appearance(document))
+        .flatten();
+    replace_value(section_table(document, section), key, value);
+    if let Some(old) = legacy {
+        migrate_legacy_theme(document, old);
+    }
+}
+
+/// 行尾注释和空白属于旧值的装饰，覆盖值前复制它们。
+fn replace_value(table: &mut toml_edit::Table, key: &str, value: impl Into<toml_edit::Value>) {
+    let mut value = value.into();
+    if let Some(previous) = table.get(key).and_then(toml_edit::Item::as_value) {
+        *value.decor_mut() = previous.decor().clone();
+    }
+    table[key] = toml_edit::Item::Value(value);
 }
 
 fn write_file(path: &Path, text: &str) -> Result<(), ConfigError> {

@@ -13,7 +13,7 @@ use bamboo_slip::{
 use yima_download::{IndexState, Item, Status};
 use yima_platform::{
     CLIPBOARD_HISTORY_LIMITS, ClipboardEdge, DownloadConfig, DownloadMirror, DownloadProxy,
-    ZhiyiTier,
+    LocalModel, ZhiyiTier,
 };
 
 use crate::i18n::{tr, tr_args};
@@ -58,6 +58,14 @@ pub fn experimental(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Re
         let native = theme.look != Look::Plain;
         if native {
             out.push(section_title(ui, theme, tr("experimental.section_models"))?);
+        }
+        if page.settings.config.model.name == LocalModel::YimaMicro {
+            out.push(paragraph(
+                ui,
+                theme,
+                tr("experimental.micro_unavailable"),
+                None,
+            )?);
         }
         let index = page.settings.model_index.state();
         let text = model_index_status(&index);
@@ -348,7 +356,12 @@ fn download_source_summary(config: &DownloadConfig) -> String {
     } else {
         "断点续传关"
     };
-    format!("当前：{} · {} · {}", mirror_label(config.mirror), proxy, resume)
+    format!(
+        "当前：{} · {} · {}",
+        mirror_label(config.mirror),
+        proxy,
+        resume
+    )
 }
 
 fn download_field(
@@ -385,13 +398,18 @@ fn offline_and_download_card(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId
     let theme = &page.theme;
     let importing = page.settings.offline_import.running();
     let import_pkg = Button::new(if importing {
-        "正在导入…"
+        tr("lists.importing")
     } else {
-        "导入本地模型包"
+        tr("experimental.offline_import_package")
     })
     .disabled(importing)
-    .build(ui, theme, "import-offline-model", Message::ImportOfflineModel)?;
-    let import_dir = Button::new("导入模型目录")
+    .build(
+        ui,
+        theme,
+        "import-offline-model",
+        Message::ImportOfflineModel,
+    )?;
+    let import_dir = Button::new(tr("experimental.offline_import_directory"))
         .disabled(importing)
         .build(
             ui,
@@ -399,7 +417,7 @@ fn offline_and_download_card(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId
             "import-offline-model-dir",
             Message::ImportOfflineModelDir,
         )?;
-    let open_dir = Button::new("打开模型目录").build(
+    let open_dir = Button::new(tr("experimental.offline_open_directory")).build(
         ui,
         theme,
         "open-models-dir",
@@ -417,8 +435,9 @@ fn offline_and_download_card(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId
     let offline_row = with_notice(
         ui,
         page,
-        SettingRow::new("本地模型导入")
-            .info("支持导入 .zip / .tar.gz / .qjm 模型包或模型目录，也可打开模型目录手动管理")
+        SettingRow::new(tr("experimental.offline_import_title"))
+            .detail(tr("experimental.offline_import_help"))
+            .stacked()
             .control(offline_controls),
         "offline_model",
     )?;
@@ -439,7 +458,11 @@ fn offline_and_download_card(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId
 
     let mut rows = vec![offline_row, source_header];
     if open {
-        let mirror_labels: Vec<&str> = DownloadMirror::ALL.iter().copied().map(mirror_label).collect();
+        let mirror_labels: Vec<&str> = DownloadMirror::ALL
+            .iter()
+            .copied()
+            .map(mirror_label)
+            .collect();
         let mirror_idx = DownloadMirror::ALL
             .iter()
             .position(|m| *m == dl.mirror)
@@ -454,7 +477,9 @@ fn offline_and_download_card(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId
         )?;
         rows.push(
             SettingRow::new("下载镜像源")
-                .info("自动选源会依次尝试 ModelScope、Gitee 与 GitHub；国内建议保持自动或 ModelScope")
+                .info(
+                    "自动选源会依次尝试 ModelScope、Gitee 与 GitHub；国内建议保持自动或 ModelScope",
+                )
                 .control(mirror_pick)
                 .build(ui, theme)?,
         );
@@ -481,6 +506,15 @@ fn offline_and_download_card(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId
             Some("分块下载中断后保留已校验进度，下次继续下载"),
             ("download", "resume_enabled"),
             dl.resume_enabled,
+            false,
+        )?);
+        rows.push(toggle_info(
+            ui,
+            page,
+            tr("download.signed_models_only"),
+            Some(tr("download.signed_models_info")),
+            ("download", "require_signed_models"),
+            dl.require_signed_models,
             false,
         )?);
     }

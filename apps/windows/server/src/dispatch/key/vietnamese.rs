@@ -101,8 +101,7 @@ impl Router {
             let raw = self.vietnamese.raw();
             let current = self.vietnamese.current();
             let phrase_prefix = self.vietnamese.phrase_prefix();
-            let show_translation =
-                self.engine.learning_language() != yima_core::Language::Chinese;
+            let show_translation = self.engine.learning_language() != yima_core::Language::Chinese;
             let mut candidates: Vec<Candidate> = Vec::new();
             if let Some(words) = &self.vietnamese_words {
                 for word in yima_core::suggest_vietnamese(words, phrase_prefix, current, 7) {

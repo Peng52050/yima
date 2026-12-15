@@ -227,9 +227,9 @@ fn find_rime_table(dir: &Path, id: &str) -> Option<std::path::PathBuf> {
     if exact_yaml.is_file() {
         return Some(exact_yaml);
     }
-    let exact_qj = dir.join(format!("{id}.qj"));
-    if exact_qj.is_file() {
-        return Some(exact_qj);
+    let exact = dir.join(format!("{id}.qj"));
+    if let Some(packed) = yima_format::find_compatible_file(&exact) {
+        return Some(packed);
     }
     if let Ok(entries) = std::fs::read_dir(dir) {
         let mut files: Vec<std::path::PathBuf> = entries
@@ -247,9 +247,14 @@ fn find_rime_table(dir: &Path, id: &str) -> Option<std::path::PathBuf> {
         }
         if let Some(p) = files
             .iter()
-            .find(|p| p.extension().and_then(|e| e.to_str()) == Some("qj"))
+            .filter(|p| {
+                p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(yima_format::is_dict_ext)
+            })
+            .find_map(|path| yima_format::find_compatible_file(path))
         {
-            return Some(p.clone());
+            return Some(p);
         }
     }
     None
@@ -278,12 +283,14 @@ fn extract_rime_display_name(dir: &Path, table: &Path, id: &str) -> String {
                         in_schema = true;
                         continue;
                     }
-                    if in_schema && !raw.starts_with(' ') && !raw.starts_with('\t') && !trimmed.is_empty() {
+                    if in_schema
+                        && !raw.starts_with(' ')
+                        && !raw.starts_with('\t')
+                        && !trimmed.is_empty()
+                    {
                         in_schema = false;
                     }
-                    if in_schema
-                        && let Some(rest) = trimmed.strip_prefix("name:")
-                    {
+                    if in_schema && let Some(rest) = trimmed.strip_prefix("name:") {
                         let val = rest
                             .split('#')
                             .next()

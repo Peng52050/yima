@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""随包词库从词库仓库（yima/yima-dicts）取：按 tools/release/dicts.lock 下载 .qjz、核对 SHA-256、解成 .qj 放进 data/generated/。
+"""随包词库从词库仓库（Peng52050/yima-dicts）取：按 tools/release/dicts.lock 下载 .qjz、核对 SHA-256、解成 .qj 放进 data/generated/。
 
     tools/release/dicts-fetch.py            # 下载 + 核对 + 解开；缓存里已有且核对得上的不重下
     tools/release/dicts-fetch.py --verify   # 不联网，只核对缓存的 .qjz 与 data/generated/ 里解开的 .qj
@@ -18,7 +18,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from mirror import download, fetch_bytes, sha256
+from mirror import download, fetch_bytes, release_hosts, sha256
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 LOCK = ROOT / "tools/release/dicts.lock"
@@ -26,11 +26,15 @@ CACHE = ROOT / "target/release-data/dicts"
 GENERATED = ROOT / "data/generated"
 RELEASE_HOSTS = (
     "https://gitee.com/yima/yima-dicts/releases/download",
-    "https://github.com/Peng52050/yima/yima-dicts/releases/download",
+    "https://github.com/Peng52050/yima-dicts/releases/download",
+)
+# 已锁定的压缩包可从上游回源，但 --update 不从上游引入新锁。
+LOCKED_RELEASE_HOSTS = (*RELEASE_HOSTS,
+    "https://github.com/qingjian-team/qingjian-dicts/releases/download",
 )
 RAW_HOSTS = (
     "https://gitee.com/yima/yima-dicts/raw/main",
-    "https://raw.githubusercontent.com/yima/yima-dicts/main",
+    "https://raw.githubusercontent.com/Peng52050/yima-dicts/main",
 )
 # 壳认得的 .qj 格式版本；词库仓库升了格式要先改壳再改这里
 QJ_FORMAT = 1
@@ -75,7 +79,7 @@ def fetch(verify_only: bool) -> None:
             if verify_only:
                 sys.exit(f"{packed} missing or differs from dicts.lock; run tools/release/dicts-fetch.py")
             print(f"downloading {tag}")
-            download([f"{host}/{tag}/{name}" for host in RELEASE_HOSTS], sha, packed)
+            download([f"{host}/{tag}/{name}" for host in release_hosts("YIMA_DICTS_RELEASE_BASE", LOCKED_RELEASE_HOSTS)], sha, packed)
         if unpacked_matches(packed, target):
             print(f"{installed}  {tag}")
             continue
@@ -100,7 +104,7 @@ def update() -> None:
     for entry in index["bundled"]:
         if entry["qj_format"] != QJ_FORMAT:
             sys.exit(f"{entry['tag']} 是 .qj 格式 {entry['qj_format']}，壳只认 {QJ_FORMAT}")
-        manifest = json.loads(fetch_bytes([f"{host}/{entry['tag']}/manifest.json" for host in RELEASE_HOSTS]))
+        manifest = json.loads(fetch_bytes([f"{host}/{entry['tag']}/manifest.json" for host in release_hosts("YIMA_DICTS_RELEASE_BASE", RELEASE_HOSTS)]))
         part = next(part for part in manifest["parts"] if part["name"] == f"{entry['id']}.qjz")
         installed = NAMES.get(entry["id"], f"{entry['id']}.qj")
         if entry["kind"] == "extra":

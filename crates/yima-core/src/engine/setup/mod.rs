@@ -48,8 +48,18 @@ impl Engine {
     }
 
     /// 原子更新自定义短语，非法规则保持旧值。
-    pub fn set_custom_phrases(&mut self, phrases: Vec<crate::CustomPhrase>) -> Result<(), String> {
+    pub fn set_custom_phrases(
+        &mut self,
+        mut phrases: Vec<crate::CustomPhrase>,
+    ) -> Result<(), String> {
+        for phrase in &mut phrases {
+            if phrase.code.is_empty() {
+                phrase.code = crate::custom_phrase::resolve_phrase_code("", &phrase.text)?;
+            }
+        }
         crate::custom_phrase::validate_phrases(&phrases)?;
+        // 排序只在替换时做；稳定排序保留同码同权重的导入顺序。
+        phrases.sort_by(|a, b| a.code.cmp(&b.code).then_with(|| b.weight.cmp(&a.weight)));
         self.custom_phrases = phrases;
         self.invalidate_choice_snapshot();
         Ok(())
@@ -63,8 +73,10 @@ impl Engine {
     /// 设双拼键位（内置或用户方案），`None` 回到全拼。纠错缓存按作用域记而作用域的含义变了，一并清掉。
     pub fn set_shuangpin_layout(&mut self, layout: Option<Arc<Layout>>) {
         if self.shuangpin != layout {
+            self.clear_phrase_aux_focus();
+            self.aux_code = None;
             self.chain.clear_code_words();
-            self.invalidate_choice_snapshot();
+            self.cancel_rescoring();
         }
         self.shuangpin = layout;
         *self.correction_cache.borrow_mut() = None;
@@ -150,6 +162,7 @@ impl Engine {
     /// 設置是否啟用注音模式。開啟後鍵盤輸入按大千佈局解析。
     pub fn set_zhuyin_mode(&mut self, on: bool) {
         if self.zhuyin != on {
+            self.clear_phrase_aux_focus();
             self.chain.clear_code_words();
         }
         self.zhuyin = on;
@@ -165,6 +178,7 @@ impl Engine {
     /// 变体没变就不重建，建一次要把 OpenCC 的字典装起来。
     pub fn set_traditional(&mut self, variant: TraditionalVariant) {
         if variant != self.traditional.variant() {
+            self.clear_phrase_aux_focus();
             self.traditional = Traditional::new(variant);
         }
     }
@@ -176,6 +190,9 @@ impl Engine {
 
     /// 换形码方案，`None` 回到拼音的诸方案。编码与拼音是两套键，纠错缓存一并清掉。
     pub fn set_code_scheme(&mut self, scheme: Option<CodeScheme>) {
+        self.ding_42_selection = None;
+        self.clear_aux();
+        self.cancel_rescoring();
         self.chain.reset();
         self.code = scheme;
         *self.correction_cache.borrow_mut() = None;
@@ -220,8 +237,18 @@ impl Engine {
         empty_action: crate::EmptyCodeAction,
     ) {
         if let Some(code) = &mut self.code {
-            code.input_mode = mode;
-            code.ding_rule = ding_rule.normalized();
+            let ding_rule = ding_rule.normalized();
+            if code.ding_rule != ding_rule
+                || code.empty_action != empty_action
+                || code.ding_previous_mode.unwrap_or(code.input_mode) != mode
+            {
+                self.ding_42_selection = None;
+            }
+            if code.ding_previous_mode != Some(mode) || code.ding_rule != ding_rule {
+                code.set_input_mode(mode);
+                code.ding_previous_mode = None;
+            }
+            code.ding_rule = ding_rule;
             code.empty_action = empty_action;
         }
     }
@@ -245,6 +272,9 @@ impl Engine {
     /// 两边都开是混输，见 [`Self::set_code_scheme`] 与 `query_mixed`。
     pub fn set_phonetic(&mut self, on: bool) {
         if self.phonetic != on {
+            self.clear_phrase_aux_focus();
+            self.ding_42_selection = None;
+            self.cancel_rescoring();
             self.chain.reset();
         }
         self.phonetic = on;
@@ -289,6 +319,11 @@ impl Engine {
     /// 只用形码：码表挂着、拼音侧关着。
     pub(super) fn code_only(&self) -> bool {
         self.code.is_some() && !self.phonetic
+    }
+
+    /// 是否配置了只使用形码的输入方案，壳据此决定是否装载神经选词模型。
+    pub fn uses_shape_only(&self) -> bool {
+        self.code_only()
     }
 
     /// 混输：码表挂着、拼音侧也开着。
@@ -416,6 +451,51 @@ impl Engine {
     /// 每次查询最多插入几个符号（0–3），规则同 [`Engine::set_emoji_limit`]。
     pub fn set_symbol_limit(&mut self, limit: usize) {
         self.symbol_limit = limit.min(EMOJI_TOTAL);
+    }
+
+    /// 控制全拼长简拼中 zh/ch/sh 还能拆成两个声母参加整句搜索。普通简拼始终可用。
+    pub fn set_super_abbreviation(&mut self, enabled: bool) {
+        if self.super_abbreviation != enabled {
+            self.super_abbreviation = enabled;
+            self.invalidate_spelling_rules();
+        }
+    }
+
+    /// 控制全拼的键盘别名（例如 qv/qu、lue/lve）。规范 u 与表示 ü 的 lv 等不受影响。
+    pub fn set_uv_equivalence(&mut self, enabled: bool) {
+        if self.uv_equivalence != enabled {
+            self.uv_equivalence = enabled;
+            self.invalidate_spelling_rules();
+        }
+    }
+
+    /// 允许全拼以 uen、uei、iou 代替 un、ui、iu；不改变其他模式或已有合法音节。
+    pub fn set_tolerant_spelling(&mut self, enabled: bool) {
+        if self.tolerant_spelling != enabled {
+            self.tolerant_spelling = enabled;
+            self.invalidate_spelling_rules();
+        }
+    }
+
+    /// Replace user-defined input aliases for individual full-pinyin syllables.
+    pub fn set_tolerant_spelling_aliases(
+        &mut self,
+        rules: Vec<crate::SpellingRule>,
+    ) -> Result<(), String> {
+        crate::validate_tolerant_spelling_rules(&rules)?;
+        let aliases = rules.into_iter().map(|rule| (rule.from, rule.to)).collect();
+        if self.tolerant_spelling_aliases != aliases {
+            self.tolerant_spelling_aliases = aliases;
+            self.invalidate_spelling_rules();
+        }
+        Ok(())
+    }
+
+    fn invalidate_spelling_rules(&mut self) {
+        self.correction_cache.borrow_mut().take();
+        self.cancel_prediction();
+        self.cancel_rescoring();
+        self.forget_span_cache();
     }
 
     pub fn with_fuzzy(mut self, rules: FuzzyRules) -> Self {
@@ -596,7 +676,11 @@ impl Engine {
     /// 进入 / 离开英文模式。英文模式下 [`Self::query`] 只给英文词表的候选，回车与空格仍由壳原样上屏敲的字母，
     /// 不发云联想，也不把原样上屏记成「不纠这个串」。
     pub fn set_english_mode(&mut self, on: bool) {
-        self.english_mode = on;
+        if self.english_mode != on {
+            self.ding_42_selection = None;
+            self.cancel_rescoring();
+            self.english_mode = on;
+        }
     }
 
     pub fn english_mode(&self) -> bool {
@@ -698,6 +782,18 @@ impl Engine {
 
     pub fn english_pronunciations(&self) -> Option<&WordList> {
         self.english_pronunciations.as_ref()
+    }
+
+    /// 原子替换全部映射；空表禁用自定义规则，内置纠错不受影响。
+    pub fn set_spelling_rules(&mut self, rules: Vec<crate::SpellingRule>) -> Result<(), String> {
+        crate::validate_spelling_rules(&rules)?;
+        let validated = rules.into_iter().map(|rule| (rule.from, rule.to)).collect();
+        if self.spelling_rules != validated {
+            self.spelling_rules = validated;
+            *self.last_query.borrow_mut() = None;
+            self.cancel_rescoring();
+        }
+        Ok(())
     }
 
     /// 拼写纠错开关（配置 `[general] spelling_correction`，缺省开）。关掉后拼音只按敲的原样（与模糊音）读：

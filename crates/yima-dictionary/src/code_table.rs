@@ -164,6 +164,13 @@ impl CodeTable {
         }
     }
 
+    /// 返回编码及其在原表中的行号（从 1 起），供上层按方案规则检查。
+    pub fn codes_with_lines(&self) -> impl Iterator<Item = (usize, &str)> {
+        self.entries
+            .iter()
+            .map(|entry| (entry.order + 1, entry.code.as_str()))
+    }
+
     /// 写成 `.qj`：词目按码表原来的行序写回 TSV（单码按行序出候选，顺序不能丢）。`metadata.entries` 会填成词目数。
     pub fn write_qj(&self, path: &Path, metadata: &Metadata) -> Result<(), DictionaryError> {
         let mut rows: Vec<&Entry> = self.entries.iter().collect();
@@ -492,10 +499,8 @@ mod tests {
 
     #[test]
     fn accepts_extended_symbol_keys_and_skips_digits() {
-        let table = CodeTable::parse(
-            "开\tga\t5000\n逗\tg;\t10\n斜\t`/\\,.\t20\n数\tg1\t30\n",
-        )
-        .unwrap();
+        let table =
+            CodeTable::parse("开\tga\t5000\n逗\tg;\t10\n斜\t`/\\,.\t20\n数\tg1\t30\n").unwrap();
         assert_eq!(table.len(), 3);
         for ch in ['`', ';', '/', '\\', ',', '.'] {
             assert!(table.has_extra_key(ch), "missing extra key {ch}");

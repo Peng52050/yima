@@ -87,6 +87,24 @@ pub fn cloud(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
             off,
         )?,
     ]);
+    rows.push(toggle_info(
+        ui,
+        page,
+        tr("cloud.translation_enabled"),
+        Some(tr("cloud.translation_enabled_info")),
+        ("predict", "translation_enabled"),
+        predict.translation_enabled,
+        false,
+    )?);
+    rows.push(toggle_info(
+        ui,
+        page,
+        tr("cloud.local_service_enabled"),
+        Some(tr("cloud.local_service_enabled_info")),
+        ("predict", "local_service_enabled"),
+        predict.local_service_enabled,
+        false,
+    )?);
     if Feature::VocabularyTranslation.here() {
         rows.push(toggle_info(
             ui,
@@ -95,7 +113,7 @@ pub fn cloud(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
             Some(tr("cloud.vocabulary_translation_info")),
             ("predict", "vocabulary_translation"),
             predict.vocabulary_translation,
-            off,
+            !predict.translation_enabled,
         )?);
     }
     out.push(section_title(ui, theme, tr("cloud.section_prediction"))?);
@@ -124,7 +142,7 @@ pub fn cloud(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         ui,
         theme,
         "refresh-octagram",
-        Message::RefreshOllamaStatus,
+        Message::RefreshOctagramStatus,
     )?;
     let octagram_btns = ui.scene().node(
         bamboo_slip::taffy::Style {
@@ -137,70 +155,62 @@ pub fn cloud(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         &[oct_pick, oct_clear, oct_refresh],
     )?;
     let octagram_info = format!("状态：{octagram_summary}｜当前目录：{octagram_dir_label}");
-    let octagram_rows = vec![
-        with_notice(
-            ui,
-            page,
-            SettingRow::new("万象 .gram（Octagram）语法模型")
-                .info(&octagram_info)
-                .control(octagram_btns),
-            "octagram",
-        )?,
-    ];
+    let octagram_rows = vec![with_notice(
+        ui,
+        page,
+        SettingRow::new("万象 .gram（Octagram）语法模型")
+            .info(&octagram_info)
+            .control(octagram_btns),
+        "octagram",
+    )?];
     out.push(section_title(ui, theme, "万象 Octagram 语法模型（.gram）")?);
     out.push(group(ui, theme, &octagram_rows)?);
 
     // 本地便携版 Ollama 服务集成（开关、状态启停按钮、无黑框便携目录、模型流式下载与校验）
     let model_cfg = &page.settings.config.model;
-    let ollama_running = page.settings.ollama.is_running();
-    let ollama_pulling = page.settings.ollama.pulling();
+    let busy = page.settings.ollama.busy();
+    let (reachable, installed, inference) = page
+        .settings
+        .ollama
+        .status(&model_cfg.ollama_host, &model_cfg.ollama_model);
     let ollama_dir_text = if model_cfg.ollama_dir.trim().is_empty() {
-        "未指定（使用系统 PATH 中的 ollama）".to_owned()
+        tr("ollama_runtime.path_default").to_owned()
     } else {
         model_cfg.ollama_dir.clone()
     };
-    let active_ollama_model = if !predict.model.trim().is_empty() && predict.base_url.contains("11434")
-    {
-        predict.model.as_str()
+    let status_btn_label = if reachable == Some(true) || page.settings.ollama.owns_child() {
+        tr("ollama_runtime.stop_action")
     } else {
-        model_cfg.ollama_model.as_str()
+        tr("ollama_runtime.start_action")
     };
-    let model_ready = ollama_running && page.settings.ollama.has_model(active_ollama_model);
-    let status_btn_label = if ollama_running {
-        "● 运行中（点击关闭）"
-    } else {
-        "○ 未启动（点击启动）"
+    let status_text = |value| match value {
+        Some(true) => tr("ollama_runtime.yes"),
+        Some(false) => tr("ollama_runtime.no"),
+        None => tr("ollama_runtime.unchecked"),
     };
-    let pull_btn_label = if ollama_pulling {
-        "正在下载并校验…"
-    } else if model_ready {
-        "✓ 模型已就绪（重新校验/更新）"
-    } else {
-        "下载并校验模型"
-    };
-    let pull_info = page
-        .settings
-        .ollama
-        .pull_progress()
-        .unwrap_or_else(|| {
-            if model_ready {
-                format!("当前模型 {active_ollama_model} 已在本地 Ollama 中校验可用")
-            } else {
-                format!("目标模型：{active_ollama_model}（将调用 /api/pull 下载并校验 /api/tags 可用性）")
-            }
-        });
-    let ollama_toggle_btn = Button::new(status_btn_label).build(
+    let toggled = Button::new(status_btn_label).disabled(busy).build(
         ui,
         theme,
         "toggle-ollama-service",
         Message::ToggleOllamaService,
     )?;
-    let ollama_refresh_btn = Button::new("刷新状态").build(
-        ui,
-        theme,
-        "refresh-ollama-status",
-        Message::RefreshOllamaStatus,
-    )?;
+    let refresh = Button::new(tr("ollama_runtime.refresh_action"))
+        .disabled(busy)
+        .build(
+            ui,
+            theme,
+            "refresh-ollama-status",
+            Message::RefreshOllamaStatus,
+        )?;
+    let (button, message) = if busy {
+        (tr("ollama_runtime.cancel_action"), Message::CancelOllamaJob)
+    } else {
+        (
+            tr("ollama_runtime.inference_action"),
+            Message::ProbeOllamaInference,
+        )
+    };
+    let probe = Button::new(button).build(ui, theme, "probe-ollama-inference", message)?;
     let ollama_status_controls = ui.scene().node(
         bamboo_slip::taffy::Style {
             flex_direction: bamboo_slip::taffy::FlexDirection::Row,
@@ -209,20 +219,12 @@ pub fn cloud(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
             ..bamboo_slip::taffy::Style::default()
         },
         bamboo_slip::Visual::Group,
-        &[ollama_toggle_btn, ollama_refresh_btn],
+        &[toggled, refresh, probe],
     )?;
-    let ollama_pick_dir_btn = Button::new("选择便携目录").build(
-        ui,
-        theme,
-        "pick-ollama-dir",
-        Message::PickOllamaDir,
-    )?;
-    let ollama_clear_dir_btn = Button::new("清除").build(
-        ui,
-        theme,
-        "clear-ollama-dir",
-        Message::ClearOllamaDir,
-    )?;
+    let ollama_pick_dir_btn =
+        Button::new("选择便携目录").build(ui, theme, "pick-ollama-dir", Message::PickOllamaDir)?;
+    let ollama_clear_dir_btn =
+        Button::new("清除").build(ui, theme, "clear-ollama-dir", Message::ClearOllamaDir)?;
     let ollama_dir_controls = ui.scene().node(
         bamboo_slip::taffy::Style {
             flex_direction: bamboo_slip::taffy::FlexDirection::Row,
@@ -233,19 +235,35 @@ pub fn cloud(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         bamboo_slip::Visual::Group,
         &[ollama_pick_dir_btn, ollama_clear_dir_btn],
     )?;
-    let ollama_pull_btn = Button::new(pull_btn_label)
-        .disabled(ollama_pulling)
+    let ollama_pull_btn = Button::new(tr("ollama_runtime.pull_action"))
+        .disabled(busy)
         .build(ui, theme, "pull-ollama-model", Message::PullOllamaModel)?;
-    let ollama_host_info = format!(
-        "服务地址：{}（点击按钮可直接静默启动或关闭）",
-        model_cfg.ollama_host
+    let ollama_host_info = tr_args(
+        "ollama_runtime.status",
+        &[
+            ("host", &model_cfg.ollama_host),
+            ("reachable", &status_text(reachable)),
+            ("model", &status_text(installed)),
+            ("inference", &status_text(inference)),
+        ],
     );
+    let pull_info = page
+        .settings
+        .ollama
+        .pull_progress()
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            tr_args(
+                "ollama_runtime.model_target",
+                &[("model", &model_cfg.ollama_model)],
+            )
+        });
     let ollama_rows = vec![
         toggle_info(
             ui,
             page,
             "启用本地 Ollama 集成",
-            Some("开启后可静默管理便携版 Ollama 服务（无黑色控制台弹框），离线驱动长句补全与 AI 造词"),
+            Some(tr("ollama_runtime.integration_help")),
             ("model", "ollama_enabled"),
             model_cfg.ollama_enabled,
             false,
@@ -259,7 +277,9 @@ pub fn cloud(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
             "ollama",
         )?,
         SettingRow::new("便携版 Ollama 目录")
-            .info(&format!("当前路径：{ollama_dir_text}（指定后模型自动存于该目录的 models/ 下）"))
+            .info(&format!(
+                "当前路径：{ollama_dir_text}（指定后模型自动存于该目录的 models/ 下）"
+            ))
             .control(ollama_dir_controls)
             .build(ui, theme)?,
         SettingRow::new("下载本地 Ollama 模型")
@@ -292,7 +312,7 @@ pub fn cloud(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
     )?;
     let rows = vec![
         SettingRow::new("本地离线大模型预设")
-            .info("零安装包增量接入本地 Ollama / llama-server（127.0.0.1 免 API Key），用于异步长句补全、AI 造词与翻译")
+            .info(tr("ollama_runtime.preset_help"))
             .control(preset_group)
             .build(ui, theme)?,
         field(
@@ -325,13 +345,12 @@ pub fn cloud(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         )?,
         {
             let running = page.settings.cloud_test.running();
-            let button = Button::new(if running {
-                tr("cloud.testing")
+            let (label, message) = if running {
+                (tr("cloud_test.cancel"), Message::CancelCloudTest)
             } else {
-                tr("cloud.test")
-            })
-            .disabled(running)
-            .build(ui, theme, "test-cloud", Message::TestCloud)?;
+                (tr("cloud.test"), Message::TestCloud)
+            };
+            let button = Button::new(label).build(ui, theme, "test-cloud", message)?;
             with_notice(
                 ui,
                 page,

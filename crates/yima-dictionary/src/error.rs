@@ -34,6 +34,10 @@ pub enum DictionaryError {
     #[error("the second column holds shape codes, not pinyin")]
     CodeWords,
 
+    /// 顶功方案的模板或大小码集合无效。
+    #[error("invalid top-up rules: {0}")]
+    InvalidDingRule(String),
+
     /// 方案的词码规则写错了（词长不到 2，或公式不是「大写选字 + 小写选码位」成对写）。
     #[error("invalid word rule: {0}")]
     InvalidWordRule(String),

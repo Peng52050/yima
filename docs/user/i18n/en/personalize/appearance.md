@@ -23,6 +23,8 @@ Linux uses Fcitx's own candidate panel, whose look is set in Fcitx; for Android 
 Click a theme card to switch. 逸码青, 系统蓝, 微信绿 and 玻璃 each have a light and a dark version; choose follow system, light or dark under 外观 (Appearance) on the same page. 樱花, 大肥鱼, 初音未来 and 波奇酱 are light only.
 Themes only apply when 渲染引擎 (Rendering engine) is set to 逸码渲染器 (Yima renderer, the default).
 
+Choose **High contrast · Light** or **High contrast · Dark** for an opaque candidate window without glass or gradients. The chosen preset stays light or dark regardless of the system appearance. Selected candidates have a distinct outline.
+
 To make a theme of your own, see [Custom themes](../advanced/custom-themes.md); once you've added a finished theme, reopen Settings and it appears among the theme cards.
 
 ## Layout

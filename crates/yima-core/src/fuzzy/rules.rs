@@ -1,5 +1,5 @@
-use yima_dictionary::{SyllablePattern, canonical_syllable};
 use serde::{Deserialize, Serialize};
+use yima_dictionary::{SyllablePattern, canonical_syllable};
 
 use super::{CustomRule, Expanded};
 use crate::parser;

@@ -9,12 +9,12 @@ use std::time::Duration;
 use ::jni::JNIEnv;
 use ::jni::objects::{JObject, JString};
 use ::jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jint, jstring};
+use serde_json::json;
 use yima_clipboard_sync::default_name::default_device_name;
 use yima_clipboard_sync::discovery::Found;
 use yima_clipboard_sync::{
     Identity, PeerStatus, RecordKind, Replica, SyncEvent, SyncOptions, SyncService,
 };
-use serde_json::json;
 
 use crate::HistoryReplica;
 
@@ -47,9 +47,7 @@ fn identity_path(user_dir: &str) -> std::path::PathBuf {
 
 /// 没起名时显示的默认名。
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_yima_inputmethod_core_Native_clipboardSyncDefaultName<
-    'local,
->(
+pub extern "system" fn Java_app_yima_inputmethod_core_Native_clipboardSyncDefaultName<'local>(
     mut env: JNIEnv<'local>,
     _this: JObject<'local>,
     user_dir: JString<'local>,
@@ -322,9 +320,7 @@ pub extern "system" fn Java_app_yima_inputmethod_core_Native_clipboardSyncWatch<
 
 /// 这台显示配对码。
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_yima_inputmethod_core_Native_clipboardSyncBeginPairing<
-    'local,
->(
+pub extern "system" fn Java_app_yima_inputmethod_core_Native_clipboardSyncBeginPairing<'local>(
     env: JNIEnv<'local>,
     _this: JObject<'local>,
 ) -> jstring {
@@ -336,9 +332,7 @@ pub extern "system" fn Java_app_yima_inputmethod_core_Native_clipboardSyncBeginP
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_app_yima_inputmethod_core_Native_clipboardSyncCancelPairing<
-    'local,
->(
+pub extern "system" fn Java_app_yima_inputmethod_core_Native_clipboardSyncCancelPairing<'local>(
     _env: JNIEnv<'local>,
     _this: JObject<'local>,
 ) {

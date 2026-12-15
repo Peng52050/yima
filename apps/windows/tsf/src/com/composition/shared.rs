@@ -79,6 +79,9 @@ pub(crate) struct Shared {
     /// 同一上下文里保留到换输入框或失焦，确保连续输入下一段时的首键同样静音。
     private: Cell<bool>,
 
+    /// 焦点或上下文每变一次递增，防止异步回调把旧输入范围应用到新焦点。
+    focus_epoch: Cell<u64>,
+
     /// Server 上次回的帧说面板停在翻译框（[`Frame::panel_text_box`]）：Ctrl+A 交给 Server 全选框里的字。
     text_box: Cell<bool>,
 
@@ -149,7 +152,8 @@ impl Shared {
             emptied_backspace: Cell::new(false),
             anchor: Cell::new(None),
             context_reported: Cell::new(false),
-            private: Cell::new(false),
+            private: Cell::new(true),
+            focus_epoch: Cell::new(0),
             text_box: Cell::new(false),
             syllable_jump_mask: Cell::new(0),
             translating: Cell::new(false),
@@ -181,7 +185,37 @@ impl Shared {
     }
 
     pub(crate) fn set_foreground(&self, value: bool) {
-        self.foreground.set(value);
+        if self.foreground.replace(value) != value {
+            self.invalidate_privacy();
+        }
+    }
+
+    fn invalidate_privacy(&self) {
+        self.focus_epoch.set(self.focus_epoch.get().wrapping_add(1));
+        self.private.set(true);
+        self.context_reported.set(false);
+    }
+
+    pub(crate) fn focus_epoch(&self) -> u64 {
+        self.focus_epoch.get()
+    }
+
+    pub(crate) fn privacy_context_current(&self, context: &ITfContext, epoch: u64) -> bool {
+        self.foreground() && self.focus_epoch() == epoch && self.has_context(context)
+    }
+
+    /// 失焦提交仍可回到原文档；再次获焦或换上下文后，旧回调不能用新的共享组句。
+    pub(crate) fn focus_loss_context_current(&self, context: &ITfContext, epoch: u64) -> bool {
+        !self.foreground()
+            && self.focus_epoch() == epoch.wrapping_add(1)
+            && self.has_context(context)
+    }
+
+    fn has_context(&self, context: &ITfContext) -> bool {
+        self.last_context
+            .borrow()
+            .as_ref()
+            .is_some_and(|current| current.as_raw() == context.as_raw())
     }
 
     pub(crate) fn last_context(&self) -> Option<ITfContext> {
@@ -195,7 +229,7 @@ impl Shared {
             _ => false,
         };
         if !same {
-            self.private.set(false);
+            self.invalidate_privacy();
         }
         *slot = context;
     }
@@ -298,6 +332,10 @@ impl Shared {
 
     /// 这一段落在系统界面宿主里：候选窗改由本进程画，不把光标位置报给 Server（它那扇会被盖住）。
     pub(crate) fn show_remote_candidates(&self, anchor: ScreenRect, host: u64) {
+        if !self.last_frame.borrow().windows_candidate_window_visible() {
+            self.hide_remote_candidates();
+            return;
+        }
         // 换宿主（开始屏幕 → 任务栏搜索等）：旧窗的 owner 是旧宿主，z-band 跟着旧的走，重建。
         let same_host = self
             .candidate_window
@@ -337,7 +375,7 @@ impl Shared {
         let frame = self.last_frame.borrow();
         // 符号面板由 Server 画（这一帧的候选是空壳），本进程这扇窗让位。
         match anchor {
-            Some(anchor) if !frame.is_empty() && !frame.symbol_panel => {
+            Some(anchor) if frame.windows_candidate_window_visible() => {
                 window.show(&frame, rect(anchor));
             }
             _ => window.hide(),

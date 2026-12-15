@@ -38,7 +38,7 @@ impl Router {
                     session,
                     SessionInfo {
                         app,
-                        private: false,
+                        private: true,
                         english: None,
                         vietnamese: None,
                         protocol,
@@ -63,12 +63,17 @@ impl Router {
             }
             ClientMessage::Commit { session } => {
                 let text = self.commit_raw_for(session);
-                tracing::debug!(?session, ?text, "焦点离开，结束组句");
+                tracing::debug!(?session, "Composition ended on focus change");
                 Some(ServerMessage::Committed { session, text })
             }
             ClientMessage::Surrounding { session, text } => {
-                tracing::trace!(?session, chars = text.chars().count(), "收到光标前文");
-                self.set_surrounding(session, text);
+                if self
+                    .sessions
+                    .get(&session)
+                    .is_some_and(|info| !info.private)
+                {
+                    self.set_surrounding(session, text);
+                }
                 None
             }
             ClientMessage::Privacy { session, private } => {
@@ -140,6 +145,8 @@ impl Router {
             }
             ClientMessage::CloseSession { session } => {
                 self.sessions.remove(&session);
+                // 失焦关闭时清理该会话尚未拉取的点选上屏。
+                let _ = self.take_clicked(session);
                 if self.mode_session == Some(session) {
                     self.mode_session = None;
                 }
@@ -165,6 +172,13 @@ impl Router {
 
     fn handle_key(&mut self, session: SessionId, event: KeyEvent) -> ServerMessage {
         self.ensure_focus(session);
+        if !self
+            .config
+            .delete_user_code_word
+            .is_some_and(|combo| combo.matches(&event))
+        {
+            self.user_code_undo = None;
+        }
         self.pending_caret = None;
         self.notice = None;
         self.candidates.close_menu();
@@ -174,7 +188,8 @@ impl Router {
         // 发音快捷键（`[shortcut] pronounce`，缺省不绑定）取当前高亮的候选词。只在组句且有候选时
         // 接管，其余时候照常往下分派（没在组句的键归应用）。译文是英文词且能查到音标就按译文发音，
         // 否则按候选自己的音标发音；都没有只记日志，不改组句。
-        if let Some(combo) = self.config.pronounce.filter(|combo| combo.matches(&event))
+        if !self.is_private()
+            && let Some(combo) = self.config.pronounce.filter(|combo| combo.matches(&event))
             && self.composing()
             && let Some(candidate) = self.layout_candidate(self.highlight)
         {
@@ -228,10 +243,10 @@ impl Router {
                 caret: None,
             };
         }
-        if self.config.cloud_enabled
+        if !self.is_private()
             && self.engine.composition().is_empty()
             && !self.panel_open()
-            && self.engine.prediction_enabled()
+            && self.engine.translation_enabled()
             && self.matches_translate_combo(&event)
         {
             self.selection_seq += 1;

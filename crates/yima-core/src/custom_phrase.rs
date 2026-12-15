@@ -39,6 +39,7 @@ pub struct CustomPhrase {
 /// 配置里的一条：0.3 之前写的是固定位置 `position`（1–9），读进来换成权重，第 1 位最高。
 #[derive(Deserialize)]
 struct StoredPhrase {
+    #[serde(default)]
     code: String,
     text: String,
     weight: Option<u32>,
@@ -58,7 +59,7 @@ impl TryFrom<StoredPhrase> for CustomPhrase {
             (None, None) => DEFAULT_WEIGHT,
         };
         Ok(Self {
-            code: stored.code,
+            code: resolve_phrase_code(&stored.code, &stored.text)?,
             text: stored.text,
             weight,
             enabled: stored.enabled,
@@ -184,6 +185,35 @@ pub fn validate_phrases(phrases: &[CustomPhrase]) -> Result<(), String> {
     Ok(())
 }
 
+/// 显式码保持现有规则；空码只允许汉字，按离线字表的常用全拼读音解析一次。
+/// 对多音字需要其他读法时，应当填写显式码而不是猜测。
+pub fn resolve_phrase_code(code: &str, text: &str) -> Result<String, String> {
+    if !code.is_empty() {
+        return valid_code(code)
+            .then(|| code.to_owned())
+            .ok_or_else(|| tr_args("phrases.code", &[("max", &MAX_CODE_LEN)]));
+    }
+    let invalid = || tr("phrases.auto_code").to_owned();
+    if text.is_empty() || text.chars().count() > MAX_CODE_LEN {
+        return Err(invalid());
+    }
+    let mut out = String::new();
+    for ch in text.chars() {
+        if !crate::sentence::is_han(ch) {
+            return Err(invalid());
+        }
+        let syllable = crate::zhuyin::tone::readings(ch)
+            .into_iter()
+            .find(|reading| crate::parser::is_syllable(reading))
+            .ok_or_else(invalid)?;
+        out.push_str(syllable);
+        if out.len() > MAX_CODE_LEN {
+            return Err(invalid());
+        }
+    }
+    Ok(out)
+}
+
 /// 输入码能不能当自定义短语用：1–[`MAX_CODE_LEN`] 个小写英文字母。
 pub fn valid_code(code: &str) -> bool {
     !code.is_empty() && code.len() <= MAX_CODE_LEN && code.bytes().all(|c| c.is_ascii_lowercase())
@@ -214,13 +244,14 @@ pub fn merge_imported(
     base: &[CustomPhrase],
     imported: impl IntoIterator<Item = CustomPhrase>,
 ) -> (Vec<CustomPhrase>, usize) {
+    let mut seen: std::collections::HashSet<_> = base
+        .iter()
+        .map(|p| (p.code.clone(), p.text.clone()))
+        .collect();
     let mut phrases = base.to_vec();
     let mut added = 0;
     for phrase in imported {
-        if phrases
-            .iter()
-            .any(|p| p.code == phrase.code && p.text == phrase.text)
-        {
+        if !seen.insert((phrase.code.clone(), phrase.text.clone())) {
             continue;
         }
         phrases.push(phrase);

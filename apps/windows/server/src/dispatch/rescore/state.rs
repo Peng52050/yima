@@ -260,9 +260,10 @@ impl RescoreState {
         if self.trigger_mode == TriggerMode::Hybrid
             && self.hybrid_stage == HybridStage::WaitPauseUpgrade
         {
-            return self
-                .last_input_at
-                .map(|since| self.pause_delay.saturating_sub(now.saturating_duration_since(since)));
+            return self.last_input_at.map(|since| {
+                self.pause_delay
+                    .saturating_sub(now.saturating_duration_since(since))
+            });
         }
         let delay = self.active_delay();
         Some(delay.saturating_sub(now.saturating_duration_since(wanted)))

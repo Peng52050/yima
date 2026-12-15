@@ -114,3 +114,39 @@ Windows 10 上框架依赖的引导走不通（它要先调 Windows 11 才有的
 
 各平台壳版本号独立（见 `docs/notes/release.md`）：两个 package 的 `version` 各自写在自己的 `Cargo.toml`，
 不跟 workspace 走；发布标签用 `windows-v<版本>`。
+
+### 构建 Windows x86-64 便携 ZIP
+
+在 Windows 上安装 `rustup toolchain install 1.100.0-x86_64-pc-windows-gnu`、兼容的 MinGW 工具和 Python 3.11+，确保它们可从 PATH 调用。执行：
+
+```powershell
+.\apps\windows\scripts\build-portable.ps1
+```
+
+如链接器找不到 MinGW 导入库或 GCC 运行时库，可用 `-MingwLibDirs` 指定这两类库所在的目录（不改系统 PATH）。
+
+脚本使用系统临时目录（可传 `-TempDir`），按锁文件获取并核验词库和模型，编译后将新 ZIP 写到 `target\portable`（可传 `-OutputDir`）。`-Offline` 只使用已校验的缓存与本地依赖。脚本不会结束进程、删除旧包或修改已安装版本的 `user` 目录。基础词库、模型或二进制校验未通过时不会生成 ZIP。输出含 ZIP 的 SHA-256，包内含文件级 `SHA256SUMS`；本地 ZIP 不等同于签名发布。升级时解压到新目录，先备份旧版用户数据，并在 Windows 10/11 验收输入后再切换。
+
+如需使用现有的可信 HTTPS 镜像，可设置 `YIMA_DICTS_RELEASE_BASE` 和 `YIMA_MODELS_RELEASE_BASE`（指向包含各标签附件的目录）。镜像文件仍须匹配仓库锁定的 SHA-256；可完全离线复核。
+
+已有同版本未签名验收基线时，可只带发生变化的运行组件和基础全拼词库：
+
+```powershell
+python apps/windows/scripts/package-qa-delta.py <基线ZIP> <基线ZIP的SHA-256> <编译产物目录> data/generated/dict.qj <输出ZIP>
+```
+
+先用锁文件核对基础词库，再生成增量。若四个运行组件及词库均未变化，ZIP 只含目录；否则包内说明列出基线和合并后的文件摘要。增量包不能单独启动，只在基线的副本中合并。正式发布包继续走完整签名流程。
+
+没有同版本基线、只需本机验证启动、全拼与控制中心时，可从已有的四个 Windows x64 编译产物生成独立最小验收包：
+
+```powershell
+python apps/windows/scripts/package-portable.py <版本> <编译产物目录> <输出目录> --unsigned-qa --minimal-qa
+```
+
+该命令不编译、不联网，也不会读取既有用户目录。需要 `data/generated/dict.qj`，以及 `target/release-data/dicts/` 中与 `tools/release/dicts.lock` 对应的基础词库 `.qjz` 缓存；打包时核验锁定压缩包的 SHA-256，并逐字节核对实际封包内容。输出 `*-UNSIGNED-QA-MINIMAL.zip` 只含四个运行组件、基础词库、干净配置和必要的许可证与目录。模型和更新检查关闭，不包括附加词库、方案或可选素材，不能代替完整发布包或相关功能验收。只在隔离测试账号或虚拟机的新目录使用，不覆盖现有安装。
+
+使用已迁移的基础词库时，可仅对 `--unsigned-qa --minimal-qa` 附加 `--migrated-base <dict.ym>`。工具核对旧锁定缓存及包括容器类型在内的全部正文，只允许将已知文件头规范化为 YIMA；输出含 `dict.ym`、不重复装旧词库，文件名加 `-YIMA` 以区别旧布局。此选项不可用于正式包。
+
+### 两份便携版的控制中心
+
+同一 Windows 会话中，注册、启停和修改自启不会并发执行。注册助手回读当前 DLL 路径，成功后控制中心才请求启动服务；“已提交启动”不等同输入法已经可用。重启仅对路径属于当前便携目录的服务执行，并等待退出，不会因为另一份同名程序在运行就将它停止。开机自启属于另一份便携版时，当前副本既不替换也不删除该启动项。

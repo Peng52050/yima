@@ -3,12 +3,12 @@ mod annotation;
 
 use self::annotation::annotate_frame;
 use super::Router;
+use serde_json::{Value, json};
 use yima_core::Translation;
 use yima_platform::protocol::linux::{
     DisplayAcknowledged, DisplayIdentity, LINUX_UI_PROTOCOL, LinuxEvent, LinuxRequest,
 };
 use yima_platform::protocol::{ClientMessage, ServerMessage, SessionId};
-use serde_json::{Value, json};
 
 impl Router {
     pub fn display_settings(&self) -> Value {

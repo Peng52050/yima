@@ -42,9 +42,7 @@ pub fn find_model(dir: &Path) -> Option<PathBuf> {
         .flatten()
         .map(|entry| entry.path())
         .filter_map(|path| {
-            if !path.is_file() {
-                return None;
-            }
+            let path = yima_format::find_compatible_file(&path)?;
             let ext = path.extension()?.to_str()?;
             let rank = if ext.eq_ignore_ascii_case(YM_EXTENSION) {
                 0
@@ -107,9 +105,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .join("yima-neural-tests")
-            .join(name);
+        let dir = std::env::temp_dir().join("yima-neural-tests").join(name);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -127,6 +123,13 @@ mod tests {
         // 同名目录不算文件
         std::fs::create_dir(dir.join("0.qjm")).unwrap();
         assert_eq!(find_model(&dir), Some(dir.join("a.qjm")));
+        std::fs::write(dir.join("a.ymm"), b"interrupted").unwrap();
+        assert_eq!(find_model(&dir), Some(dir.join("a.qjm")));
+        yima_format::Writer::new(Kind::Model, &Metadata::default())
+            .unwrap()
+            .write_to(&dir.join("a.ymm"))
+            .unwrap();
+        assert_eq!(find_model(&dir), Some(dir.join("a.ymm")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

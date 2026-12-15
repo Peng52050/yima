@@ -43,7 +43,7 @@ fn bundled(language: Language) -> Option<PathBuf> {
     paths::mac_resources()
         .into_iter()
         .flat_map(|dir| [dir.join(&packed), dir.join(format!("glossary-{code}.tsv"))])
-        .find(|path| path.is_file())
+        .find_map(|path| yima_format::find_compatible_file(&path))
         .or_else(|| paths::bundled(&format!("data/generated/{packed}")))
         .or_else(|| paths::bundled(&format!("data/generated/glossary-{code}.tsv")))
 }

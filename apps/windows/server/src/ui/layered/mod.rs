@@ -8,13 +8,13 @@ mod round_rect;
 
 use std::cell::RefCell;
 
-use yima_render::Pixmap;
 use windows::Win32::Foundation::{COLORREF, E_INVALIDARG, HWND, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, HDC, SetViewportOrgEx,
 };
 use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
 use windows::core::{Error, Result};
+use yima_render::Pixmap;
 
 use self::canvas::Canvas;
 use self::round_rect::RoundRect;
@@ -25,10 +25,31 @@ const DIB_GROW_STEP: i32 = 64;
 /// 复用 DIB 的像素数上限（约 16 MB）：偶发超大窗口后回收，避免长期占用。
 const DIB_SHRINK_PIXELS: i64 = 2560 * 1600;
 
+/// 保留普通候选窗的低成本热缓冲；候选窗隐藏后，不继续持有超出 2 MiB 的 DIB。
+const DIB_HIDDEN_PIXELS: i64 = 2 * 1024 * 1024 / 4;
+
 thread_local! {
     /// 逸码渲染器专用的线程内复用 DIB：只做纯 CPU 写像素与 `UpdateLayeredWindow`，
     /// 绝不选入任何 GDI 字体或画刷，避免 GDI 路径的句柄泄漏，同时免去每帧 `CreateDIBSection` 与缺页开销。
     static PRESENT_CANVAS: RefCell<Option<Canvas>> = const { RefCell::new(None) };
+}
+
+/// 只在窗口已经隐藏后回收大缓冲，避免宽窗口逐帧重建 DIB。
+/// 三个分层窗口共用这张 DIB，但已贴到窗口上的位图由系统保存，回收不改动窗口内容。
+pub(super) fn release_large_canvas() {
+    PRESENT_CANVAS.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        if guard
+            .as_ref()
+            .is_some_and(|canvas| oversized_when_hidden(canvas.size()))
+        {
+            *guard = None;
+        }
+    });
+}
+
+fn oversized_when_hidden((width, height): (i32, i32)) -> bool {
+    i64::from(width) * i64::from(height) > DIB_HIDDEN_PIXELS
 }
 
 /// 内容四周留给阴影的宽度（逻辑像素）。
@@ -258,5 +279,18 @@ fn restore_content_alpha(pixels: &mut [u8], w: i32, h: i32, round: &RoundRect) {
                 pixels[idx + 3] = 255;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_window_keeps_small_dib_but_releases_large_one() {
+        assert!(!oversized_when_hidden((768, 256)));
+        assert!(!oversized_when_hidden((1024, 512)));
+        assert!(oversized_when_hidden((1024, 513)));
+        assert!(oversized_when_hidden((2560, 1600)));
     }
 }

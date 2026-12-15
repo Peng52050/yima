@@ -564,6 +564,14 @@ impl Engine {
         // `ss` 选过几次的 屎山（知意词表里的词，低主词库一档）会排在几千个主词库两字词后面被截掉，轮不到按选择次数排；
         // 辅码态码段非空时同样在截断前先筛出命中码的候选（#1195），简拼命中上万条时 500 位外的辅码匹配词才不会被砍掉
         let aux_code = self.aux_filter();
+        let position_aux = aux_code.is_some() && self.phrase_aux_focus().is_some();
+        let matched_code = |item: &Scored<'_>, code: &str| {
+            if position_aux {
+                self.phrase_aux_match(item.hit.text, item.hit.syllables(), code)
+            } else {
+                self.matching_code(item.hit.text, code)
+            }
+        };
         let rank_group = |items: &mut Vec<Scored<'_>>, limit: usize| {
             if !any_choice_possible {
                 ranking::rank(items, limit, context);
@@ -583,14 +591,14 @@ impl Engine {
             }
         };
         let rank_keeping_chosen = |items: &mut Vec<Scored<'_>>, limit: usize| match aux_code {
-            Some(code) if !self.aux_weighting => {
-                items.retain(|item| self.matching_code(item.hit.text, code).is_some());
+            Some(code) if position_aux || !self.aux_weighting => {
+                items.retain(|item| item.coverage == whole && matched_code(item, code).is_some());
                 rank_group(items, limit);
             }
             Some(code) => {
                 let (mut matched, mut unmatched): (Vec<_>, Vec<_>) = std::mem::take(items)
                     .into_iter()
-                    .partition(|item| self.matching_code(item.hit.text, code).is_some());
+                    .partition(|item| matched_code(item, code).is_some());
                 rank_group(&mut matched, limit);
                 rank_group(&mut unmatched, limit);
                 matched.extend(unmatched);
@@ -644,10 +652,7 @@ impl Engine {
             |item| choice(item) > 0,
             near_typed,
         );
-        // 辅码态：词库候选逐个问「有没有以码段开头的码」，命中的按「完全匹配码 > 码长降序 >
-        // 原词频序」排到前面（stable sort 保住 rank 排好的原序），无码的词与码段一个都没命中时
-        // 的原候选在 `aux_code_weighting` 开启时一条不少地接在后面。
-        // 码段为空（刚敲下触发键）时不过滤，候选与纯拼音态一模一样。
+        // 非空辅码以候选末字为准；筛中的词保留既有候选顺序。显式旧加权模式仍可补未命中项。
         let mut items: Vec<Candidate> = Vec::with_capacity(scored.len());
         match aux_code {
             // 码段空着：首条码只在显示开关开着或已在辅码态时挂，否则不逐候选查码
@@ -660,24 +665,16 @@ impl Engine {
                 chinese_candidate(&item, first.as_deref())
             })),
             Some(code) => {
-                let mut kept: Vec<(usize, Cow<'_, str>)> = scored
+                let kept: Vec<(usize, Cow<'_, str>)> = scored
                     .iter()
                     .enumerate()
-                    .filter_map(|(index, item)| {
-                        self.matching_code(item.hit.text, code)
-                            .map(|hit| (index, hit))
-                    })
+                    .filter_map(|(index, item)| matched_code(item, code).map(|hit| (index, hit)))
                     .collect();
-                kept.sort_by(|a, b| {
-                    (b.1.len() == code.len())
-                        .cmp(&(a.1.len() == code.len()))
-                        .then_with(|| b.1.len().cmp(&a.1.len()))
-                });
                 if kept.is_empty() {
                     // 码段一个码都对不上。缺省到此为止（码段是过滤器）；打开
                     // `[general] aux_code_weighting` 才按音节拼提示 —— `fuma;fuzhu` 是「辅」
                     // 也在 辅助 里，`fuma;chefu` 是「辅」＝车＋甫。
-                    if self.aux_weighting {
+                    if self.aux_weighting && !position_aux {
                         let best = &segmentations[0];
                         items.extend(self.hinted_candidates(&scored, best, code));
                     }
@@ -690,7 +687,7 @@ impl Engine {
                 // 打开 `[general] aux_code_weighting` 时码段只「加一列」，不筛候选：
                 // 对不上码的原候选一个都不少，排到后面去 —— 码段的解释猜错（`zhenge;zhenye`）
                 // 时整列空掉比给错更糟。缺省不补尾，与筛选一致。
-                if self.aux_weighting {
+                if self.aux_weighting && !position_aux {
                     tracing::debug!(code = %code, scored = scored.len(), items = items.len(), "辅码态候选");
                     let rest: Vec<Candidate> = scored
                         .iter()

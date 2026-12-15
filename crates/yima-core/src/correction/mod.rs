@@ -13,11 +13,18 @@
 mod costs;
 mod edit;
 mod result;
+mod rime;
+mod rule;
 pub mod typo;
 
 pub use costs::TypoCosts;
 pub use edit::{Edit, variants};
 pub use result::Correction;
+pub use rime::{
+    RimeDerivations, RimeRuleError, RimeRuleIssue, RimeRuleWarning, compile_rime_derivations,
+    compile_rime_tolerant_derivations,
+};
+pub use rule::{MAX_EXPANDED_SPELLING_RULES, SpellingRule, validate_spelling_rules};
 pub use typo::TypoKind;
 
 use crate::parser::{self, Segmentation};

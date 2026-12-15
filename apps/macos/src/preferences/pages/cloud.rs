@@ -54,7 +54,7 @@ impl CloudPage {
         note(
             layout,
             mtm,
-            "开启后组句时会把光标附近的几十个字发给下面的服务，让模型补全整句、联想下文；密码框里绝不发送。菜单栏图标旁会带一个云朵。",
+            "云联想只发送当前拼音和候选提示；整句补全须按快捷键。翻译与本地服务的独立授权请用新版设置。",
         );
         let slot_titles: Vec<String> = (0..=MAX_CLOUD_SLOTS)
             .map(|n| match n {

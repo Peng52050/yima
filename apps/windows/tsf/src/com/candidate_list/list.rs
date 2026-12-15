@@ -35,10 +35,10 @@ impl CandidateList {
             .is_some_and(|(element, _)| !element.shown())
     }
 
-    /// 交来 Server 回的一帧：空帧收掉元素，否则头一帧起元素、之后有变化才让应用重读。
+    /// 交来 Server 回的一帧：不显示候选时收掉元素，否则头一帧起元素、之后有变化才让应用重读。
     /// 调 TSF 时不挂着借用：应用的回调里可能再进来（读候选、终止组句）。
     pub(crate) fn show(&self, frame: &Frame, context: Option<&ITfContext>) {
-        if frame.is_empty() {
+        if !frame.windows_candidate_window_visible() {
             self.end();
             return;
         }

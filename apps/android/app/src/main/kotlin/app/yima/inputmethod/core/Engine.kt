@@ -148,16 +148,18 @@ class Engine(context: Context, private val onReady: () -> Unit) {
      * 按配置接上云端（[predict] 时云联想与整句补全一起开），null 或没配好就断开；返回能不能翻译。
      * 同一份配置不重交（Rust 侧每接一次都另起后台线程），只记摘要，不留密钥明文。
      */
-    fun setCloud(config: CloudConfig?, predict: Boolean): Boolean {
+    fun setCloud(config: CloudConfig?, predict: Boolean, translate: Boolean): Boolean {
         if (!ready) return false
-        val json = config?.takeIf { it.ready }?.toJson(predict)
+        val explicitlyTranslating = translate && config?.translationAllowed == true
+        val json = config?.takeIf { it.ready && (predict || explicitlyTranslating) }
+            ?.toJson(predict, explicitlyTranslating)
         val signature = json?.hashCode() ?: 0
         if (signature != cloudSignature) {
             cloudSignature = signature
             cloudConnected = Native.setCloud(handle, json)
             predicting = cloudConnected && predict
         }
-        return cloudConnected
+        return cloudConnected && (!translate || explicitlyTranslating)
     }
 
     /** 云端接着（能翻译）。 */
@@ -182,7 +184,7 @@ class Engine(context: Context, private val onReady: () -> Unit) {
      * 记的是配置的摘要，不留密钥明文。
      */
     fun setGlossFill(config: CloudConfig?) {
-        val json = config?.takeIf { it.ready }?.toJson()
+        val json = config?.takeIf { it.ready && it.translationAllowed }?.toJson(translate = true)
         val signature = json?.hashCode() ?: 0
         if (!ready || signature == glossSignature) return
         glossSignature = signature

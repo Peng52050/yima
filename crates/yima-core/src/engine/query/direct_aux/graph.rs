@@ -114,6 +114,26 @@ impl Engine {
                     penalty: DIRECT_AUX_PENALTY,
                 });
             }
+            // 2+2 未锁定输入只尝试连续段末尾，保留完整双拼的正常读法与优先级。
+            if i + 4 <= n
+                && (i + 4 == n || bytes[i + 4] == b'\'')
+                && !enters_locked(i, i + 4)
+                && bytes[i + 1] != b'\''
+                && bytes[i + 1] != gather
+                && self.aux_accepts_key(bytes[i + 2] as char)
+                && self.aux_accepts_key(bytes[i + 3] as char)
+                && let Some(pinyin) =
+                    layout.pair(bytes[i] as char, bytes[i + 1] as char, &self.fuzzy)
+            {
+                graph[i].push(DirectEdge {
+                    to: skip_apostrophes(bytes, i + 4),
+                    pinyin,
+                    complete: true,
+                    aux: Some(trimmed[i + 2..i + 4].to_owned()),
+                    locked: false,
+                    penalty: 2.0 * DIRECT_AUX_PENALTY,
+                });
+            }
             // 4. 句末或隔音符前的落单 1 键残缺声母边
             if (i + 1 == n || bytes[i + 1] == b'\'')
                 && !enters_locked(i, i + 1)

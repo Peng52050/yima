@@ -93,7 +93,13 @@ pub fn code_options(page: &Page) -> Vec<(String, String)> {
                 .library
                 .code_schemes
                 .iter()
-                .filter(|entry| if entry.bundled { show_builtin } else { show_custom })
+                .filter(|entry| {
+                    if entry.bundled {
+                        show_builtin
+                    } else {
+                        show_custom
+                    }
+                })
                 .map(|entry| (entry.label.clone(), entry.id.clone())),
         )
         .collect()

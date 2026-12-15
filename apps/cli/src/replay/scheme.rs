@@ -132,13 +132,11 @@ mod tests {
     fn scheme_strings_split_into_the_two_axes() {
         // 老日志没有 scheme 字段，解出来是全拼、不开形码
         assert_eq!(split("", None), (Scheme::Pinyin, None));
-        assert_eq!(split("没见过的写法", None), (Scheme::Pinyin, None));
+        assert_eq!(split("../写法", None), (Scheme::Pinyin, None));
+        assert_eq!(split("自定义形码", None), (Scheme::Off, Some("自定义形码")));
         assert_eq!(
             split("xiaohe", None),
-            (
-                Scheme::Shuangpin(yima_core::ShuangpinScheme::Xiaohe),
-                None
-            )
+            (Scheme::Shuangpin(yima_core::ShuangpinScheme::Xiaohe), None)
         );
         // 只用形码
         assert_eq!(split("wubi", None), (Scheme::Off, Some("wubi")));

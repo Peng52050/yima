@@ -4,9 +4,9 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use rusqlite::{Connection, OptionalExtension, params};
 use yima_clipboard_sync::record::content_id;
 use yima_clipboard_sync::{Record, RecordKind, Replica, Stamp, SyncError};
-use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{ClipStore, SCHEMA_VERSION, SELECT_ITEM, read_item};
 use crate::capture::{Capture, FORMAT_PNG};

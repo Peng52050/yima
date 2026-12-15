@@ -318,7 +318,11 @@ pub fn import_row(
     with_notice(
         ui,
         page,
-        SettingRow::new(title).info(info).control(button),
+        SettingRow::new(title)
+            .detail(info)
+            .info(info)
+            .stacked()
+            .control(button),
         kind.slot(),
     )
 }

@@ -14,6 +14,7 @@ mod abbreviating;
 mod aux_hint;
 mod code;
 mod converting;
+mod custom_spelling;
 mod diagnosing;
 mod direct_aux;
 mod english_mix;
@@ -23,6 +24,7 @@ mod lookup;
 mod modes;
 mod nine_key;
 mod phonetic;
+mod phrase_order;
 mod result;
 mod snapshot;
 
@@ -51,7 +53,10 @@ impl Engine {
             .consumptions
             .clear();
         self.forget_stale_compose();
-        let mut query = if let Some((cached, corrected, reranked)) = self.take_choice_snapshot() {
+        let snapshot_allowed = self.aux_filter().is_none() && !self.direct_aux_active();
+        let mut query = if snapshot_allowed
+            && let Some((cached, corrected, reranked)) = self.take_choice_snapshot()
+        {
             *self.corrected_alternates.borrow_mut() = corrected;
             *self.last_reranked.borrow_mut() = reranked;
             cached
@@ -59,10 +64,7 @@ impl Engine {
             let mut query = match self.query_inner() {
                 Ok(query) => query,
                 Err(error) => {
-                    if !self
-                        .custom_phrases
-                        .iter()
-                        .any(|p| p.enabled && p.code == self.composition.scope())
+                    if !self.has_custom_phrase_code(self.composition.scope())
                         && self.shortcodes.lookup(self.composition.scope()).is_empty()
                     {
                         return Err(error);
@@ -99,7 +101,11 @@ impl Engine {
             self.order_by_context(&mut query.candidates.items);
             query
         };
-        if let Some(pending_request) = self.rerank_choices(&mut query.candidates.items) {
+        if self.aux_filter().is_none()
+            && query.syllable_aux.iter().all(Option::is_none)
+            && let Some(pending_request) = self.rerank_choices(&mut query.candidates.items)
+            && snapshot_allowed
+        {
             self.save_choice_snapshot(pending_request, &query);
         }
         self.lift_contact(&mut query.candidates.items);
@@ -114,13 +120,12 @@ impl Engine {
             super::charset::filter_candidates(&mut query.candidates.items);
         }
         if self.should_prioritize_single_chars() {
-            let (singles, others): (Vec<_>, Vec<_>) =
-                std::mem::take(&mut query.candidates.items)
-                    .into_iter()
-                    .partition(|c| {
-                        c.text.chars().count() == 1
-                            && matches!(c.kind, CandidateKind::Chinese | CandidateKind::Code)
-                    });
+            let (singles, others): (Vec<_>, Vec<_>) = std::mem::take(&mut query.candidates.items)
+                .into_iter()
+                .partition(|c| {
+                    c.text.chars().count() == 1
+                        && matches!(c.kind, CandidateKind::Chinese | CandidateKind::Code)
+                });
             query.candidates.items = singles;
             query.candidates.items.extend(others);
         } else if self.user_word_priority_top && self.aux_filter().is_none() {
@@ -172,15 +177,55 @@ impl Engine {
         // 屏蔽词过滤、备选整句截断、单字首页保底都会抽走前排中文词，把英文块往前顺移；
         // 最后再兜底对齐一次 `[general] english_min_position`，避免设定第 7 位却滑到第 6 位。
         self.place_english(&mut query.candidates.items);
-        // 开启置顶时，精确简码在重排之后插入，仍遵守屏蔽及字集过滤。
-        if self.shortcode_priority {
-            self.insert_shortcodes(&mut query.candidates.items);
+        if self.aux_filter().is_none() && query.syllable_aux.iter().all(Option::is_none) {
+            self.restore_phrase_source_order(
+                &mut query.candidates.items,
+                &query.segmentations,
+                query.tail.is_empty(),
+            );
+            // 用户明确关闭「词库置顶」时保留其正常排序，否则简码在重排之后最高。
+            if self.shortcode_priority {
+                self.insert_shortcodes(&mut query.candidates.items);
+            }
         }
         self.insert_next_marks(&mut query.candidates.items);
+        if let Some(code) = self.aux_filter() {
+            if self.phrase_aux_focus().is_some() {
+                // Other candidate providers or weighting cannot escape the explicit single-position lock.
+                query.candidates.items.retain(|candidate| {
+                    candidate.kind == CandidateKind::Chinese
+                        && self
+                            .phrase_aux_match(
+                                &candidate.text,
+                                candidate.syllables.iter().map(String::as_str),
+                                code,
+                            )
+                            .is_some()
+                });
+                if query.candidates.items.is_empty()
+                    && let Some(original) = self.original_phrase_aux()
+                    && !self
+                        .blocked
+                        .iter()
+                        .any(|word| original.text.contains(word.as_str()))
+                {
+                    query.candidates.items.push(original);
+                }
+            } else if !self.aux_weighting {
+                query.candidates.items.retain(|candidate| {
+                    candidate.kind == CandidateKind::Chinese
+                        && self.matching_code(&candidate.text, code).is_some()
+                });
+            }
+        }
         query.spelled = result::spelling_for(&query.segmentations, query.candidates.items.first());
         // 给输入日志留个摘要：上屏时才知道选了什么，这里才知道看到了什么
         // 九宫格没有切分，拼音取拼音行（首选读到的写法），云联想也用它问
+        let custom_spelling = query.correction.as_ref().is_some_and(|correction| {
+            matches!(correction.edit, crate::correction::Edit::WholeRule { .. })
+        });
         let pinyin = match (&query.correction, &query.typed_display) {
+            (Some(correction), _) if custom_spelling => correction.original.clone(),
             (Some(correction), _) => correction.segmentation.joined("'"),
             (None, Some(display)) if self.nine_key => display.clone(),
             (None, _) => join_marked(&query.segmentations, &query.tail),
@@ -189,6 +234,7 @@ impl Engine {
             scope: self.composition.scope().to_owned(),
             pinyin,
             corrected: query.correction.is_some(),
+            custom_spelling,
             candidates: query
                 .candidates
                 .items
@@ -234,6 +280,11 @@ impl Engine {
                 self.marked_rest(self.composition.rest()),
             )
         };
+        if self.in_rime_choices() {
+            return self
+                .query_rime_punctuation_choices(keys, rest, start)
+                .ok_or(ParseError::NoSegmentation);
+        }
         if self.english_mode {
             return Ok(self.query_english(keys, rest, start));
         }
@@ -273,6 +324,9 @@ impl Engine {
             self.direct_aux_active().then_some(self.aux_gather_key),
         ) {
             return Ok(self.query_raw(keys, rest, start));
+        }
+        if let Some(query) = self.query_custom_spelling(keys, start) {
+            return Ok(query);
         }
         // 形码与拼音是两条平行的管线，在进切分之前分岔。放在这里是为了让 `?` 问字与
         // `-` 直输段仍然先分派出去：形码下 `v` / `u` / `i` 是字根键，模式键已由 `modes()` 让位。

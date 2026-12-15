@@ -1,0 +1,108 @@
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use yima_dictionary::Dictionary;
+
+use super::{AutoWordMode, Candidate, CandidateKind, Engine, USER_WORDS_YAML_FILE};
+
+struct LearningDir(PathBuf);
+
+impl LearningDir {
+    fn new() -> Self {
+        static ID: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "yima-guided-{}-{}",
+            std::process::id(),
+            ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn yaml(&self) -> PathBuf {
+        self.0.join(USER_WORDS_YAML_FILE)
+    }
+}
+
+impl Drop for LearningDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn word(text: &str, syllables: &[&str]) -> Candidate {
+    Candidate {
+        text: text.to_owned(),
+        kind: CandidateKind::Chinese,
+        syllables: syllables.iter().map(|s| (*s).to_owned()).collect(),
+        reading: None,
+        translation: None,
+        aux_code: None,
+    }
+}
+
+fn fixture() -> (Engine, LearningDir) {
+    let dir = LearningDir::new();
+    let mut engine =
+        Engine::new(Dictionary::parse("你\tni\t100\n好\thao\t100\n我\two\t100\n").unwrap());
+    engine.with_user_words_yaml(&dir.0);
+    (engine, dir)
+}
+
+fn type_keys(engine: &mut Engine, keys: &str) {
+    for c in keys.chars() {
+        engine.push(c);
+    }
+}
+
+#[test]
+fn guided_word_saves_the_complete_selection_once_after_multiple_choices() {
+    let (mut engine, dir) = fixture();
+    engine.set_hold_selections(false);
+    type_keys(&mut engine, "wo");
+    assert_eq!(engine.commit(&word("我", &["wo"])), "我");
+    assert!(engine.start_making_word());
+    type_keys(&mut engine, "nihao");
+    let (partial, made) = engine.commit_make_word(&word("你", &["ni"]));
+    assert_eq!(partial, "");
+    assert!(made.is_none());
+    assert!(!dir.yaml().exists());
+    assert!(engine.is_making_word());
+    assert_eq!(engine.composition().text(), "hao");
+    let (commit, made) = engine.commit_make_word(&word("好", &["hao"]));
+    assert_eq!(commit, "你好");
+    assert_eq!(made.unwrap().text, "你好");
+    assert!(!engine.is_making_word());
+    let file = std::fs::read_to_string(dir.yaml()).unwrap();
+    assert_eq!(
+        file.lines()
+            .filter(|line| line.starts_with("你好\t"))
+            .count(),
+        1
+    );
+    assert!(!file.contains("我你"));
+}
+
+#[test]
+fn guided_word_can_be_cancelled_and_never_persists_private_input() {
+    let (mut engine, dir) = fixture();
+    assert!(engine.start_making_word());
+    type_keys(&mut engine, "ni");
+    assert_eq!(engine.take_raw(), "ni");
+    assert!(!engine.is_making_word());
+    assert!(!dir.yaml().exists());
+
+    assert!(engine.start_making_word());
+    engine.set_private(true);
+    assert!(!engine.is_making_word());
+    assert!(!engine.start_making_word());
+    type_keys(&mut engine, "nihao");
+    let (commit, made) = engine.commit_make_word(&word("你好", &["ni", "hao"]));
+    assert_eq!(commit, "你好");
+    assert!(made.is_none());
+    assert!(!dir.yaml().exists());
+
+    engine.set_private(false);
+    engine.set_auto_word_mode(AutoWordMode::Off);
+    assert!(!engine.start_making_word());
+}

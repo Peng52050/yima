@@ -16,6 +16,7 @@ pub enum Feature {
     AuxCode,
     /// 形码，以及用户目录 `schemes/` 里的形码与双拼方案。
     Schemes,
+    SchemeShortcodes,
     /// 五笔连续上屏的自动组词开关与最大词长。
     AutoPhrase,
     /// 中英文切换键。
@@ -101,9 +102,10 @@ pub enum Feature {
 
 impl Feature {
     #[cfg(test)]
-    pub const ALL: [Self; 46] = [
+    pub const ALL: [Self; 47] = [
         Self::AuxCode,
         Self::Schemes,
+        Self::SchemeShortcodes,
         Self::AutoPhrase,
         Self::SwitchKeys,
         Self::SwitchKeyCombos,
@@ -170,6 +172,7 @@ impl Feature {
         match self {
             Self::AuxCode => [Yes, Yes, Todo],
             Self::Schemes => [Yes, Yes, Yes],
+            Self::SchemeShortcodes => [Todo, Yes, Todo],
             Self::AutoPhrase => [Yes, Yes, Yes],
             Self::SwitchKeys => [Yes, Yes, Yes],
             // macOS 只做了单击 Shift，Caps Lock 仍是系统那一套
@@ -232,12 +235,13 @@ impl Feature {
         }
     }
 
-    /// 在 `docs/plan/todo.md` 里的叫法。
+    /// 在 `docs/design/settings-platform-gaps.md` 里的叫法。
     #[cfg(test)]
     pub fn label(self) -> &'static str {
         match self {
             Self::AuxCode => "辅码",
             Self::Schemes => "形码与自定义方案",
+            Self::SchemeShortcodes => "当前方案简码",
             Self::AutoPhrase => "五笔自动组词",
             Self::SwitchKeys => "中英文切换键",
             Self::SwitchKeyCombos => "单击 Ctrl 与 Ctrl + Alt + Space 切换",
@@ -296,6 +300,7 @@ impl Feature {
                 (PageId::Input, "input.import_code_table"),
             ],
             Self::Schemes => &[(PageId::Input, "input.code")],
+            Self::SchemeShortcodes => &[(PageId::Input, "shortcodes.title")],
             Self::AutoPhrase => &[
                 (PageId::Input, "input.auto_phrase"),
                 (PageId::Input, "input.auto_phrase_length"),
@@ -399,12 +404,15 @@ mod tests {
         assert_eq!(Feature::KeyHint.status(Platform::Linux), Status::Planned);
     }
 
-    /// `docs/plan/todo.md` 里「设置项的平台缺口」下的条目与表里的「待实现」一一对应。
+    /// `docs/design/settings-platform-gaps.md` 里「设置项的平台缺口」下的条目与表里的「待实现」一一对应。
     #[test]
-    fn planned_gaps_are_listed_in_todo() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/plan/todo.md");
-        let todo = std::fs::read_to_string(path).unwrap();
-        let listed: Vec<&str> = todo
+    fn planned_gaps_are_documented() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/design/settings-platform-gaps.md"
+        );
+        let gaps = std::fs::read_to_string(path).unwrap();
+        let listed: Vec<&str> = gaps
             .lines()
             .skip_while(|line| !line.contains("设置项的平台缺口"))
             .skip(1)
@@ -424,7 +432,7 @@ mod tests {
             .collect();
         assert_eq!(
             listed, expected,
-            "todo.md 的「设置项的平台缺口」要照 support 表的「待实现」逐条列"
+            "settings-platform-gaps.md 的「设置项的平台缺口」要照 support 表的「待实现」逐条列"
         );
     }
 

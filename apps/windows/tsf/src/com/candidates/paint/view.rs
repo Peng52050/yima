@@ -102,6 +102,12 @@ impl View {
                     frame.translation_pos,
                     frame.english_reading_ipa,
                 );
+                if i == frame.highlight
+                    && frame.windows_candidate_window_visible()
+                    && let Some(index) = frame.phrase_aux_index
+                {
+                    row.mark_phrase_aux(index);
+                }
                 if grid {
                     let labelled =
                         Some(i / frame.columns) == highlight_row && !candidate.text.is_empty();
@@ -113,10 +119,17 @@ impl View {
             })
             .collect();
         self.highlight = frame.highlight;
-        self.footer =
-            (frame.page_count > 1).then(|| format!("{}/{}", frame.page + 1, frame.page_count));
-        self.sentence = frame.sentence.clone();
-        self.notice = frame.notice.clone();
+        self.footer = (frame.windows_candidate_chrome() && frame.page_count > 1)
+            .then(|| format!("{}/{}", frame.page + 1, frame.page_count));
+        self.sentence = frame
+            .windows_candidate_chrome()
+            .then(|| frame.sentence.clone())
+            .flatten();
+        self.notice = if frame.windows_candidate_chrome() {
+            frame.notice.clone()
+        } else {
+            None
+        };
     }
 }
 
@@ -138,9 +151,9 @@ fn window_preedit(frame: &Frame) -> Vec<(String, PreeditKind)> {
 
 #[cfg(test)]
 mod tests {
-    use yima_ipc::{Candidate, CandidateKind, CandidateList};
     use yima_ipc::PreeditMode;
     use yima_ipc::protocol::{Frame, PreeditKind, PreeditSegment};
+    use yima_ipc::{Candidate, CandidateKind, CandidateList};
 
     use super::*;
 
@@ -217,6 +230,51 @@ mod tests {
         assert!(view.footer.is_none());
     }
 
+    #[test]
+    fn phrase_aux_only_decorates_the_highlighted_paint_copy() {
+        let mut frame = Frame {
+            candidates: CandidateList {
+                items: vec![candidate("未来代码"), candidate("甲𠀀丁")],
+            },
+            highlight: 1,
+            phrase_aux_index: Some(1),
+            ..Frame::default()
+        };
+        let mut view = View::default();
+        for (layout, columns) in [
+            (LayoutMode::Vertical, 0),
+            (LayoutMode::Horizontal, 0),
+            (LayoutMode::Horizontal, 2),
+        ] {
+            frame.layout = layout;
+            frame.columns = columns;
+            view.set(&frame);
+            assert_eq!(view.rows[0].text, "未来代码");
+            assert_eq!(view.rows[1].text, "甲〔𠀀〕丁");
+            assert_eq!(
+                view.rows[1].phrase_aux_excerpt().as_deref(),
+                Some("…〔𠀀〕…")
+            );
+            assert_eq!(frame.candidates.items[1].text, "甲𠀀丁");
+        }
+
+        frame.preedit_mode = PreeditMode::Blind;
+        view.set(&frame);
+        assert_eq!(view.rows[1].text, "甲𠀀丁");
+        assert!(view.rows[1].phrase_aux_excerpt().is_none());
+
+        frame.preedit_mode = PreeditMode::Embedded;
+        frame.phrase_aux_index = Some(99);
+        view.set(&frame);
+        assert_eq!(view.rows[1].text, "甲𠀀丁");
+        assert!(view.rows[1].phrase_aux_excerpt().is_none());
+
+        frame.highlight = usize::MAX;
+        frame.phrase_aux_index = Some(0);
+        view.set(&frame);
+        assert_eq!(view.rows[1].text, "甲𠀀丁");
+    }
+
     /// 多页才画页码。
     #[test]
     fn footer_only_shows_on_multiple_pages() {
@@ -228,5 +286,21 @@ mod tests {
         let mut view = View::default();
         view.set(&frame);
         assert_eq!(view.footer.as_deref(), Some("2/3"));
+    }
+    #[test]
+    fn embedded_tsf_projection_keeps_candidates_but_no_top_strip() {
+        let mut f = frame(PreeditMode::Embedded);
+        f.page = 1;
+        f.page_count = 3;
+        f.notice = Some("tip".into());
+        f.sentence = Some("sentence".into());
+        f.candidates.items.push(candidate("泥"));
+        let mut view = View::default();
+        view.set(&f);
+        assert_eq!(view.rows.len(), 1);
+        assert!(view.preedit.is_empty());
+        assert!(view.footer.is_none() && view.sentence.is_none() && view.notice.is_none());
+        f.preedit_mode = PreeditMode::Blind;
+        assert!(!f.windows_candidate_window_visible());
     }
 }

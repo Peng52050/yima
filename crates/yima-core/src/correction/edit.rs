@@ -1,6 +1,12 @@
 /// 一处编辑：把用户敲的串变成纠正后的串。下标是**纠正后**串里的位置（纯 ASCII 小写，字节即字符）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Edit {
+    /// 用户声明的整段替换：仅覆盖整个目标的候选可以消费原始键。
+    WholeRule {
+        original_len: usize,
+        corrected_len: usize,
+    },
+
     /// 原串这一位敲的是 `from`，纠正后换成了别的字母。
     Substitute { index: usize, from: char },
 
@@ -23,6 +29,16 @@ impl Edit {
     /// 消耗掉的原串长度要按这处编辑换算回去。
     pub fn to_original(&self, corrected_len: usize) -> usize {
         match *self {
+            Self::WholeRule {
+                original_len,
+                corrected_len: full,
+            } => {
+                if corrected_len >= full {
+                    original_len
+                } else {
+                    0
+                }
+            }
             Self::Substitute { .. } | Self::Transpose { .. } => corrected_len,
             // 多敲的字母紧贴在消耗掉的部分后面时一并吃掉，别把它留给下一段
             Self::Delete { index, .. } if index <= corrected_len => corrected_len + 1,
@@ -37,7 +53,7 @@ impl Edit {
     pub fn touches_last_letter(&self, corrected_len: usize) -> bool {
         match *self {
             Self::Substitute { index, .. } | Self::Insert { index } => index + 1 == corrected_len,
-            Self::Delete { .. } | Self::Transpose { .. } => false,
+            Self::Delete { .. } | Self::Transpose { .. } | Self::WholeRule { .. } => false,
         }
     }
 
@@ -46,7 +62,7 @@ impl Edit {
         match *self {
             Self::Substitute { index, from } => Some((index, from.to_string())),
             Self::Delete { index, removed } => Some((index, removed.to_string())),
-            Self::Insert { .. } => None,
+            Self::Insert { .. } | Self::WholeRule { .. } => None,
             Self::Transpose {
                 index,
                 first,

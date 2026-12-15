@@ -15,8 +15,9 @@ use async_openai::types::chat::{
     ChatCompletionRequestUserMessage, CreateChatCompletionRequestArgs,
     CreateChatCompletionResponse, FinishReason, ReasoningEffort,
 };
-use yima_core::PredictionRequest;
 use reqwest::header::{HeaderMap, HeaderValue};
+use tracing::instrument::WithSubscriber;
+use yima_core::PredictionRequest;
 
 use crate::config::PredictConfig;
 use crate::error::PredictError;
@@ -67,14 +68,21 @@ pub struct ChatClient {
 }
 
 impl ChatClient {
-    pub fn new(config: &PredictConfig, api_key: String) -> Self {
+    pub fn new(config: &PredictConfig, api_key: String) -> Result<Self, PredictError> {
         install_crypto_provider();
+        let mut endpoint =
+            PredictConfig::endpoint(&config.base_url).ok_or(PredictError::ConnectionUnavailable)?;
+        if endpoint.host_str() == Some("localhost.") {
+            endpoint
+                .set_host(Some("localhost"))
+                .map_err(|_| PredictError::ConnectionUnavailable)?;
+        }
         let openai = OpenAIConfig::new()
-            .with_api_base(config.base_url.trim_end_matches('/'))
+            .with_api_base(endpoint.as_str().trim_end_matches('/'))
             .with_api_key(api_key);
-        Self {
+        Ok(Self {
             client: Client::with_config(openai)
-                .with_http_service(ReqwestService::new(http_client(&config.base_url))),
+                .with_http_service(ReqwestService::new(http_client(&endpoint)?)),
             model: config.model.clone(),
             timeout: Duration::from_millis(config.timeout_ms),
             reasoning_effort: parse_reasoning_effort(&config.reasoning_effort),
@@ -82,7 +90,7 @@ impl ChatClient {
             reply_format: Arc::new(AtomicU8::new(ReplyFormat::JsonObject.index())),
             parameters: Arc::default(),
             usage_path: None,
-        }
+        })
     }
 
     pub fn with_usage(mut self, path: Option<PathBuf>) -> Self {
@@ -92,7 +100,7 @@ impl ChatClient {
 
     pub async fn complete(&self, request: &PredictionRequest) -> Result<Reply, PredictError> {
         let user = prompt::user_prompt(request);
-        tracing::debug!(sequence = request.sequence, %user, "联想请求");
+        tracing::debug!(sequence = request.sequence, "Sending cloud request");
         let content = self
             .chat(
                 prompt::system_prompt(request),
@@ -127,14 +135,14 @@ impl ChatClient {
                     if rejects_thinking_control(&error) && strip_thinking_params(&mut body) =>
                 {
                     self.parameters.disable_thinking();
-                    tracing::info!(model = %self.model, error = %error, "模型拒绝关思考，去掉该参数重试");
+                    tracing::info!(model = %self.model, "Model rejected thinking controls; retrying without them");
                 }
                 // 接口不认这一级的 response_format（LM Studio 不认 json_object）：降一级重试并记住
                 Err(PredictError::Api(error))
                     if format.fallback().is_some() && reply::rejects_reply_format(&error) =>
                 {
                     let next = format.fallback().unwrap_or(format);
-                    tracing::info!(model = %self.model, error = %error, from = ?format, to = ?next, "接口不认这种回复格式，降一级重试");
+                    tracing::info!(model = %self.model, from = ?format, to = ?next, "接口不认这种回复格式，降一级重试");
                     format = next;
                     format.apply(&mut body, schema);
                     self.reply_format.store(format.index(), Ordering::Relaxed);
@@ -178,8 +186,10 @@ impl ChatClient {
         if let Some(path) = &self.usage_path {
             ApiUsageStats::record_request(path);
         }
+        // SDK 的错误日志可能包含服务端回显的请求内容，禁止在底层网络任务中输出。
         let response =
             tokio::time::timeout(self.timeout, self.client.chat().create_byot(body.clone()))
+                .with_subscriber(tracing::subscriber::NoSubscriber::new())
                 .await
                 .map_err(|_| PredictError::Timeout(self.timeout.as_millis() as u64))
                 .and_then(|result| result.map_err(PredictError::from));
@@ -189,9 +199,9 @@ impl ChatClient {
         response
     }
 
-    /// 从原始响应里取正文；空正文时把原始响应记进日志，方便排查思考占满预算、模型名不对这类问题。
+    /// 从响应里取正文；不将服务端返回的文字写入日志。
     fn parse_content(&self, raw: serde_json::Value) -> Result<String, PredictError> {
-        let response = chat_response(raw.clone())?;
+        let response = chat_response(raw)?;
         let cut_off = response
             .choices
             .iter()
@@ -204,15 +214,13 @@ impl ChatClient {
             )
             .find_map(|choice| choice.message.content.filter(|c| !c.trim().is_empty()))
             .ok_or_else(|| {
-                // 正文为空时原因五花八门（思考占满额度、模型名不对、接口字段不标准），留下原始响应才查得了
-                tracing::warn!(model = %self.model, response = %truncated(&raw), "接口回复里没有正文");
+                tracing::warn!(model = %self.model, "Cloud reply had no usable text");
                 if cut_off {
                     PredictError::BudgetExhausted
                 } else {
                     PredictError::EmptyReply
                 }
             })?;
-        tracing::debug!(%content, "模型回复");
         Ok(reply::unfenced(&content).to_owned())
     }
 }
@@ -245,17 +253,6 @@ fn chat_response(
         }
     }
     serde_json::from_value(raw)
-}
-
-/// 日志里的原始响应最多留这么多字符。
-const LOGGED_RESPONSE_CHARS: usize = 2000;
-
-fn truncated(response: &serde_json::Value) -> String {
-    let text = response.to_string();
-    match text.char_indices().nth(LOGGED_RESPONSE_CHARS) {
-        Some((end, _)) => format!("{}…", &text[..end]),
-        None => text,
-    }
 }
 
 /// 各家关思考的参数不一样，严格的接口遇到不认识的参数会报 400，所以按接口地址只发对的那个。
@@ -356,19 +353,27 @@ fn thinking_error(message: &str) -> async_openai::error::OpenAIError {
     })
 }
 
-/// 按接口地址决定 HTTP 客户端：OpenCode 带上它要求的会话头，其他服务用默认客户端。
-/// 头装不上（理论上不会）就退回默认客户端，请求照发，让服务端的报错说明问题。
-fn http_client(base_url: &str) -> reqwest::Client {
-    let builder = client_builder();
+/// 固定本机域名的解析，禁止把原文或密钥重定向到另一个端点。
+fn http_client(endpoint: &reqwest::Url) -> Result<reqwest::Client, PredictError> {
+    let builder = client_builder().redirect(reqwest::redirect::Policy::none());
+    let builder = if PredictConfig::is_loopback(endpoint) {
+        builder
+            .no_proxy()
+            .resolve("localhost", (std::net::Ipv4Addr::LOCALHOST, 0).into())
+    } else {
+        builder
+    };
     let builder = match HeaderValue::from_str(&SESSION_ID) {
-        Ok(value) if is_opencode(base_url) => {
+        Ok(value) if is_opencode(endpoint.as_str()) => {
             let mut headers = HeaderMap::new();
             headers.insert(OPENCODE_SESSION_HEADER, value);
             builder.default_headers(headers)
         }
         _ => builder,
     };
-    builder.build().unwrap_or_default()
+    builder
+        .build()
+        .map_err(|_| PredictError::ConnectionUnavailable)
 }
 
 /// 只开 `rustls` 时，进程级的缺省加密实现要先装上：async-openai 的 `Client::with_config` 会先建一个缺省的 reqwest Client
@@ -489,7 +494,7 @@ mod tests {
     /// 回归 #287 Bug 1：温度上到线上不能带 f32→f64 的精度尾巴。
     #[test]
     fn temperature_is_sent_with_at_most_two_decimals() {
-        let client = ChatClient::new(&PredictConfig::default(), "key".to_owned());
+        let client = ChatClient::new(&PredictConfig::default(), "key".to_owned()).unwrap();
         let body = client.request_body("s", "u", 10).unwrap();
         assert_eq!(body["temperature"].as_f64(), Some(0.3), "值应等于 0.3");
         assert_eq!(
@@ -561,11 +566,16 @@ mod tests {
     #[test]
     fn opencode_client_sends_the_session_header() {
         assert_eq!(
-            header_seen_by_server(http_client("https://opencode.ai/zen/go/v1")),
+            header_seen_by_server(
+                http_client(&reqwest::Url::parse("https://opencode.ai/zen/go/v1").unwrap())
+                    .unwrap()
+            ),
             Some(SESSION_ID.clone())
         );
         assert_eq!(
-            header_seen_by_server(http_client("https://api.deepseek.com")),
+            header_seen_by_server(
+                http_client(&reqwest::Url::parse("https://api.deepseek.com").unwrap()).unwrap()
+            ),
             None
         );
     }

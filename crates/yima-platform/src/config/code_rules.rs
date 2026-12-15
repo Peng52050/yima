@@ -76,38 +76,42 @@ impl CodeRules {
     }
 
     pub fn empty_action_value(&self) -> Option<EmptyCodeAction> {
-        self.empty_action
-            .as_deref()
-            .map(EmptyCodeAction::parse_str)
+        self.empty_action.as_deref().map(EmptyCodeAction::parse_str)
     }
 
     pub fn ding_rule(&self) -> DingRule {
-        let def = DingRule::default();
+        let mut base = DingRule::default();
+        if let Some(category) = self.ding_category.as_deref() {
+            base.pattern = yima_core::DingCategory::parse_str(category)
+                .default_pattern()
+                .to_owned();
+        }
+        self.apply_ding_rule(base)
+    }
+
+    /// 只用显式字段覆盖方案；未配置的项沿用方案原规则。
+    pub fn apply_ding_rule(&self, base: DingRule) -> DingRule {
         let category = self
             .ding_category
             .as_deref()
             .map(yima_core::DingCategory::parse_str)
-            .unwrap_or(def.category);
+            .unwrap_or(base.category);
+        let configured = |value: &Option<String>| {
+            value
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_owned)
+        };
         DingRule {
             category,
-            major_keys: self
-                .ding_major_keys
-                .clone()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(def.major_keys),
-            minor_keys: self
-                .ding_minor_keys
-                .clone()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(def.minor_keys),
-            pattern: self
-                .ding_pattern
-                .clone()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| category.default_pattern().to_owned()),
-            unique_auto_commit_len: self.unique_auto_commit_len.unwrap_or(0),
-            no_conflict_top: self.no_conflict_top.unwrap_or(false),
-            forbid_minor_start: self.forbid_minor_start.unwrap_or(false),
+            major_keys: configured(&self.ding_major_keys).unwrap_or(base.major_keys),
+            minor_keys: configured(&self.ding_minor_keys).unwrap_or(base.minor_keys),
+            pattern: configured(&self.ding_pattern).unwrap_or(base.pattern),
+            unique_auto_commit_len: self
+                .unique_auto_commit_len
+                .unwrap_or(base.unique_auto_commit_len),
+            no_conflict_top: self.no_conflict_top.unwrap_or(base.no_conflict_top),
+            forbid_minor_start: self.forbid_minor_start.unwrap_or(base.forbid_minor_start),
         }
         .normalized()
     }

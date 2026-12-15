@@ -71,7 +71,10 @@ impl Router {
 
     /// 在后台线程加载模型；没有模型文件就什么都不做。
     fn load_local_model(&mut self) {
-        if self.model_loader.is_some() || self.engine.has_sentence_scorer() {
+        if self.engine.uses_shape_only()
+            || self.model_loader.is_some()
+            || self.engine.has_sentence_scorer()
+        {
             return;
         }
         let Some(path) = &self.model_path else {
@@ -215,8 +218,7 @@ mod tests {
 
     #[test]
     fn user_tongbian_precedes_bundled_and_zhiwei_is_ignored() {
-        let root =
-            std::env::temp_dir().join(format!("yima-model-choice-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("yima-model-choice-{}", std::process::id()));
         let user = root.join("user");
         let bundled = root.join("bundled");
         let _ = std::fs::remove_dir_all(&root);

@@ -51,13 +51,13 @@ mod tests {
     fn lists_every_builtin_theme_with_the_default_first() {
         let themes = themes();
         assert_eq!(themes.len(), Theme::builtins().len());
-        assert_eq!(themes[0].id, "yima");
+        assert_eq!(themes[0].id, Theme::light().id());
         assert!(themes.iter().any(|theme| theme.id == "sakura"));
     }
 
     #[test]
     fn unknown_theme_falls_back_to_the_default() {
-        assert_eq!(theme("nope", false).id(), "yima");
+        assert_eq!(theme("nope", false).id(), Theme::light().id());
         assert_eq!(theme("wechat", true).id(), "wechat");
     }
 
@@ -67,8 +67,14 @@ mod tests {
         assert_eq!(text_sizes(&theme, 1.0), TextSizes::default());
         assert_eq!(text_sizes(&theme, f32::NAN), TextSizes::default());
         let sizes = text_sizes(&theme, 1.25);
-        assert_eq!(sizes.candidate, Some(16.0 * 1.25));
-        assert_eq!(sizes.annotation, Some(12.0 * 1.25));
+        assert_eq!(
+            sizes.candidate,
+            Some(theme.theme_size("candidate").unwrap() * 1.25)
+        );
+        assert_eq!(
+            sizes.annotation,
+            Some(theme.theme_size("annotation").unwrap() * 1.25)
+        );
     }
 
     #[test]

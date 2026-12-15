@@ -3,9 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
+use windows_reactor::*;
 use yima_dictionary::Dictionary;
 use yima_platform::extra_dictionaries;
-use windows_reactor::*;
 
 use crate::panel::controls::{check_row, entry_title, note, page, repo_resource};
 use crate::panel::{Message, Settings};
@@ -201,12 +201,8 @@ pub(crate) fn import(settings: &mut Settings) {
         sources.len() - succeeded
     );
     if disabled != settings.config.dictionaries.disabled
-        && let Err(error) = yima_platform::Config::set_array(
-            &settings.path,
-            "dictionaries",
-            "disabled",
-            &disabled,
-        )
+        && let Err(error) =
+            yima_platform::Config::set_array(&settings.path, "dictionaries", "disabled", &disabled)
     {
         results.push(format!(
             "自动启用失败：{error}。此前关闭的词库需手动勾选启用。"

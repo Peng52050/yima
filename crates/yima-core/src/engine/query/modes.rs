@@ -211,9 +211,12 @@ impl Engine {
                     CHAIZI_LIMIT,
                 );
                 if merged_chaizi.is_empty()
-                    && body
-                        .bytes()
-                        .all(|b| matches!(b, b'h' | b'p' | b's' | b'n' | b'z' | b'H' | b'P' | b'S' | b'N' | b'Z'))
+                    && body.bytes().all(|b| {
+                        matches!(
+                            b,
+                            b'h' | b'p' | b's' | b'n' | b'z' | b'H' | b'P' | b'S' | b'N' | b'Z'
+                        )
+                    })
                 {
                     merged_chaizi = self.external_reverse_candidates(
                         crate::ReverseCategory::Stroke,

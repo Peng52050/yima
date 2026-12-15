@@ -30,6 +30,12 @@ pub(crate) struct UpdateSession {
     /// 组句状态。
     shared: Rc<Shared>,
 
+    /// 只允许原焦点的编辑回调更新隐私状态。
+    focus_epoch: u64,
+
+    /// 只有主动给原文档的失焦原文提交可以在焦点更替后完成。
+    focus_loss: bool,
+
     /// 本次要落定上屏的文本。
     commit: Option<String>,
 
@@ -42,13 +48,23 @@ pub(crate) struct UpdateSession {
 
 impl ITfEditSession_Impl for UpdateSession_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
+        if !(self
+            .shared
+            .privacy_context_current(&self.context, self.focus_epoch)
+            || self.focus_loss
+                && self
+                    .shared
+                    .focus_loss_context_current(&self.context, self.focus_epoch))
+        {
+            return Ok(());
+        }
         // 从框架的 C++ 调进来：panic 不能越过 FFI。
         let result = catch_unwind(AssertUnwindSafe(|| {
             apply(
                 &self.shared,
                 &self.engine,
                 &self.context,
-                ec,
+                (ec, self.focus_epoch),
                 self.commit.as_deref(),
                 &self.preedit,
                 self.caret,
@@ -81,10 +97,33 @@ pub(crate) fn request_update(
     let session = UpdateSession {
         context: context.clone(),
         engine,
+        focus_epoch: shared.focus_epoch(),
         shared,
+        focus_loss: false,
         commit,
         preedit,
         caret,
+    };
+    request(context, client_id, session.into(), TF_ES_READWRITE)
+}
+
+/// 失焦的原文只交回原 TSF 文档上下文，不模拟按键，不更新新焦点的组句/私密状态。
+pub(crate) fn request_focus_loss_commit(
+    context: &ITfContext,
+    client_id: u32,
+    engine: SharedClient,
+    shared: Rc<Shared>,
+    commit: Option<String>,
+) -> Result<()> {
+    let session = UpdateSession {
+        context: context.clone(),
+        engine,
+        focus_epoch: shared.focus_epoch(),
+        shared,
+        focus_loss: true,
+        commit,
+        preedit: String::new(),
+        caret: None,
     };
     request(context, client_id, session.into(), TF_ES_READWRITE)
 }
@@ -94,11 +133,18 @@ pub(crate) fn request_update(
 struct PairBackspaceSession {
     context: ITfContext,
     shared: Rc<Shared>,
+    focus_epoch: u64,
     pair: (char, char),
 }
 
 impl ITfEditSession_Impl for PairBackspaceSession_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
+        if !self
+            .shared
+            .privacy_context_current(&self.context, self.focus_epoch)
+        {
+            return Ok(());
+        }
         let result = catch_unwind(AssertUnwindSafe(|| {
             apply_pair_backspace(&self.shared, &self.context, ec, self.pair)
         }));
@@ -125,6 +171,7 @@ pub(crate) fn request_pair_backspace(
 ) -> Result<()> {
     let session = PairBackspaceSession {
         context: context.clone(),
+        focus_epoch: shared.focus_epoch(),
         shared,
         pair,
     };

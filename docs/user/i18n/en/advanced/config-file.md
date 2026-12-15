@@ -86,6 +86,8 @@ The `[predict]` section corresponds to 设置 → 云服务 (Settings → Cloud 
 ```toml
 [predict]
 enabled = true
+translation_enabled = false
+local_service_enabled = false
 base_url = "https://api.deepseek.com"
 model = "deepseek-v4-flash"
 api_key = "your API key"

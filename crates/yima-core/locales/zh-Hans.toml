@@ -19,6 +19,7 @@ hongkong_short = "香港"
 standard_short = "通用"
 
 [phrases]
+auto_code = "未填写输入码时，只能为字表已收录且全拼不超过 32 键的纯汉字短语自动生成。请填写输入码。"
 position = "候选位置须为 1–9"
 weight = "权重须为 {min}–{max} 的整数"
 code = "输入码须为 1–{max} 个小写英文字母，不能带数字（数字键用来选候选）"
@@ -38,3 +39,9 @@ translate_waiting = "翻译中…"
 translate_ready = "回车上屏"
 translate_failed = "没翻译出来，按回车重试"
 translate_placeholder = "在这里打要翻译的话"
+
+[code_word_edit]
+removed = "已删除造词「{text}」[{code}]；不改输入，再按同一键撤销。"
+restored = "已恢复造词「{text}」[{code}]。"
+remove_failed = "这条造词未删除。词表可能只读、已变更或存在同词多条记录。"
+restore_failed = "无法撤销：词表可能只读或已变更。"

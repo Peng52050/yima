@@ -106,17 +106,31 @@ impl Engine {
     /// 最后是段里开头一截是这个音节的前缀（简拼，长的在前）。
     fn syllable_steps(&self, rest: &str, syllable: &str) -> Vec<(usize, bool)> {
         let mut steps = Vec::new();
+        let options = self.spelling_options();
         // 整段就是这个音节的模糊音变体时先吃满：`qing` 选 勤（qin）不能只吃 `qin` 把 `g` 留下
         if self.fuzzy.is_variant(rest, syllable) {
             steps.push((rest.len(), false));
         }
         let exact = rest.get(..syllable.len()).is_some_and(|typed| {
+            let canonical = yima_dictionary::canonical_syllable(typed);
             typed == syllable
-                || yima_dictionary::canonical_syllable(typed)
-                    == yima_dictionary::canonical_syllable(syllable)
+                || ((options.uv_equivalence || typed == canonical)
+                    && canonical == yima_dictionary::canonical_syllable(syllable))
         });
         if exact {
             steps.push((syllable.len(), false));
+        }
+        // Accepted aliases consume the original input bytes without recording a typo.
+        let target = yima_dictionary::canonical_syllable(syllable);
+        let alias = options
+            .tolerant_matches(rest)
+            .filter(|(_, canonical)| yima_dictionary::canonical_syllable(canonical) == target)
+            .map(|(len, _)| len)
+            .last();
+        if let Some(len) = alias
+            && !steps.contains(&(len, false))
+        {
+            steps.push((len, false));
         }
         // 没打完排在变体前面：`shijia` 选 时间 是 jian 没敲完，不是把 jian 敲成了 jia
         if !rest.is_empty() && rest.len() < syllable.len() && syllable.starts_with(rest) {

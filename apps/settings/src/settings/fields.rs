@@ -8,6 +8,22 @@ use crate::i18n::{tr, tr_args};
 use crate::message::FieldId;
 
 impl Settings {
+    /// 方案实表描述优先铺底，配置仅覆盖显式填写的字段。
+    fn current_ding_rule(&self) -> yima_core::DingRule {
+        let Some(id) = self.config.general.code() else {
+            return yima_core::DingRule::default();
+        };
+        let base = self
+            .library
+            .code_schemes
+            .iter()
+            .find(|entry| entry.id == id)
+            .map_or_else(yima_core::DingRule::default, |entry| {
+                entry.ding_rule.clone()
+            });
+        self.config.code_rules(&id).apply_ding_rule(base)
+    }
+
     pub(super) fn with_fields(mut self) -> Self {
         for id in FieldId::ALL {
             self.reset_field(id);
@@ -39,24 +55,9 @@ impl Settings {
             FieldId::MarkerAiWord => self.config.super_comment.ai_word_marker.clone(),
             FieldId::MarkerCustomPhrase => self.config.super_comment.custom_phrase_marker.clone(),
             FieldId::MarkerSentence => self.config.super_comment.sentence_marker.clone(),
-            FieldId::DingMajorKeys => self
-                .config
-                .general
-                .code()
-                .map(|id| self.config.code_rules(&id).ding_rule().major_keys)
-                .unwrap_or_else(|| yima_core::DingRule::default().major_keys),
-            FieldId::DingMinorKeys => self
-                .config
-                .general
-                .code()
-                .map(|id| self.config.code_rules(&id).ding_rule().minor_keys)
-                .unwrap_or_else(|| yima_core::DingRule::default().minor_keys),
-            FieldId::DingPattern => self
-                .config
-                .general
-                .code()
-                .map(|id| self.config.code_rules(&id).ding_rule().pattern)
-                .unwrap_or_else(|| yima_core::DingRule::default().pattern),
+            FieldId::DingMajorKeys => self.current_ding_rule().major_keys,
+            FieldId::DingMinorKeys => self.current_ding_rule().minor_keys,
+            FieldId::DingPattern => self.current_ding_rule().pattern,
             FieldId::SuperTipsCommitKey => self.config.super_tips.commit_key.clone(),
             FieldId::ReverseStrokePrefix => self.config.reverse_lookup.stroke_prefix.clone(),
             FieldId::ReverseShapePrefix => self.config.reverse_lookup.shape_prefix.clone(),
@@ -84,7 +85,12 @@ impl Settings {
                     _ => &self.config.predict.model,
                 };
                 if !text.is_empty() && text != *current {
-                    self.write("predict", id.key(), text);
+                    self.write_many([
+                        ("predict", id.key(), text.into()),
+                        ("predict", "enabled", false.into()),
+                        ("predict", "translation_enabled", false.into()),
+                        ("predict", "local_service_enabled", false.into()),
+                    ]);
                 }
             }
             // 只留会转全角的标点，存下来的就是生效的
@@ -208,13 +214,17 @@ impl Settings {
                 let Some(scheme_id) = self.config.general.code() else {
                     return;
                 };
-                let mut proposed = self.config.code_rules(&scheme_id).ding_rule();
+                let current = self.current_ding_rule().normalized();
+                let mut proposed = current.clone();
                 match id {
                     FieldId::DingMajorKeys => proposed.major_keys = text,
                     FieldId::DingMinorKeys => proposed.minor_keys = text,
                     _ => proposed.pattern = text,
                 }
                 let norm = proposed.normalized();
+                if norm == current {
+                    return;
+                }
                 match norm.validate() {
                     Ok(()) => {
                         let value = match id {
@@ -240,10 +250,13 @@ impl Settings {
                         if c == p0 || c == p1 {
                             self.notice = Some((
                                 "super_tips",
-                                format!("已保存 {c}，但与当前翻页键 [{p0}{p1}] 冲突（翻页优先），建议换用非翻页键"),
+                                format!(
+                                    "已保存 {c}，但与当前翻页键 [{p0}{p1}] 冲突（翻页优先），建议换用非翻页键"
+                                ),
                             ));
                         } else {
-                            self.notice = Some(("super_tips", format!("Super Tips 快捷上屏键已设为 {c}")));
+                            self.notice =
+                                Some(("super_tips", format!("Super Tips 快捷上屏键已设为 {c}")));
                         }
                     }
                     _ => {
@@ -265,10 +278,8 @@ impl Settings {
                         _ => "z",
                     };
                     self.write("reverse_lookup", id.key(), fallback);
-                    self.notice = Some((
-                        "reverse_lookup",
-                        format!("已恢复默认反查前缀：{fallback}"),
-                    ));
+                    self.notice =
+                        Some(("reverse_lookup", format!("已恢复默认反查前缀：{fallback}")));
                 } else if !norm.chars().all(|c| c.is_ascii_graphic()) {
                     self.notice = Some((
                         "reverse_lookup",
@@ -276,10 +287,7 @@ impl Settings {
                     ));
                 } else {
                     self.write("reverse_lookup", id.key(), norm.as_str());
-                    self.notice = Some((
-                        "reverse_lookup",
-                        format!("反查前缀已设为：{norm}"),
-                    ));
+                    self.notice = Some(("reverse_lookup", format!("反查前缀已设为：{norm}")));
                 }
             }
             FieldId::DownloadCustomMirror => {

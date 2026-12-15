@@ -41,6 +41,9 @@ pub struct Interact<M> {
     /// 秘密输入（API 密钥这类）：聚焦时宿主关掉输入法，键按原始键走，不让输入法组字并上报。
     pub(super) secret: bool,
 
+    /// 保持明文显示，但宿主不启用输入法。
+    pub(super) raw_keys: bool,
+
     /// 滚动区：被滚动的内容节点（元素自己是视口）。
     pub(super) scroll_content: Option<NodeId>,
 
@@ -76,6 +79,7 @@ impl<M> Interact<M> {
             autofocus: false,
             disabled: false,
             secret: false,
+            raw_keys: false,
             scroll_content: None,
             scroll_obscured: 0.0,
             scrollbar: None,
@@ -172,6 +176,14 @@ impl<M> Interact<M> {
     /// 打的键以原始键形式交给字段，贴秘密内容请用粘贴。跟着 [`Self::on_text`] 一起设。
     pub fn secret(self, secret: bool) -> Self {
         Self { secret, ..self }
+    }
+
+    /// 拿到焦点时关闭系统输入法；不改变字段内容或密文规则。
+    pub fn raw_keys(self, on: bool) -> Self {
+        Self {
+            raw_keys: on,
+            ..self
+        }
     }
 
     /// 元素是滚动区的视口，`content` 是里面被滚动的内容：滚轮在它上面时滚它，滚动位置按元素的 key 记。

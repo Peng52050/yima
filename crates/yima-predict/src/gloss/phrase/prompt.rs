@@ -1,8 +1,8 @@
 //! 整段翻译（生词本的时间线）的提示词与回复解析：一批上屏的中文，各翻成学习语言的自然说法。
 
-use yima_core::{Encounter, Language};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use yima_core::{Encounter, Language};
 
 use crate::gloss::prompt::is_kana;
 use crate::reply::{self, ReplySchema};

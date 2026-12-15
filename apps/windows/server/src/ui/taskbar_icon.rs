@@ -32,8 +32,7 @@ pub(super) fn sync() {
 }
 
 fn path() -> Option<PathBuf> {
-    std::env::var_os("ProgramData")
-        .map(|base| PathBuf::from(base).join("Yima").join("yima.ico"))
+    std::env::var_os("ProgramData").map(|base| PathBuf::from(base).join("Yima").join("yima.ico"))
 }
 
 /// 与 DLL 画「中 / 英」图标同一个判断：`SystemUsesLightTheme = 1` 是浅色任务栏，读不到按深色。

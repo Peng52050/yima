@@ -12,7 +12,7 @@ use super::Router;
 
 impl Router {
     /// 缓冲变化后：按 Engine 状态重建 [`Composed`]，发一次云联想请求，归零高亮与整句补全。
-    pub(super) fn recompose(&mut self, surrounding: Option<SurroundingText>) {
+    pub(super) fn recompose(&mut self, _legacy_surrounding: Option<SurroundingText>) {
         self.highlight = 0;
         self.navigated = false;
         self.sentence = None;
@@ -36,7 +36,7 @@ impl Router {
                     && self.engine.prediction_enabled()
                     && self.prediction_context_active()
                 {
-                    self.engine.request_prediction(surrounding, layout.local());
+                    self.engine.request_prediction(None, layout.local());
                 }
                 Composed::Candidates {
                     preedit,
@@ -73,11 +73,11 @@ impl Router {
         }
     }
 
-    /// 显式按需联想：跳过停键等待，用同一份应用上下文；记序号供结果布局匹配。
+    /// 显式按需联想：跳过停键等待，只用本段组句；记序号供结果布局匹配。
     /// 返回是否真的发出了请求。
     pub(super) fn request_manual_prediction(
         &mut self,
-        surrounding: Option<SurroundingText>,
+        _legacy_surrounding: Option<SurroundingText>,
     ) -> bool {
         if !self.config.cloud_enabled || !self.engine.prediction_enabled() {
             return false;
@@ -90,9 +90,7 @@ impl Router {
         else {
             return false;
         };
-        *manual_sequence = self
-            .engine
-            .request_manual_prediction(surrounding, layout.local());
+        *manual_sequence = self.engine.request_manual_prediction(None, layout.local());
         manual_sequence.is_some()
     }
 
@@ -255,6 +253,7 @@ impl Router {
                 panel_text_box: false,
                 syllable_jump_mask: 0,
                 differs: Vec::new(),
+                ..Frame::default()
             },
             Some(Composed::Candidates {
                 preedit,
@@ -314,6 +313,7 @@ impl Router {
                     panel_text_box: false,
                     syllable_jump_mask: 0,
                     differs: Vec::new(),
+                    ..Frame::default()
                 }
             }
         }

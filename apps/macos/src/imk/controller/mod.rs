@@ -543,10 +543,7 @@ impl YimaInputController {
             && let Some(mark) = host::with(|h| {
                 (!h.english_mode() && h.engine.is_zhuyin_mode())
                     .then(|| {
-                        yima_core::zhuyin::punctuation_for(
-                            ch,
-                            h.engine.full_width_punctuation(),
-                        )
+                        yima_core::zhuyin::punctuation_for(ch, h.engine.full_width_punctuation())
                     })
                     .flatten()
             })

@@ -8,9 +8,10 @@ use yima_core::Language;
 /// 用户目录下放下载释义表的子目录。
 pub const DOWNLOADED_DIR: &str = "glossaries";
 
-/// 某语言下载释义表的位置（不管文件在不在）：`<用户目录>/glossaries/glossary-<语言>.qj`。
+/// 某语言下载释义表的位置。优先现有的 `.ym`，否则返回发布清单约定的旧路径。
 pub fn downloaded_glossary(user_dir: &Path, language: Language) -> PathBuf {
-    user_dir
+    let legacy = user_dir
         .join(DOWNLOADED_DIR)
-        .join(format!("glossary-{}.qj", language.code()))
+        .join(format!("glossary-{}.qj", language.code()));
+    yima_format::find_compatible_file(&legacy).unwrap_or(legacy)
 }

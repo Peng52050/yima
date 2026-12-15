@@ -51,17 +51,19 @@ In password fields, and in input fields an app declares private (such as a brows
 - nothing is sent to AI services;
 - in password fields no candidates are shown and keys go straight to the app.
 
+On Windows, Yima treats input as private unless the app supplies a recognized input scope. Offline typing still works. When an app explicitly disables keyboard handling, TSF passes keys through. Temporary unregistered mode cannot reliably identify input scopes, so it always uses private mode. Avoid using Yima for passwords in that mode.
+
 Whether private input fields are recognized on Linux depends on the app and the Fcitx version; see [Linux](../platforms/linux.md#Differences-from-the-desktop-versions).
 
 ## Input log
 
-On by default in betas. Each commit records one line on your device: the keys, how the pinyin was segmented, the first page of candidates you saw, which one you picked, how many pages you turned, how long it took from the first key to the commit, and which app you were in.
+Off by default. When enabled, each commit records one line on your device: the keys, how the pinyin was segmented, the first page of candidates you saw, which one you picked, how many pages you turned, how long it took from the first key to the commit, and which app you were in.
 A few other kinds of events get a line each: typing something different after Backspace while typing pinyin, punctuation and Enter typed directly when you weren't typing pinyin, candidates and sentences from AI, switching apps, and the input method starting.
 It contains only what you typed through Yima, not text already in the app, and nothing from password fields or private input fields.
 
 It's stored only on your device, to check offline how well candidates are ranked, and is never sent to anyone automatically.
 
-- Turn it off: turn off 记录输入日志 (Record input log) under 设置 → 高级 (Settings → Advanced).
+- To turn it on or off, use 记录输入日志 (Record input log) under 设置 → 高级 (Settings → Advanced). An explicit existing setting is preserved.
 - Clear it: 清空输入日志 (Clear input log) on the same page; it needs two clicks to confirm.
 - During testing, if you're willing to share this file with the author, it helps a lot with improving candidate ranking; it's entirely voluntary.
 

@@ -131,7 +131,11 @@ fn run_popup(owner: HWND, state: &IndicatorMenu) -> Option<StatusEvent> {
     }
     items.push(Some((ID_SETTINGS, "设置…", MENU_ITEM_FLAGS(0))));
     items.push(None);
-    items.push(Some((ID_RESTART_SERVER, "重启算法服务", MENU_ITEM_FLAGS(0))));
+    items.push(Some((
+        ID_RESTART_SERVER,
+        "重启算法服务",
+        MENU_ITEM_FLAGS(0),
+    )));
     items.push(Some((ID_EXIT_SERVER, "退出算法服务", MENU_ITEM_FLAGS(0))));
 
     let menu = unsafe { CreatePopupMenu() }.ok()?;

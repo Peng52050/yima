@@ -13,11 +13,11 @@ use objc2_app_kit::{
     NSTableColumn, NSTableView, NSTextField, NSTextView, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_foundation::{NSIndexSet, NSPoint, NSRect, NSSize, NSString};
+use std::cell::{Cell, RefCell};
+use table::PhraseTableSource;
 use yima_core::CustomPhrase;
 use yima_core::custom_phrase::{DEFAULT_WEIGHT, parse_weight};
 use yima_platform::Config;
-use std::cell::{Cell, RefCell};
-use table::PhraseTableSource;
 
 pub struct PhrasesPage {
     /// 常驻规则列表。

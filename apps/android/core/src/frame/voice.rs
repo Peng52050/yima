@@ -1,7 +1,7 @@
 //! 语音识别的一件事（中间结果、最终结果、出错），JSON 过 JNI 给壳。
 
-use yima_core::TranscriptEvent;
 use serde::Serialize;
+use yima_core::TranscriptEvent;
 
 #[derive(Debug, Serialize)]
 pub struct VoiceEvent {

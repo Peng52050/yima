@@ -1,7 +1,7 @@
 //! 交给壳的常用语整页。
 
-use yima_learning::Phrase;
 use serde::Serialize;
+use yima_learning::Phrase;
 
 #[derive(Debug, Serialize)]
 pub struct PhrasePage {

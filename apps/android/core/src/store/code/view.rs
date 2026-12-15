@@ -1,7 +1,7 @@
 //! 交给壳的代码显示信息。
 
-use yima_core::code::CodeKind;
 use serde::Serialize;
+use yima_core::code::CodeKind;
 
 #[derive(Debug, Serialize)]
 pub struct CodeView {

@@ -34,7 +34,11 @@ impl Engine {
         }
         let mut pinned = Vec::with_capacity(hits.len());
         for word in hits {
-            if self.blocked.iter().any(|blocked| word.contains(blocked.as_str())) {
+            if self
+                .blocked
+                .iter()
+                .any(|blocked| word.contains(blocked.as_str()))
+            {
                 continue;
             }
             if !self.shortcode_priority && items.iter().any(|item| item.text == *word) {
@@ -72,13 +76,7 @@ impl Engine {
     ) -> String {
         let sep = self.aux_code_key;
         let rule = self.user_word_code_rule;
-        super::export_words_with_codes(
-            words,
-            format_yaml,
-            |ch| self.lookup_char_aux(ch),
-            sep,
-            rule,
-        )
+        super::export_words_with_codes(words, format_yaml, |ch| self.lookup_char_aux(ch), sep, rule)
     }
 }
 
@@ -116,11 +114,19 @@ impl Engine {
 
     /// 精确匹配自定义输入码时，数字键应选择候选。
     pub(super) fn has_custom_phrase(&self) -> bool {
-        !self.english_mode
-            && self
-                .custom_phrases
-                .iter()
-                .any(|p| p.enabled && p.code == self.composition.scope())
+        !self.english_mode && self.has_custom_phrase_code(self.composition.scope())
+    }
+
+    pub(super) fn has_custom_phrase_code(&self, code: &str) -> bool {
+        self.phrases_with_code(code).iter().any(|p| p.enabled)
+    }
+
+    fn phrases_with_code(&self, code: &str) -> &[CustomPhrase] {
+        let first = self
+            .custom_phrases
+            .partition_point(|p| p.code.as_str() < code);
+        let tail = &self.custom_phrases[first..];
+        &tail[..tail.partition_point(|p| p.code == code)]
     }
 
     /// 所有普通候选完成排序后，这个输入码的短语按权重从高到低占最前面几位（权重相同的按列表顺序），
@@ -130,39 +136,49 @@ impl Engine {
     /// 「置顶」按拼音加的那条，如 `he` → 和）在英文模式按空格上屏就是中文，与英文候选的语义冲突（#763）。
     /// 时间变量（`{year}` 这类）在这里按当时的时间换掉，候选窗显示与上屏的是同一串。
     pub(super) fn insert_custom_phrases(&self, items: &mut Vec<Candidate>) {
-        let now = jiff::ZonedDateTime::now();
-        let texts: Vec<String> = self
-            .scope_phrases()
-            .into_iter()
-            .map(|phrase| expand_variables(&phrase.text, &now).into_owned())
+        let mut phrases = self.scope_phrases().peekable();
+        if phrases.peek().is_none() {
+            return;
+        }
+        let mut now = None;
+        let mut seen = std::collections::HashSet::new();
+        let entries: Vec<_> = phrases
+            .enumerate()
+            .filter_map(|(index, phrase)| {
+                let text = if phrase.text.contains(['{', '}']) {
+                    expand_variables(
+                        &phrase.text,
+                        now.get_or_insert_with(jiff::ZonedDateTime::now),
+                    )
+                    .into_owned()
+                } else {
+                    phrase.text.clone()
+                };
+                if !seen.insert(text.clone()) {
+                    return None;
+                }
+                Some(Candidate {
+                    text,
+                    // 保留原索引，供候选菜单准确操作对应的短语。
+                    kind: CandidateKind::Custom(index + 1),
+                    syllables: Vec::new(),
+                    reading: None,
+                    translation: None,
+                    aux_code: None,
+                })
+            })
             .collect();
-        items.retain(|c| !texts.contains(&c.text));
-        items.splice(
-            0..0,
-            texts.into_iter().enumerate().map(|(i, text)| Candidate {
-                text,
-                kind: CandidateKind::Custom(i + 1),
-                syllables: Vec::new(),
-                reading: None,
-                translation: None,
-                aux_code: None,
-            }),
-        );
+        items.retain(|c| !seen.contains(&c.text));
+        items.splice(0..0, entries);
     }
 
     /// 当前输入码下出候选的短语，按出现的先后：权重从高到低，相同的按列表顺序。第 i 个就是 `CandidateKind::Custom(i + 1)`。
-    pub(super) fn scope_phrases(&self) -> Vec<&CustomPhrase> {
-        let mut phrases: Vec<_> = self
-            .custom_phrases
+    pub(super) fn scope_phrases(&self) -> impl Iterator<Item = &CustomPhrase> {
+        self.phrases_with_code(self.composition.scope())
             .iter()
             .filter(|p| {
-                p.enabled
-                    && p.code == self.composition.scope()
-                    && (!self.english_mode || !p.text.chars().any(crate::sentence::is_han))
+                p.enabled && (!self.english_mode || !p.text.chars().any(crate::sentence::is_han))
             })
-            .collect();
-        phrases.sort_by_key(|p| std::cmp::Reverse(p.weight));
-        phrases
     }
 
     /// 独立的日历缩写优先展示整组格式，其余快捷候选跟在本地首选之后。

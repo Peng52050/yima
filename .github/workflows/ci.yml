@@ -27,6 +27,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify checkout test inputs
+        run: python3 tools/release/check-checkout-inputs.py
+
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: 1.100.0
@@ -54,6 +57,17 @@ jobs:
 
       - name: Format
         run: cargo fmt --all --check
+
+      - name: Test Windows portable archive assembly
+        run: python3 -m unittest discover -s apps/windows/scripts -p '*_checks.py'
+
+      - name: Test release safeguards without publishing
+        run: python3 tools/release/test_release_gates.py
+
+      - name: Test offline evaluation gates using synthetic fixtures only
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 -m unittest discover -s tools/eval -p 'test_*.py'
 
       # 依赖的许可证、来源、通配版本、RustSec 漏洞。audit.yml 也在查漏洞，
       # 但那是每周一次的定时监控（发现新披露的漏洞就开 issue），这里是合并门禁：
@@ -360,16 +374,16 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Clippy (Server, TSF DLL, Settings, platform)
-        run: cargo clippy -p yima-platform -p yima-windows-server -p yima-windows-tsf -p yima-windows-settings -p yima-settings -p yima-clipboard-app --all-targets --locked -- -D warnings
+        run: cargo clippy -p yima-platform -p yima-windows-launcher -p yima-windows-server -p yima-windows-tsf -p yima-windows-settings -p yima-settings -p yima-clipboard-app --all-targets --locked -- -D warnings
 
       # core job 在 Linux 上文档化不到 #[cfg(windows)] 的模块，那一半的文档错误只有这里看得见。
       - name: Rustdoc (Server, TSF DLL, Settings)
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc -p yima-windows-server -p yima-windows-tsf -p yima-windows-settings -p yima-settings -p yima-clipboard-app --no-deps --locked
+        run: cargo doc -p yima-windows-launcher -p yima-windows-server -p yima-windows-tsf -p yima-windows-settings -p yima-settings -p yima-clipboard-app --no-deps --locked
 
       - name: Test (Server, TSF DLL, Settings, platform)
-        run: cargo test -p yima-platform -p yima-windows-server -p yima-windows-tsf -p yima-windows-settings -p yima-settings -p yima-clipboard-app --locked
+        run: cargo test -p yima-platform -p yima-windows-launcher -p yima-windows-server -p yima-windows-tsf -p yima-windows-settings -p yima-settings -p yima-clipboard-app --locked
 
       # 安装包另带一份 32 位 DLL（企业微信 / WPS 这类 32 位应用只能加载它）。
       # 这里原来只跑 `cargo check`：能编就算过，一条 lint 都不看。而 32 位恰恰是

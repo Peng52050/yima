@@ -2,7 +2,7 @@
 //! 规则在 [`crate::punctuation::Pairs`]。
 
 use super::Engine;
-use crate::punctuation::PairEdit;
+use crate::punctuation::{PairEdit, RimePunctuation, RimePunctuationRule};
 
 impl Engine {
     /// 成对符号开关：`chinese` 是总开关（管中文与日文模式），`english` 管英文模式且只在总开关打开时生效。
@@ -24,6 +24,127 @@ impl Engine {
             self.pair_punctuation.0
         };
         self.punctuation.pair(text, enabled)
+    }
+
+    /// 安装设置页已校验的 Rime 全／半角自定义标点；空串恢复原行为。
+    pub fn set_rime_punctuation(&mut self, source: &str) {
+        let parsed = RimePunctuation::parse(source).unwrap_or_default();
+        if self.rime_punctuation != parsed {
+            self.rime_punctuation = parsed;
+            if self.active_rime_choices.take().is_some() {
+                self.composition.clear();
+            }
+            self.punctuation.pairs().clear();
+        }
+    }
+
+    pub fn has_rime_punctuation(&self, c: char, full: bool) -> bool {
+        let full = full && !self.half_width_symbols.contains(&c);
+        self.rime_punctuation.get(c, full).is_some()
+    }
+
+    /// 一个带多个可选值的标点键进入既有候选选择界面。
+    pub fn begin_rime_choices(&mut self, key: char, full: bool, english: bool) -> bool {
+        let full = full && !self.half_width_symbols.contains(&key);
+        if !self.composition.is_empty()
+            || !matches!(
+                self.rime_punctuation.get(key, full),
+                Some(RimePunctuationRule::Choices(_))
+            )
+        {
+            return false;
+        }
+        self.push(key);
+        self.active_rime_choices = Some((key, full, english));
+        true
+    }
+
+    pub(crate) fn rime_choices(&self) -> Option<&[String]> {
+        let (key, full, _) = self.active_rime_choices?;
+        let mut current = self.composition.scope().chars();
+        if current.next() != Some(key) || current.next().is_some() {
+            return None;
+        }
+        let RimePunctuationRule::Choices(choices) = self.rime_punctuation.get(key, full)? else {
+            return None;
+        };
+        Some(choices)
+    }
+
+    pub fn in_rime_choices(&self) -> bool {
+        self.rime_choices().is_some()
+    }
+
+    pub fn rime_choices_english(&self) -> bool {
+        self.in_rime_choices()
+            && self
+                .active_rime_choices
+                .is_some_and(|(_, _, english)| english)
+    }
+
+    /// 返回配置项对应的文字及光标操作；壳不可移动光标时只上屏左符号。
+    pub fn rime_punctuation(
+        &mut self,
+        c: char,
+        full: bool,
+        english: bool,
+        can_pair: bool,
+    ) -> Option<PairEdit> {
+        let full = full && !self.half_width_symbols.contains(&c);
+        if c == '.' && self.punctuation.after_ascii_digit() {
+            return None;
+        }
+        let rule = self.rime_punctuation.get(c, full)?.clone();
+        let enabled = if english {
+            self.pair_punctuation.1
+        } else {
+            self.pair_punctuation.0
+        };
+        let edit = match rule {
+            RimePunctuationRule::Choices(_) => return None,
+            RimePunctuationRule::Commit(text) => {
+                self.punctuation.note_committed(&text);
+                if can_pair && let Some(edit) = self.pair_punctuation(&text, english) {
+                    edit
+                } else {
+                    PairEdit::Insert { text, back: 0 }
+                }
+            }
+            RimePunctuationRule::Pair(left, right) => {
+                self.punctuation.note_committed(&left.to_string());
+                if can_pair {
+                    self.punctuation.explicit_pair(left, right, enabled)
+                } else {
+                    PairEdit::Insert {
+                        text: left.to_string(),
+                        back: 0,
+                    }
+                }
+            }
+        };
+        self.chain.reset();
+        Some(edit)
+    }
+
+    /// 从符号引导确认后识别单个开符号，或已经由码表给出的完整已知括号对。
+    pub fn committed_symbol_pair(&mut self, text: &str, english: bool) -> Option<PairEdit> {
+        let mut chars = text.chars();
+        let first = chars.next()?;
+        if let Some(second) = chars.next() {
+            let enabled = if english {
+                self.pair_punctuation.1
+            } else {
+                self.pair_punctuation.0
+            };
+            if chars.next().is_none() && enabled && self.punctuation.committed_pair(first, second) {
+                return Some(PairEdit::Insert {
+                    text: text.to_owned(),
+                    back: 1,
+                });
+            }
+            return None;
+        }
+        self.pair_punctuation(text, english)
     }
 
     /// 没在组句时按了退格：刚补完一对、中间什么都没打时返回这一对，壳核对光标前后正是它们就一起删，

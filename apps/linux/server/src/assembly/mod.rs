@@ -143,8 +143,9 @@ pub fn glossary_file(root: &Path, downloads: Option<&Path>, language: Language) 
     let code = language.code();
     [
         downloads.map(|dir| downloaded_glossary(dir, language)),
-        Some(
-            root.join("data/generated")
+        yima_platform::resources::find_compatible_file(
+            &root
+                .join("data/generated")
                 .join(format!("glossary-{code}.qj")),
         ),
         Some(

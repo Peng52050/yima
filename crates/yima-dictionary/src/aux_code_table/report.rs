@@ -14,4 +14,16 @@ pub struct AuxCodeTableImportReport {
 
     /// 码非法（不是 a-z、或长度不在 1–8）被丢掉的行数。
     pub skipped: usize,
+
+    /// 单字索引中的不同汉字数；通用码表导入不统计。
+    pub characters: usize,
+
+    /// 单字索引中的不同「字、辅码」对数。
+    pub character_codes: usize,
+
+    /// 单字导入中排除的词组或非汉字条目数。
+    pub non_character_entries: usize,
+
+    /// 单字导入中合并的重复「字、辅码」对数。
+    pub duplicate_entries: usize,
 }

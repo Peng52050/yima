@@ -112,8 +112,12 @@
     <string name="cloud_testing">测试中…</string>
     <string name="cloud_clear_key">清除密钥</string>
     <string name="cloud_note">填你自己的大模型服务；密钥加密存在手机上</string>
-    <string name="cloud_predict_title">云联想与整句补全</string>
-    <string name="cloud_predict_note">打拼音停一下，云端给的词和整句排在第一个候选后面，带小云朵；会产生费用，私密输入框里不用</string>
+    <string name="cloud_predict_title">云联想</string>
+    <string name="cloud_predict_note">只发送当前拼音及其候选提示，请求词候选，不读取应用周围的文字；私密输入框里不用</string>
+    <string name="cloud_translation_permission">允许云翻译</string>
+    <string name="cloud_translation_permission_note">只发送主动选中的翻译文字；另开释义兜底后才发送需要补译的词</string>
+    <string name="cloud_local_permission">允许使用本地服务</string>
+    <string name="cloud_local_permission_note">只允许连接当前手机的环回地址，不自动启动本地服务</string>
     <string name="cloud_wifi_only_title">只在 Wi-Fi 下使用</string>
     <string name="cloud_wifi_only_note">用流量时不发云联想，翻译照常</string>
     <string name="gloss_fill_title">补充译词</string>

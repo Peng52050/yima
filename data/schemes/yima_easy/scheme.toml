@@ -1,9 +1,10 @@
 # 易码（42顶）默认方案配置 — 挂载对应码表文件后开箱即用
 id = "yima_easy"
 name = "易码（42顶）"
-kind = "code"
+type = "code"
 ding_category = "hybrid"
 mode = "ding_set"
+ding_42 = true
 ding_major_keys = "bcdfghjklmnpqrstwxyz"
 ding_minor_keys = "aeiou"
 ding_pattern = "AUBB"

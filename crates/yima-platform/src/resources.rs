@@ -70,18 +70,25 @@ fn system_root() -> Option<PathBuf> {
     None
 }
 
+/// 自动发现资源文件，同一主干优先 `.ym` / `.ymm`，兼容旧文件名。
+pub use yima_format::find_compatible_file;
+
+/// 同时允许查找普通目录；容器扩展名只匹配文件。
+pub fn find_resource(path: &Path) -> Option<PathBuf> {
+    find_compatible_file(path).or_else(|| path.is_dir().then(|| path.to_owned()))
+}
+
 /// 一个随包资源的完整路径（相对随包根，如 `data/generated/dict.qj`、`assets/levels`）；
 /// 若查询 `assets/...` 优先查找合并后的 `data/assets/...`，再回落仓库开发态的 `assets/...`。
 pub fn bundled_resource(rel: &str) -> Option<PathBuf> {
     let root = bundled_root()?;
     if rel.starts_with("assets/") {
         let merged = root.join("data").join(rel);
-        if merged.exists() {
-            return Some(merged);
+        if let Some(path) = find_resource(&merged) {
+            return Some(path);
         }
     }
-    let path = root.join(rel);
-    path.exists().then_some(path)
+    find_resource(&root.join(rel))
 }
 
 /// 一个目录是不是随包根：有 `data` 或 `assets` 子目录就算。

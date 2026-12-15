@@ -9,6 +9,7 @@ use crate::dispatch::{Router, RouterConfig};
 
 impl Router {
     pub(super) fn apply_reload(&mut self, mut prepared: PreparedReload) {
+        let was_shape_only = self.engine.uses_shape_only();
         if let Some(config) = &prepared.config {
             self.apply_config(config);
             tracing::info!("configuration reloaded");
@@ -31,6 +32,8 @@ impl Router {
         }
         if let Some((model, model_path)) = prepared.model {
             self.apply_model_config(&model, model_path);
+        } else if was_shape_only != self.engine.uses_shape_only() {
+            self.apply_model_config(&prepared.state.applied_model, self.model_path.clone());
         }
         if let Some(cloud) = prepared.cloud {
             self.reload_cloud(cloud);
@@ -53,6 +56,8 @@ impl Router {
         self.engine
             .set_context_memory(config.model.context_memory_seconds);
         self.engine
+            .set_scene_global_fallback(config.model.scene_global_fallback);
+        self.engine
             .set_shift_letter_compose(config.general.shift_letter.compose());
         self.engine.set_learning(config.general.learning);
         self.engine
@@ -60,6 +65,7 @@ impl Router {
         self.engine.set_chinese_first(config.general.chinese_first);
         self.engine
             .set_spelling_correction(config.general.spelling_correction);
+        yima_platform::apply_spelling_rules(&mut self.engine, config);
         self.engine
             .set_zero_initial_abbreviation(config.general.zero_initial_abbreviation);
         self.engine
@@ -85,10 +91,7 @@ impl Router {
             tracing::warn!(%error, "invalid custom phrases, keeping previous phrases");
         }
         self.config = RouterConfig::from(config);
-        self.config.page_size = self
-            .config
-            .page_size
-            .clamp(1, yima_platform::MAX_PAGE_SIZE);
+        self.config.page_size = self.config.page_size.clamp(1, yima_platform::MAX_PAGE_SIZE);
         if !self.config.english_mode {
             for info in self.sessions.values_mut() {
                 info.english = false;

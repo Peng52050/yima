@@ -1,20 +1,14 @@
 //! 云联想与整句补全：组句时按停键发请求，结果插在本地首选之后（先整句补全，再云端词），选中整句走 `accept_prediction`。
-//! 光标前后文由壳在每段组句开始时交一次（[`Session::set_surrounding`]）；工具框（快捷翻译、常用语编辑）开着时不发。
+//! 仅用当前组句；工具框（快捷翻译、常用语编辑）开着时不发。
 
-use yima_core::{CandidateList, CloudWord, SurroundingText};
+use yima_core::{CandidateList, CloudWord};
 
 use super::Session;
 use crate::frame::Frame;
 
 impl Session {
-    /// 这段组句的光标前后文（应用输入框里的），发联想时由 Engine 按观察窗口裁剪；组句结束后作废。
-    /// 壳在组句第一帧之后才交（第一键的请求已经发了），所以交了就按带上下文的再要一次，worker 只发最新的。
-    pub fn set_surrounding(&mut self, before: String, after: String) {
-        self.surrounding = Some(SurroundingText { before, after });
-        if !self.engine.composition().is_empty() {
-            self.request_prediction();
-        }
-    }
+    /// 旧 JNI 入口保留 ABI，不再接收或缓存应用中的光标文本。
+    pub fn set_surrounding(&mut self, _before: String, _after: String) {}
 
     /// 组句刷新完：开着自动联想就按新拼音再要一次（停键防抖在 worker 里），旧的云端结果随新查询作废。
     /// 没开自动联想时什么都不做：`request_prediction` 会顺手取消在飞的请求，快捷翻译的译文也在里面。
@@ -28,11 +22,9 @@ impl Session {
         }
         if self.engine.composition().is_empty() {
             self.engine.cancel_composition_prediction();
-            self.surrounding = None;
             return;
         }
-        self.engine
-            .request_prediction(self.surrounding.clone(), &self.candidates.items);
+        self.engine.request_prediction(None, &self.candidates.items);
     }
 
     /// 取回云联想的结果插进候选：整句补全在本地首选之后，云端词再其后，与本地重复的不要。

@@ -13,9 +13,9 @@ mod system_hotkey;
 
 use std::path::{Path, PathBuf};
 
+use windows_reactor::{ElementRef, PasswordBox, View, ViewContext};
 use yima_platform::{Config, UserDirs};
 use yima_render::ThemeLibrary;
-use windows_reactor::{ElementRef, PasswordBox, View, ViewContext};
 
 use self::cloud_status::CloudStatus;
 pub(crate) use self::message::Message;
@@ -116,7 +116,11 @@ impl Settings {
             .resolve(self.config.general.theme_id(), false)
             .theme_size(style);
         if let Some(size) = current.edited(size.filter(|size| !size.is_nan()), theme_size) {
-            self.save("general", &format!("{style}_font_size"), yima_platform::font_size_to_toml(size));
+            self.save(
+                "general",
+                &format!("{style}_font_size"),
+                yima_platform::font_size_to_toml(size),
+            );
         }
     }
 

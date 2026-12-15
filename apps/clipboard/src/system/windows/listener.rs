@@ -9,7 +9,6 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, SystemTime};
 
 use bamboo_slip::Waker;
-use yima_clipboard::{ClipSettings, Hotkey, WorkArea};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
@@ -30,6 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
+use yima_clipboard::{ClipSettings, Hotkey, WorkArea};
 
 use super::clipboard::{read_capture, set_owner};
 use super::tray::{self, Choice};

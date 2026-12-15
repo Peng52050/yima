@@ -93,11 +93,13 @@ impl Renderer {
             .as_ref()
             .filter(|_| self.material_support);
         let padding = m.px(spec.padding);
-        let radius = m.px(match (theme.corner_radius(), material, self.material_corner) {
-            (Some(r), _, _) => r,
-            (None, Some(_), Some(corner)) => corner,
-            _ => spec.radius,
-        });
+        let radius = m.px(
+            match (theme.corner_radius(), material, self.material_corner) {
+                (Some(r), _, _) => r,
+                (None, Some(_), Some(corner)) => corner,
+                _ => spec.radius,
+            },
+        );
         let mut widths: Vec<f32> = cells
             .iter()
             .map(|cell| self.status_cell_width(cell, &m) + padding * 2.0)
@@ -117,15 +119,18 @@ impl Renderer {
             children.push(status_cell(&mut scene, cell, &m, i > 0, size)?);
         }
         let background = match material {
-            Some(mat) => mat.tint.as_ref().map_or(bamboo_slip::Color::rgba(0, 0, 0, 0), |tint| {
-                let color = match tint {
-                    ColorSpec::Fixed(color)
-                    | ColorSpec::Switch {
-                        otherwise: color, ..
-                    } => color,
-                };
-                theme.color(color)
-            }),
+            Some(mat) => mat
+                .tint
+                .as_ref()
+                .map_or(bamboo_slip::Color::rgba(0, 0, 0, 0), |tint| {
+                    let color = match tint {
+                        ColorSpec::Fixed(color)
+                        | ColorSpec::Switch {
+                            otherwise: color, ..
+                        } => color,
+                    };
+                    theme.color(color)
+                }),
             None => theme.color(&spec.background),
         };
         let root = scene.node(

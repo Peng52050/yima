@@ -21,6 +21,18 @@ pub enum Work {
     /// 本地模型的后台线程交了结果：马上推进一次重排，不等下一次轮询。
     Wake,
 
+    /// Hook 使用不可信输入范围；必须在同一件活内打开会话并设置私密。
+    #[cfg(windows)]
+    HookOpen(crate::hook::Binding, Option<String>),
+
+    /// Hook 事件带窗口代次和截止时刻；失焦或在队列等待过久不交给 Router。
+    #[cfg(windows)]
+    HookClient(
+        ClientMessage,
+        crate::hook::RequestGuard,
+        Sender<Option<ServerMessage>>,
+    ),
+
     /// `--hook-mode` 钩子线程拉取最新快捷键配置。
     #[cfg(windows)]
     HookSync(Sender<crate::hook::HookShortcuts>),

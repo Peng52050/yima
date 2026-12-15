@@ -6,6 +6,7 @@ use candle_nn::VarBuilder;
 use yima_format::{Container, Kind, Metadata};
 
 use super::char_lm::{PrefixCache, Q8Matrix};
+use super::config::ModelArch;
 use super::phonetics::{BeamConstraintState, InputConstraint, PhoneticIndex};
 use super::vocab::{EOS, UNK};
 use super::{CharLm, ModelConfig, Vocab, find_model, qjm};
@@ -64,6 +65,7 @@ impl CharScorer {
             source,
         })?;
         let cfg = ModelConfig::from_json(&text, &config_path)?;
+        ensure_supported(&cfg)?;
         let vocab = Vocab::load(&dir.join(qjm::VOCAB_FILE))?;
         // SAFETY：mmap 的权重文件在模型存活期间不改动
         let vb = unsafe {
@@ -76,6 +78,7 @@ impl CharScorer {
     fn load_packed(path: &Path, dtype: DType, device: Device) -> Result<Self, NeuralError> {
         let container = Container::open(path, Kind::Model)?;
         let cfg = ModelConfig::from_json(&container.text(qjm::CONFIG_TAG)?, path)?;
+        ensure_supported(&cfg)?;
         let vocab = Vocab::from_json(&container.text(qjm::VOCAB_TAG)?, path)?;
         let vb =
             VarBuilder::from_slice_safetensors(container.bytes(qjm::WEIGHTS_TAG)?, dtype, &device)?;
@@ -594,5 +597,32 @@ mod latency {
                 start.elapsed().as_secs_f64() * 100.0
             );
         }
+    }
+}
+
+/// 实验配置不能进入通变的 GPT-2 权重和前向路径。
+fn ensure_supported(config: &ModelConfig) -> Result<(), NeuralError> {
+    match config.arch {
+        ModelArch::Gpt2 => Ok(()),
+        ModelArch::MicroQwen => Err(NeuralError::UnsupportedArchitecture("micro_qwen")),
+    }
+}
+
+#[cfg(test)]
+mod architecture_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_experimental_architecture_before_loading_weights() {
+        let path = Path::new("config.json");
+        let micro =
+            r#"{"vocab_size":8,"n_layer":1,"n_embd":8,"n_head":2,"context":8,"arch":"micro_qwen"}"#;
+        let config = ModelConfig::from_json(micro, path).unwrap();
+        assert!(matches!(
+            ensure_supported(&config),
+            Err(NeuralError::UnsupportedArchitecture("micro_qwen"))
+        ));
+        let legacy = micro.replace("micro_qwen", "gpt2");
+        assert!(ensure_supported(&ModelConfig::from_json(&legacy, path).unwrap()).is_ok());
     }
 }

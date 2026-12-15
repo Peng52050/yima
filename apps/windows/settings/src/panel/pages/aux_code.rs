@@ -3,10 +3,10 @@
 
 use std::path::PathBuf;
 
+use windows_reactor::*;
 use yima_core::is_valid_aux_code_key;
 use yima_dictionary::{DictionaryError, aux_code_table_info, import_aux_code_table};
 use yima_platform::code_tables;
-use windows_reactor::*;
 
 use crate::panel::controls::{check_row, entry_title, feedback, field, note, page, repo_resource};
 use crate::panel::recorder::Recorder;

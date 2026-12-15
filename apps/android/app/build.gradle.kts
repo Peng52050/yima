@@ -13,10 +13,21 @@ require(androidAbis.isNotEmpty() && androidAbis.all { it in setOf("arm64-v8a", "
     "androidAbis must contain arm64-v8a or x86_64"
 }
 
-// 版本号取 core/Cargo.toml；versionCode = 主*10000 + 次*100 + 修订，-dev 与正式版同号
-val appVersion = rootDir.resolve("core/Cargo.toml").readLines()
-    .first { it.startsWith("version = ") }
-    .substringAfter('"').substringBefore('"')
+// 优先用 Android core 的显式版本；继承时只读根清单的 [workspace.package]。
+val coreVersionFile = rootDir.resolve("core/Cargo.toml")
+val workspaceVersionFile = repoRoot.resolve("Cargo.toml")
+fun packageVersion(file: File, section: String): String? {
+    val sectionLines = providers.fileContents(layout.projectDirectory.file(
+        file.relativeTo(projectDir).path
+    )).asText.get().lineSequence().map(String::trim)
+        .dropWhile { it != "[$section]" }.drop(1).takeWhile { !it.startsWith("[") }
+    val versionEntry = Regex("""^version\s*=\s*"([^"]+)"(?:\s*#.*)?$""")
+    return sectionLines.firstNotNullOfOrNull { versionEntry.matchEntire(it)?.groupValues?.get(1) }
+}
+val appVersion = packageVersion(coreVersionFile, "package")
+    ?: checkNotNull(packageVersion(workspaceVersionFile, "workspace.package")) {
+        "Missing Cargo package version for Android"
+    }
 val appVersionCode = appVersion.substringBefore('-').split('.').map(String::toInt)
     .let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
 

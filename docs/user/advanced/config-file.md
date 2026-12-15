@@ -93,6 +93,8 @@ description: 逸码的全部设置保存在一个文本配置文件里：位置�
 ```toml
 [predict]
 enabled = true
+translation_enabled = false
+local_service_enabled = false
 base_url = "https://api.deepseek.com"
 model = "deepseek-v4-flash"
 api_key = "你的 API 密钥"
@@ -126,3 +128,18 @@ Linux 有逸码设置程序，也可以直接改配置文件。几个常用写�
 scheme = "xiaohe"
 page_keys = "-="
 ```
+
+### 自定义容错拼写
+
+在「拼音输入规则 → 容错拼写」开启功能，再开启「自定义容错拼写」。规则适用全拼（含全拼＋辅码），在词组中也可用，不依赖「拼写纠错」开关。
+
+手工设置每行一条，例如 `dagn = dang`。也可把 [Rime 拼写运算](https://github.com/rime/home/wiki/SpellingAlgebra) 中的容错片段粘贴进来，例如：
+
+```yaml
+speller:
+  algebra:
+    # ===== 容错拼写 =====
+    - derive/^dang$/dagn/
+```
+
+Rime 行从正音生成别名，手写行则是从别名指向正音。只支持这一类 derive 派生，不执行整套 Rime 方案或 YAML 引用。别名限 12 个小写字母；只映射到一个规范音节，有歧义的派生别名跳过，不覆盖标准单音节。关闭开关会保留内容。配置保存在独立的 `[tolerant_spelling_rules]` 下。

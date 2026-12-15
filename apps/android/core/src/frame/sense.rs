@@ -1,6 +1,6 @@
 //! 帧里候选的一条译文。
-use yima_core::Sense;
 use serde::Serialize;
+use yima_core::Sense;
 
 /// 候选条下面那行小字与长按气泡里的一项。
 #[derive(Debug, Serialize)]

@@ -29,9 +29,10 @@ pub fn phrases(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderE
     let config = &page.settings.config;
     let mut out = Vec::new();
 
-    let mut rows = Vec::new();
-    for (index, phrase) in config.custom_phrases.iter().enumerate() {
-        rows.push(phrase_row(ui, page, index, phrase)?);
+    let (current, pages, visible) = page.settings.visible_phrases();
+    let mut rows = Vec::with_capacity(visible.len());
+    for index in visible {
+        rows.push(phrase_row(ui, page, index, &config.custom_phrases[index])?);
     }
     let add =
         Button::new(tr("phrases.add")).build(ui, theme, "add-phrase", Message::OpenPhrase(None))?;
@@ -39,6 +40,7 @@ pub fn phrases(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderE
         ui,
         page,
         SettingRow::new(tr("phrases.new_phrase"))
+            .detail(tr("phrases.new_phrase_info"))
             .info(tr("phrases.new_phrase_info"))
             .control(add),
         "phrases",
@@ -68,10 +70,42 @@ pub fn phrases(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderE
         ui,
         page,
         SettingRow::new(tr("phrases.transfer"))
+            .detail(tr("phrases.transfer_info"))
             .info(tr("phrases.transfer_info"))
+            .stacked()
             .control(buttons),
         "phrases-transfer",
     )?);
+    if pages > 1 {
+        let previous = Button::new(tr("vocabulary.previous"))
+            .disabled(current == 0)
+            .build(
+                ui,
+                theme,
+                "phrase-prev",
+                Message::PhrasePage(current.saturating_sub(1)),
+            )?;
+        let next = Button::new(tr("vocabulary.next"))
+            .disabled(current + 1 == pages)
+            .build(ui, theme, "phrase-next", Message::PhrasePage(current + 1))?;
+        let nav = ui.scene().node(
+            Style {
+                flex_direction: FlexDirection::Row,
+                gap: page.gap(8.0),
+                ..Style::default()
+            },
+            Visual::Group,
+            &[previous, next],
+        )?;
+        actions.push(
+            SettingRow::new(&tr_args(
+                "vocabulary.page",
+                &[("current", &(current + 1)), ("total", &pages)],
+            ))
+            .control(nav)
+            .build(ui, theme)?,
+        );
+    }
     let rows = with_actions(rows, actions);
     out.push(section_title(ui, theme, tr("phrases.section_phrases"))?);
     out.push(group(ui, theme, &rows)?);

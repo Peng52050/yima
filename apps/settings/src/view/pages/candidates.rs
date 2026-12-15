@@ -1,6 +1,8 @@
 //! 「候选」页：每页几个、译文、输出字形、拼音行声调，候选后面的 emoji / 颜文字 / 符号，排序（学习、本地整句模型），英文词。
 
-use bamboo_slip::taffy::{AlignItems, Dimension, FlexDirection, FlexWrap, JustifyContent, NodeId, Style};
+use bamboo_slip::taffy::{
+    AlignItems, Dimension, FlexDirection, FlexWrap, JustifyContent, NodeId, Style,
+};
 use bamboo_slip::{
     Branch, Button, RenderError, SettingRow, Stepper, TextField, Ui, Visual, group, paragraph,
     section_title,
@@ -200,7 +202,9 @@ pub fn candidates(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
         )?)
         .build(ui, theme)?;
     let delimiter_row = SettingRow::new("间隔符单字优先")
-        .info("连续输入中敲 ; 或结尾 ' 时把单字排在词组前（不误伤 xi'an 中间消歧，Backspace 可退出）")
+        .info(
+            "连续输入中敲 ; 或结尾 ' 时把单字排在词组前（不误伤 xi'an 中间消歧，Backspace 可退出）",
+        )
         .control(choice(
             ui,
             page,
@@ -377,11 +381,23 @@ pub fn candidates(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
         );
         for (id, label, placeholder) in [
             (FieldId::MarkerShortcode, "简码标记", "如 📌（清空隐藏）"),
-            (FieldId::MarkerUserPhrase, "用户造词标记", "如 ★（清空隐藏）"),
+            (
+                FieldId::MarkerUserPhrase,
+                "用户造词标记",
+                "如 ★（清空隐藏）",
+            ),
             (FieldId::MarkerUserDict, "个人词库标记", "如 ◈（清空隐藏）"),
-            (FieldId::MarkerSystemWord, "系统造词标记", "如 ∞（清空隐藏）"),
+            (
+                FieldId::MarkerSystemWord,
+                "系统造词标记",
+                "如 ∞（清空隐藏）",
+            ),
             (FieldId::MarkerAiWord, "AI 造词标记", "如 ☁（清空隐藏）"),
-            (FieldId::MarkerCustomPhrase, "自定义短语标记", "可选（清空隐藏）"),
+            (
+                FieldId::MarkerCustomPhrase,
+                "自定义短语标记",
+                "可选（清空隐藏）",
+            ),
             (FieldId::MarkerSentence, "整句生成标记", "可选（清空隐藏）"),
         ] {
             if let Some(edit) = page.settings.fields.get(&id) {
@@ -396,11 +412,7 @@ pub fn candidates(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
                         Some(Message::Commit(id)),
                         Some(Message::Cancel(id)),
                     )?;
-                children.push(
-                    marker_row(label)
-                        .control(input)
-                        .build(ui, theme)?,
-                );
+                children.push(marker_row(label).control(input).build(ui, theme)?);
             }
         }
         Ok(children)
@@ -431,42 +443,41 @@ pub fn candidates(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
     let st_branch = branch(ui, page, "super-tips", st_enabled, |ui| {
         let mut children = Vec::new();
         if let Some(edit) = page.settings.fields.get(&FieldId::SuperTipsCommitKey) {
-            let input = TextField::new(edit)
-                .placeholder(".")
-                .width(100.0)
-                .build(
-                    ui,
-                    theme,
-                    ("field", FieldId::SuperTipsCommitKey),
-                    move |edit| Message::Edit(FieldId::SuperTipsCommitKey, edit),
-                    Some(Message::Commit(FieldId::SuperTipsCommitKey)),
-                    Some(Message::Cancel(FieldId::SuperTipsCommitKey)),
-                )?;
+            let input = TextField::new(edit).placeholder(".").width(100.0).build(
+                ui,
+                theme,
+                ("field", FieldId::SuperTipsCommitKey),
+                move |edit| Message::Edit(FieldId::SuperTipsCommitKey, edit),
+                Some(Message::Commit(FieldId::SuperTipsCommitKey)),
+                Some(Message::Cancel(FieldId::SuperTipsCommitKey)),
+            )?;
             let conflict_msg = st
                 .conflicts_with_page_keys(general.page_keys())
-                .then(|| "与当前翻页键冲突（翻页优先），建议更改上屏键");
-            let info_text = conflict_msg.unwrap_or("组句出现提示时敲此键一键上屏（默认 .，支持动态宏）");
-            children.push(crate::view::parts::actions::with_notice(
-                ui,
-                page,
+                .then_some("与当前翻页键冲突（翻页优先），建议更改上屏键");
+            let info_text =
+                conflict_msg.unwrap_or("组句出现提示时敲此键一键上屏（默认 .，支持动态宏）");
+            children.push(
                 SettingRow::new("快捷上屏键")
                     .info(info_text)
-                    .control(input),
-                "super_tips",
-            )?);
+                    .control(input)
+                    .build(ui, theme)?,
+            );
         }
-        let import_btn = Button::new("导入 tips_show.txt").build(
+        let import_btn = Button::new(tr("candidates.tips_import")).build(
             ui,
             theme,
             "import-tips",
             Message::ImportTips,
         )?;
-        children.push(
-            SettingRow::new("Tips 词库文件")
-                .info("支持万象 tips_show.txt / YAML / TSV，导入后自动转为 user\\schemes\\tips.ymtip")
-                .control(import_btn)
-                .build(ui, theme)?,
-        );
+        children.push(crate::view::parts::actions::with_notice(
+            ui,
+            page,
+            SettingRow::new(tr("candidates.tips_import_title"))
+                .detail(tr("candidates.tips_import_help"))
+                .stacked()
+                .control(import_btn),
+            "super_tips",
+        )?);
         Ok(children)
     })?;
     out.push(section_title(ui, theme, "超级 Tips (Super Tips)")?);

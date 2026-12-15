@@ -1,7 +1,7 @@
 //! 查询与呈现：刷新候选、画候选窗、整句补全、翻页与高亮。
 
 use super::{
-    Candidate, Focus, Preedit, YimaInputController, RESCORE_LOOKBACK, TextClient, host,
+    Candidate, Focus, Preedit, RESCORE_LOOKBACK, TextClient, YimaInputController, host,
     secure_input,
 };
 use yima_core::candidate::arrows::{self, Arrow, ArrowAction};
@@ -133,40 +133,21 @@ impl YimaInputController {
     /// 发一次联想请求。Secure Input 里绝不发；没接联想器时是空操作。
     /// `manual` 是组句中按了按需联想键：不等停键，`[predict] automatic` 关着也发。
     ///
-    /// 读上下文要等应用回话，这段时间 IMK 可能把 `deactivateServer:` 之类的回调插进来，
-    /// 所以分两次借 Host：先拿策略、放开借用去读、再借回来发请求。
+    /// 云端仅接收当前组句范围，不读取应用中的光标上下文。
     pub(super) fn request_prediction(
         &self,
-        client: TextClient<'_>,
+        _client: TextClient<'_>,
         candidates: &[Candidate],
         manual: bool,
     ) {
-        let policy = host::with(|h| {
-            if !h.engine.prediction_enabled() {
-                return None;
-            }
-            if secure_input::enabled() {
-                tracing::debug!("Secure Input 中，不联想");
-                h.cancel_prediction();
-                return None;
-            }
-            Some(h.engine.prediction_policy())
-        })
-        .flatten();
-        let Some(policy) = policy else {
-            return;
-        };
-        let surrounding = client.surrounding_text(policy.before, policy.after);
         host::with(|h| {
-            tracing::debug!(
-                has_context = surrounding.is_some(),
-                pinyin = h.engine.composition().scope(),
-                "联想请求"
-            );
+            if !h.engine.prediction_enabled() || h.engine.is_private() || secure_input::enabled() {
+                return;
+            }
             let sequence = if manual {
-                h.engine.request_manual_prediction(surrounding, candidates)
+                h.engine.request_manual_prediction(None, candidates)
             } else {
-                h.engine.request_prediction(surrounding, candidates)
+                h.engine.request_prediction(None, candidates)
             };
             match sequence {
                 Some(sequence) => h.await_prediction(manual.then_some(sequence)),

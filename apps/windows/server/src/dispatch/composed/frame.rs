@@ -22,7 +22,10 @@ impl Router {
 
     /// 给 DLL 的帧只管应用输入框：双拼「输入框显示原始按键」开着时换成敲的键，拼音行由 Server 自绘照旧全拼。
     fn show_typed_keys(&self, frame: &mut Frame) {
-        if self.translation.is_some() || self.engine.panel_translating() {
+        if frame.preedit_mode.shows_lead_inline()
+            || self.translation.is_some()
+            || self.engine.panel_translating()
+        {
             return;
         }
         let Some(Composed::Candidates {
@@ -78,6 +81,9 @@ impl Router {
         }
         let mut frame = self.composed_frame();
         frame.symbol_panel = self.panel_open();
+        if frame.symbol_panel {
+            frame.phrase_aux_index = None;
+        }
         if frame.symbol_panel && self.engine.panel_translating() {
             frame.panel_text_box = self.engine.composition().is_empty();
             self.translate_preedit(&mut frame);
@@ -140,6 +146,7 @@ impl Router {
                 marker_position: String::new(),
                 marker_scale: 0.65,
                 marker_opacity: 0.75,
+                phrase_aux_index: None,
                 tip: None,
             },
             Some(Composed::Raw { text, cursor }) => Frame {
@@ -165,6 +172,11 @@ impl Router {
                 notice: self
                     .notice
                     .clone()
+                    .or_else(|| {
+                        self.engine
+                            .is_making_word()
+                            .then(|| "引导造词：选完整段即收录".to_owned())
+                    })
                     .or_else(|| self.engine.mode_hint().map(str::to_owned)),
                 symbol_panel: false,
                 panel_text_box: false,
@@ -174,6 +186,7 @@ impl Router {
                 marker_position: String::new(),
                 marker_scale: 0.65,
                 marker_opacity: 0.75,
+                phrase_aux_index: None,
                 tip: None,
             },
             Some(Composed::Candidates {
@@ -280,10 +293,7 @@ impl Router {
                     .engine
                     .current_tip(layout.candidate(highlight).map(|c| c.text.as_str()))
                     .map(|raw| {
-                        crate::dispatch::macros::expand_macros(
-                            raw,
-                            self.last_committed.as_deref(),
-                        )
+                        crate::dispatch::macros::expand_macros(raw, self.last_committed.as_deref())
                     });
                 let mut preedit = preedit;
                 let mut cursor = cursor;
@@ -294,16 +304,25 @@ impl Router {
                 let mut notice = self
                     .notice
                     .clone()
+                    .or_else(|| {
+                        self.engine
+                            .is_making_word()
+                            .then(|| "引导造词：选完整段即收录".to_owned())
+                    })
                     .or_else(|| self.engine.mode_hint().map(str::to_owned));
                 let mut items = items;
-                let mut frame_highlight = if self.config.two_area_arrows() && self.focus == Focus::Pinyin {
-                    usize::MAX
-                } else {
-                    highlight - first
-                };
+                let phrase_aux_index = self.engine.phrase_aux_focus();
+                let mut frame_highlight =
+                    if self.config.two_area_arrows() && self.focus == Focus::Pinyin {
+                        usize::MAX
+                    } else {
+                        highlight - first
+                    };
                 if self.config.preedit.shows_lead_inline() {
                     // 内嵌 / 盲打：行内直接展示首选项文本，隐藏顶部拼音行与统计提示
-                    if let Some(lead) = layout.candidate(0) {
+                    if !self.hook_without_inline_host
+                        && let Some(lead) = layout.candidate(0)
+                    {
                         let lead_chars = lead.text.chars().count();
                         preedit = vec![PreeditSegment {
                             text: lead.text.clone(),
@@ -314,13 +333,15 @@ impl Router {
                     window_preedit = None;
                     sentence = None;
                     notice = None;
-                    if self.config.preedit.hides_window() && !self.navigated {
+                    if self.config.preedit.hides_window() {
                         items.clear();
                         differs.clear();
                         markers.clear();
                         frame_highlight = usize::MAX;
-                    } else if matches!(self.config.preedit, yima_platform::PreeditMode::Embedded)
+                    } else if !self.hook_without_inline_host
+                        && matches!(self.config.preedit, yima_platform::PreeditMode::Embedded)
                         && first == 0
+                        && phrase_aux_index.is_none()
                         && !items.is_empty()
                     {
                         // 内嵌模式：第 1 候选已显示在行内，候选窗从原第 2 候选起展示并重编号 1..N
@@ -338,6 +359,12 @@ impl Router {
                         };
                     }
                 }
+                let no_phrase_aux_match = phrase_aux_index.is_some()
+                    && self.engine.in_aux()
+                    && !self.engine.aux_code().is_empty()
+                    && items
+                        .get(frame_highlight)
+                        .is_some_and(|candidate| candidate.aux_code.is_none());
                 let mut candidates = CandidateList { items };
                 // 按当前页惰性组装候选译文与动态学习注释（仅处理当前可见页，长句每键零退化）
                 self.engine.annotate(&mut candidates);
@@ -350,13 +377,36 @@ impl Router {
                         if cand.aux_code.is_some() {
                             continue;
                         }
-                        if self.config.super_comment.show_tone_pinyin && !cand.syllables.is_empty() {
+                        if self.config.super_comment.show_tone_pinyin && !cand.syllables.is_empty()
+                        {
                             cand.aux_code = Some(cand.syllables.join(" "));
                         }
                     }
                 }
+                let phrase_aux_index = phrase_aux_index.filter(|&index| {
+                    candidates
+                        .items
+                        .get(frame_highlight)
+                        .is_some_and(|candidate| {
+                            candidate.kind == CandidateKind::Chinese
+                                && candidate.text.chars().nth(index).is_some()
+                        })
+                });
+                if !self.config.preedit.shows_lead_inline()
+                    && let Some(index) = phrase_aux_index
+                    && let Some(candidate) = candidates.items.get(frame_highlight)
+                    && let Some(ch) = candidate.text.chars().nth(index)
+                    && notice.is_none()
+                {
+                    notice = Some(if no_phrase_aux_match {
+                        format!("第 {} 字「{ch}」无匹配，保留原词", index + 1)
+                    } else {
+                        format!("正在筛第 {} 字「{ch}」", index + 1)
+                    });
+                }
                 Frame {
                     preedit,
+                    phrase_aux_index,
                     preedit_mode: self.config.preedit,
                     cursor,
                     window_preedit,
@@ -385,7 +435,11 @@ impl Router {
                     marker_position,
                     marker_scale: self.config.super_comment.clamped_scale(),
                     marker_opacity: self.config.super_comment.clamped_opacity(),
-                    tip,
+                    tip: if self.config.preedit.shows_lead_inline() {
+                        None
+                    } else {
+                        tip
+                    },
                 }
             }
         }

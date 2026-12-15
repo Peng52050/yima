@@ -56,7 +56,8 @@ class ProcessTextActivity : Activity() {
         replaceable = !intent.getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, false)
         ui = SettingsWidgets(this, AppColors.of(this))
         setContentView(sheet())
-        if (!CloudConfig.load(this).ready) {
+        val cloud = CloudConfig.load(this)
+        if (!cloud.ready || !cloud.translationAllowed) {
             showStatus(getString(R.string.process_text_no_cloud))
             showActions(Actions.SETTINGS)
             return

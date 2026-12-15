@@ -22,4 +22,14 @@ impl PreparedScheme {
     pub fn pinyin(&self) -> Scheme {
         self.pinyin
     }
+
+    /// 显式切换时，可用主形码不能只是存在于列表中。
+    pub fn has_usable_code(&self) -> bool {
+        self.slot.code_label().is_some()
+            && self.code.as_ref().is_none_or(|code| !code.table.is_empty())
+    }
+
+    pub fn has_custom_shuangpin(&self) -> bool {
+        self.slot.shuangpin_label().is_some()
+    }
 }

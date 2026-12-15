@@ -1,11 +1,5 @@
 //! 同用户连接内复用独立会话，拒绝未协商输入，关闭通知不产生回包。
 use super::{NEXT_SESSION, Request, dispatch, dispatch_json, session::Session};
-use yima_platform::protocol::linux::{
-    DisplayAcknowledged, DisplayIdentity, LINUX_UI_PROTOCOL, LinuxEvent,
-};
-use yima_platform::protocol::{
-    ClientMessage, Frame, PROTOCOL_VERSION, SessionId, read_message, write_message,
-};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::os::fd::AsRawFd;
@@ -13,6 +7,12 @@ use std::os::unix::net::UnixStream;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::SyncSender;
 use std::time::Duration;
+use yima_platform::protocol::linux::{
+    DisplayAcknowledged, DisplayIdentity, LINUX_UI_PROTOCOL, LinuxEvent,
+};
+use yima_platform::protocol::{
+    ClientMessage, Frame, PROTOCOL_VERSION, SessionId, read_message, write_message,
+};
 
 pub(super) fn serve_connection(
     mut stream: UnixStream,

@@ -4,6 +4,7 @@
 mod entry;
 mod glossaries;
 mod kind;
+pub mod removal;
 
 pub use glossaries::remove as remove_glossary;
 
@@ -33,6 +34,11 @@ pub struct Library {
     pub domains: Vec<Entry>,
 
     pub dictionaries: Vec<Entry>,
+
+    pub scheme_dictionaries: Vec<(
+        yima_platform::scheme_dict_cache::Source,
+        yima_platform::scheme_dict_cache::CacheState,
+    )>,
 
     /// 导入的形码词库，名字后面带着给哪套方案。
     pub code_words: Vec<Entry>,
@@ -73,6 +79,21 @@ impl Library {
                 Kind::Dictionary.bundled_dir().into_iter().collect(),
             ),
             dictionaries: scan(Kind::Dictionary, Kind::Dictionary.user_dirs()),
+            scheme_dictionaries: if cfg!(windows) {
+                paths::user_dirs()
+                    .map(|dirs| {
+                        yima_platform::scheme_dict_cache::list(&dirs.custom().join("schemes"))
+                    })
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|entry| {
+                        let state = entry.status();
+                        (entry, state)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
             code_words: scan_code_words(&code_schemes),
             bundled_codes: scan(
                 Kind::CodeTable,
@@ -125,6 +146,15 @@ impl Library {
         self.aux_schemes = scan_aux_schemes();
         self.code_schemes = scan_code_schemes();
         self.shuangpin_schemes = scan_shuangpin_schemes();
+    }
+}
+
+pub(crate) fn preview_aux_sources() -> yima_platform::code_tables::AuxCodeSources {
+    yima_platform::code_tables::AuxCodeSources {
+        bundled_codes: Kind::CodeTable.bundled_dir(),
+        user_codes: Kind::CodeTable.user_dir(),
+        bundled_schemes: bundled_schemes(),
+        user_dir: custom_dir(),
     }
 }
 
@@ -276,8 +306,7 @@ pub fn reference_dictionaries() -> Vec<Dictionary> {
 fn base_dictionary() -> Option<PathBuf> {
     paths::mac_resources()
         .into_iter()
-        .map(|dir| dir.join("dict.qj"))
-        .find(|path| path.is_file())
+        .find_map(|dir| yima_format::find_compatible_file(&dir.join("dict.qj")))
         .or_else(|| paths::bundled("data/generated/dict.qj"))
 }
 

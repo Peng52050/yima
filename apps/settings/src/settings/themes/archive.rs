@@ -1,6 +1,7 @@
 //! 主题包（标准 ZIP）的条目清点与解压，解析交给 `zip`（只开 deflate）。
 //! 这里只加主题包自己的规矩：路径不合规、符号链接、加密条目直接拒收，条目数与解压后体积有上限（防 zip bomb）。
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -42,6 +43,7 @@ pub(super) fn open(bytes: &[u8]) -> Result<(Archive<'_>, Vec<ZipEntry>), ImportE
         return Err(ImportError::Invalid("too many entries".to_owned()));
     }
     let mut entries = Vec::new();
+    let mut paths = BTreeSet::new();
     for index in 0..archive.len() {
         let file = archive.by_index_raw(index).map_err(invalid)?;
         let name = file.name().map_err(invalid)?.into_owned();
@@ -55,6 +57,11 @@ pub(super) fn open(bytes: &[u8]) -> Result<(Archive<'_>, Vec<ZipEntry>), ImportE
             return Err(ImportError::Invalid("encrypted entry".to_owned()));
         }
         validate_entry_name(&name)?;
+        if !paths.insert(name.to_lowercase()) {
+            return Err(ImportError::Invalid(
+                "duplicate archive entry path".to_owned(),
+            ));
+        }
         entries.push(ZipEntry { index, name });
     }
     if entries.is_empty() {
@@ -79,9 +86,32 @@ fn validate_entry_name(name: &str) -> Result<(), ImportError> {
         || name.contains('\\')
         || name.contains(':')
         || name.contains('\0');
-    let bad_segment = name
-        .split('/')
-        .any(|segment| segment.is_empty() || segment == "." || segment == "..");
+    let bad_segment = name.split('/').any(|segment| {
+        let first = segment
+            .split('.')
+            .next()
+            .unwrap_or_default()
+            .trim_end()
+            .to_ascii_lowercase();
+        let device = matches!(
+            first.as_str(),
+            "con" | "prn" | "aux" | "nul" | "conin$" | "conout$"
+        ) || first
+            .strip_prefix("com")
+            .or_else(|| first.strip_prefix("lpt"))
+            .is_some_and(|suffix| {
+                matches!(
+                    suffix,
+                    "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            });
+        segment.is_empty()
+            || segment.ends_with(['.', ' '])
+            || device
+            || segment
+                .chars()
+                .any(|ch| ch.is_control() || matches!(ch, '<' | '>' | '"' | '|' | '?' | '*'))
+    });
     if bad_char || bad_segment {
         return Err(ImportError::UnsafePath(name.to_owned()));
     }

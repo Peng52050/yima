@@ -18,7 +18,7 @@ mod word_rules;
 #[cfg(test)]
 mod tests;
 
-pub use import::import_aux_code_table;
+pub use import::{import_aux_code_table, import_character_aux_code_table};
 pub use imported::AuxCodeTableImport;
 pub use info::{AuxCodeTableInfo, aux_code_table_info};
 pub use lookup::AuxCodeLookup;

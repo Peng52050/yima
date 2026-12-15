@@ -7,7 +7,7 @@ use yima_platform::Modifiers;
 
 use super::PanelKey;
 use crate::host;
-use crate::imk::{YimaInputController, TextClient};
+use crate::imk::{TextClient, YimaInputController};
 
 impl YimaInputController {
     pub(super) fn handle_translate_key(

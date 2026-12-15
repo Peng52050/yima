@@ -127,6 +127,11 @@ impl AppProfile {
 pub trait Learner: Send {
     /// 切换当前前台宿主画像（`Dev` / `Chat` / `Doc` / `General`）。
     fn set_app_profile(&mut self, _profile: AppProfile) {}
+
+    /// 显式启用场景为空时回退到旧的全局合并表。返回策略是否改变。
+    fn set_scene_global_fallback(&mut self, _enabled: bool) -> bool {
+        false
+    }
     /// 用户上屏了某个候选。
     fn record(&mut self, candidate: &Candidate);
 
@@ -188,6 +193,24 @@ pub trait Learner: Send {
     /// 指定方案的用户编码词，与该方案静态码表共同查询。
     fn user_code_words(&self, _scheme: &str) -> Option<&CodeTable> {
         None
+    }
+
+    /// 删除一条已由 Core 核实了来源、方案和全码的个人形码词，返回存储层的撤销凭据。
+    fn remove_user_code_word_exact(
+        &mut self,
+        _scheme: &str,
+        _text: &str,
+        _code: &str,
+    ) -> std::io::Result<Option<Box<dyn std::any::Any + Send>>> {
+        Ok(None)
+    }
+
+    /// 存储实现仅接受本次精确删除返回的凭据，不得按文本全局恢复。
+    fn restore_user_code_word_exact(
+        &mut self,
+        _receipt: &(dyn std::any::Any + Send),
+    ) -> std::io::Result<bool> {
+        Ok(false)
     }
 
     /// 用户词组成的小词库，与主词库一起查；没有就返回 `None`。

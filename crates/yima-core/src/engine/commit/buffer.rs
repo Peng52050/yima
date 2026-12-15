@@ -51,8 +51,7 @@ impl Engine {
             self.learner
                 .record_choice(&abbreviation, "", &candidate.text);
         }
-        let can_learn_word =
-            self.making_word || self.auto_word_mode == AutoWordMode::Auto;
+        let can_learn_word = self.auto_word_mode == AutoWordMode::Auto;
         let created = can_learn_word
             && !self.knows_word(&candidate)
             && self.learner.choice_weight(&key, &candidate.text) >= AUTO_WORD_THRESHOLD_SAME_BUFFER;

@@ -7,16 +7,14 @@ use bamboo_slip::{Backdrop, Look};
 
 pub fn current() -> Look {
     static LOOK: OnceLock<Look> = OnceLock::new();
-    *LOOK.get_or_init(
-        || match std::env::var("YIMA_SETTINGS_LOOK").as_deref() {
-            Ok("mac") => Look::Mac,
-            Ok("fluent") => Look::Fluent,
-            Ok("plain") => Look::Plain,
-            _ if cfg!(target_os = "macos") => Look::Mac,
-            _ if cfg!(windows) => Look::Fluent,
-            _ => Look::Plain,
-        },
-    )
+    *LOOK.get_or_init(|| match std::env::var("YIMA_SETTINGS_LOOK").as_deref() {
+        Ok("mac") => Look::Mac,
+        Ok("fluent") => Look::Fluent,
+        Ok("plain") => Look::Plain,
+        _ if cfg!(target_os = "macos") => Look::Mac,
+        _ if cfg!(windows) => Look::Fluent,
+        _ => Look::Plain,
+    })
 }
 
 /// 窗口背后垫不垫系统材质：只在本平台自己那套外观上垫（macOS 侧栏毛玻璃、Windows 亚克力），
@@ -27,9 +25,9 @@ pub fn backdrop(look: Look) -> Option<Backdrop> {
         Look::Mac if cfg!(target_os = "macos") => {
             Backdrop::Window.available().then_some(Backdrop::Window)
         }
-        Look::Fluent if cfg!(windows) => {
-            Backdrop::Transient.available().then_some(Backdrop::Transient)
-        }
+        Look::Fluent if cfg!(windows) => Backdrop::Transient
+            .available()
+            .then_some(Backdrop::Transient),
         _ => None,
     }
 }

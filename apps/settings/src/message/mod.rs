@@ -23,6 +23,20 @@ pub enum Message {
     Page(PageId),
     /// 复制一个标记到剪贴板，配置保持不变。
     CopyMarker(&'static str),
+    /// 辅码试打只更新预览，不保存配置。
+    EditAuxPreview(usize, Edit),
+    ResetAuxPreview(usize),
+    CopyAuxPreview(String),
+    EditDingPreview(usize, Edit),
+    ResetDingPreview(usize),
+    EditSpellingRules(Edit),
+    SaveSpellingRules,
+    RestoreSpellingRules,
+    EnableSpellingRules(bool),
+    EditTolerantSpellingRules(Edit),
+    SaveTolerantSpellingRules,
+    RestoreTolerantSpellingRules,
+    EnableTolerantSpellingRules(bool),
     /// 工具栏的前后箭头：回到上一个看过的页、再走回来。
     Back,
     Forward,
@@ -53,6 +67,7 @@ pub enum Message {
     /// Esc：扔掉没存的改动。
     Cancel(FieldId),
     TestCloud,
+    CancelCloudTest,
     /// 一键应用本地离线 LLM 预设（Ollama / llama-server）。
     ApplyLlmPreset(&'static str, &'static str),
     /// 选择万象 / Rime `.gram`（Octagram）语法模型文件夹。
@@ -67,8 +82,12 @@ pub enum Message {
     ClearOllamaDir,
     /// 直接从设置页拉取当前选定的 Ollama 模型并校验可用性。
     PullOllamaModel,
-    /// 手动刷新本地 Ollama 服务与 `.gram` 状态。
+    /// 单独刷新本地万象 `.gram` 文件状态。
+    RefreshOctagramStatus,
+    /// 手动刷新本地 Ollama 服务状态。
     RefreshOllamaStatus,
+    ProbeOllamaInference,
+    CancelOllamaJob,
     /// 开始录这个快捷键。
     Record(Shortcut),
     /// 录制中按下的键。
@@ -79,6 +98,7 @@ pub enum Message {
     ResetShortcuts,
     /// 打开短语编辑卡片：`None` 新增，`Some(i)` 改第 i 条。
     OpenPhrase(Option<usize>),
+    PhrasePage(usize),
     SavePhrase,
     /// 卡片里的「删除」（第一下只是确认）。
     DeletePhrase,
@@ -88,12 +108,27 @@ pub enum Message {
     /// 选文件导入短语，与已有的合并。
     ImportPhrases,
     /// 选文件导入符号引导表（`.yaml` / `.yml` / `.txt`），编译为二进制文件存入 `user/schemes/symbols.ymsym`。
+    OpenRimePunctuation,
+    EditRimePunctuation(bamboo_slip::Edit),
+    SaveRimePunctuation,
+    ChooseRimePunctuation,
+    CloseRimePunctuation,
     ImportSymbols,
+    CheckSymbols,
+    RestoreSymbols,
     /// 仅向当前方案导入，切换方案后重新核对目标。
     ImportShortcodes,
+    ManageSingleCodes(
+        String,
+        yima_platform::code_schemes::SingleTable,
+        crate::settings::SingleCodesAction,
+    ),
+    UndoShortcodes,
     ShortcodePriority(bool),
     /// 导出系统/用户造词（按当前方案编码格式导出 `.dict.yaml` 或 TSV）。
-    ExportSystemWords { yaml: bool },
+    ExportSystemWords {
+        yaml: bool,
+    },
     /// 选文件导入万象 `tips_show.txt` / YAML / TSV，编译为 `user/schemes/tips.ymtip`。
     ImportTips,
     /// 选文件导入 Rime 反查词典（`.dict.yaml` / `.tsv`），编译存入公共反查池 `user/reverse/<name>.ymrev`。
@@ -112,10 +147,15 @@ pub enum Message {
     Import(Kind),
     /// 移除用户导入的一本（文件名不含扩展名）。
     Remove(Kind, String),
+    ConfirmDictRemoval,
+    CancelDictRemoval,
+    RestoreRemovedDictionary,
+    InspectLearnedWords,
     /// 词库页的屏蔽词：`add` 为真加进去，为假移出来（点条目上的移除）。
     BlockWord(String, bool),
     /// 把「我的词库」里的一本导出成 TSV（文件名不含扩展名）。
     ExportDict(String),
+    RebuildSchemeDictionary(yima_platform::scheme_dict_cache::Source),
     /// 勾掉或勾上 Windows 的系统 Ctrl + Space（改的是系统设置，不是配置文件）。
     SystemCtrlSpace(bool),
     /// 表达式、问字两个模式键之一换成这个字母（撞了就对调）。

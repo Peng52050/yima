@@ -34,7 +34,7 @@ use super::{
 use crate::candidate::Candidate;
 use crate::engine::commit::LastCommit;
 use crate::engine::input_log::{InputLogEntry, InputLogger, InputSource};
-use crate::engine::keys::{is_raw, segment_longest_prefix, take_first_chars, take_last_chars};
+use crate::engine::keys::{is_raw, segment_longest_prefix};
 use crate::parser::{self, Segmentation};
 use crate::{sentence, shortcut};
 
@@ -42,6 +42,11 @@ pub(crate) use pending::PendingPrediction;
 
 /// 反查一个词的读音时最多试多少种逐字音节组合：多音字多的词组合会爆，超了就放弃回灌。
 const MAX_READING_COMBINATIONS: usize = 256;
+
+/// 显式选区翻译的上限；不截取或追加应用里的其他内容。
+const MAX_TRANSLATION_CHARS: usize = 500;
+/// 一次云联想只处理当前这段输入，拒绝超长组句。
+const MAX_COMPOSITION_CHARS: usize = 128;
 
 impl Engine {
     /// 是否接了会联想的 Predictor；壳据此决定要不要起轮询定时器、画云朵标识。
@@ -64,35 +69,29 @@ impl Engine {
     /// 发一次联想请求，返回序号；没接 Predictor、私密输入中或拼音太短时不发，返回 `None`。
     ///
     /// 要的是「当前作用域拼音对应的词」和整句补全；`candidates` 是本地候选，只取前几个当提示。
-    /// `surrounding` 是应用给的光标前后文本，在这里按观察窗口裁剪，壳给得再多也只发这么多；
-    /// 应用给不出上下文就只靠拼音，本地输入历史不可靠、不用。上屏之后不联想：没有拼音约束的下文联想只是噪音。
+    /// 仅使用当前组句。历史参数仍兼容，但不会读取或发送应用中光标前后的文字。
     pub fn request_prediction(
         &mut self,
-        surrounding: Option<SurroundingText>,
+        _legacy_surrounding: Option<SurroundingText>,
         candidates: &[Candidate],
     ) -> Option<u64> {
         if !self.predictor.policy().automatic {
-            self.cancel_prediction();
+            self.cancel_composition_prediction();
             return None;
         }
-        self.submit_prediction(surrounding, candidates, false)
+        self.submit_prediction(candidates, false)
     }
 
     /// 显式按需联想，跳过停键等待；保留旧入口的自动等待行为。
     pub fn request_manual_prediction(
         &mut self,
-        surrounding: Option<SurroundingText>,
+        _legacy_surrounding: Option<SurroundingText>,
         candidates: &[Candidate],
     ) -> Option<u64> {
-        self.submit_prediction(surrounding, candidates, true)
+        self.submit_prediction(candidates, true)
     }
 
-    fn submit_prediction(
-        &mut self,
-        surrounding: Option<SurroundingText>,
-        candidates: &[Candidate],
-        manual: bool,
-    ) -> Option<u64> {
+    fn submit_prediction(&mut self, candidates: &[Candidate], manual: bool) -> Option<u64> {
         if !self.predictor.is_enabled() || self.private {
             return None;
         }
@@ -101,19 +100,18 @@ impl Engine {
         // 新一轮组句作废旧组句联想；翻译不依赖拼音，允许它继续返回。
         self.pending_predictions
             .retain(|_, pending| is_translation(pending.kind));
-        // 辅码态在按码筛词，云端词没有码、进来只会打乱；不发请求，槽位自然收起
-        if self.aux_filter().is_some() {
+        // 按码筛选与自定义纠错只采用本地候选；不发送当前规则或由它产生的提示。
+        if self.aux_filter().is_some()
+            || self.phrase_aux_focus().is_some()
+            || self.offers_custom_spelling()
+        {
             return None;
         }
         let policy = self.predictor.policy();
-        let (before, after) = match surrounding {
-            Some(text) => (
-                take_last_chars(&text.before, policy.before),
-                take_first_chars(&text.after, policy.after),
-            ),
-            None => (String::new(), String::new()),
-        };
         let scope = self.composition.scope();
+        if scope.chars().take(MAX_COMPOSITION_CHARS + 1).count() > MAX_COMPOSITION_CHARS {
+            return None;
+        }
         // 九宫格敲的是数字：问云端用这次查询的拼音行，没查过这段就不发
         let nine_key_pinyin = if self.nine_key {
             let snapshot = self.last_query.borrow();
@@ -139,7 +137,8 @@ impl Engine {
         // 问字模式：问题本身就是全部上下文，不带应用文本、不要整句、本地没有候选可提示
         let question = self.modes().is_question(scope, self.zhuyin);
         // 不需要云端词或整句补全时不发空的组句请求；候选翻译单独请求。
-        if !question && policy.slots == 0 && !policy.sentence {
+        let want_sentence = manual && policy.sentence && !question;
+        if !question && policy.slots == 0 && !want_sentence {
             return None;
         }
         if question
@@ -149,19 +148,15 @@ impl Engine {
             // 码点输入本地出字符、整段是英文词本地出词，都不问云端
             return None;
         }
-        let (kind, pinyin_source, before, after) = if question {
+        let (kind, pinyin_source) = if question {
             (
                 PredictionKind::Question,
                 self.modes().question_body(scope, self.zhuyin),
-                String::new(),
-                String::new(),
             )
         } else {
             (
                 PredictionKind::Compose,
                 nine_key_pinyin.as_deref().unwrap_or(scope),
-                before,
-                after,
             )
         };
         // 双拼：问云端用的是解出来的全拼，不是敲的键
@@ -184,35 +179,37 @@ impl Engine {
                 }
                 Err(_) => (pinyin_source.to_owned(), 0, String::new(), false),
             };
+        let max_items = if !question && (abbreviated || policy.slots == 0) {
+            0
+        } else {
+            policy.max_items
+        };
+        if max_items == 0 && !want_sentence {
+            return None;
+        }
         let request = PredictionRequest {
             sequence: self.prediction_sequence,
             manual,
             kind,
-            before,
-            after,
+            before: String::new(),
+            after: String::new(),
             pinyin,
             letters: pinyin_source.replace('\'', ""),
             syllables,
             // 通讯录里的名字不发给云端
             candidates: candidates
                 .iter()
-                .filter(|c| !self.is_contact(&c.text))
+                .filter(|c| self.cloud_hint_allowed(&c.text))
                 .take(PREDICTION_CANDIDATE_HINTS)
                 .map(|c| c.text.clone())
                 .collect(),
-            guess: if self.mentions_contact(&guess) {
-                String::new()
-            } else {
+            guess: if self.cloud_hint_allowed(&guess) {
                 guess.clone()
-            },
-            // 简拼（半数以上音节是缩写）不问词：模型按声母凑出来的大多是生造词（复合语气、符号映射），
-            // 只问整句补全；问字模式的答案不受这条限制（答案本来就对不上问题的拼音）。
-            max_items: if abbreviated && !question {
-                0
             } else {
-                policy.max_items
+                String::new()
             },
-            want_sentence: policy.sentence && !question,
+            max_items,
+            want_sentence,
             text: String::new(),
             source_language: String::new(),
             target_language: String::new(),
@@ -227,6 +224,11 @@ impl Engine {
         );
         self.predictor.submit(request);
         Some(self.prediction_sequence)
+    }
+
+    fn cloud_hint_allowed(&self, hint: &str) -> bool {
+        hint.chars().take(MAX_COMPOSITION_CHARS + 1).count() <= MAX_COMPOSITION_CHARS
+            && !self.mentions_contact(hint)
     }
 
     /// 把应用里选中的一段文字交给翻译提供方（壳里快捷键触发）：主要是汉字就译成学习语言，是外文（拉丁字母、假名）就译成中文
@@ -275,7 +277,7 @@ impl Engine {
         language: crate::Language,
     ) -> Option<u64> {
         let text = text.trim();
-        if !self.predictor.is_enabled() || self.private || text.is_empty() {
+        if !self.translation_enabled() || self.private || !bounded_translation(text) {
             return None;
         }
         self.prediction_sequence += 1;
@@ -290,7 +292,7 @@ impl Engine {
                 question_guess: String::new(),
             },
         );
-        self.predictor.submit(PredictionRequest {
+        self.translation_provider().submit(PredictionRequest {
             sequence,
             manual: true,
             kind: PredictionKind::CandidateTranslation,
@@ -335,15 +337,9 @@ impl Engine {
             text.trim()
         };
         let learning = self.translator.language();
-        let native = manual && !candidate && self.translation_predictor.is_some();
-        let enabled = if native {
-            self.translation_enabled()
-        } else {
-            self.predictor.is_enabled()
-        };
-        if !enabled
+        if !self.translation_enabled()
             || self.private
-            || text.trim().is_empty()
+            || !bounded_translation(text)
             || (candidate && learning == crate::Language::Chinese)
         {
             return None;
@@ -387,14 +383,15 @@ impl Engine {
                 question_guess: String::new(),
             },
         );
-        if native {
-            if let Some(provider) = self.translation_predictor.as_mut() {
-                provider.submit(request);
-            }
-        } else {
-            self.predictor.submit(request);
-        }
+        self.translation_provider().submit(request);
         Some(self.prediction_sequence)
+    }
+
+    fn translation_provider(&mut self) -> &mut dyn Predictor {
+        match self.translation_predictor.as_mut() {
+            Some(provider) => &mut **provider,
+            None => &mut *self.predictor,
+        }
     }
 
     /// 作废正在飞的联想（用户清空了拼音、关掉了联想框）。
@@ -704,6 +701,11 @@ impl Engine {
             .into_iter()
             .any(|d| d.lookup_exact(&pattern).iter().any(|hit| hit.text == ch))
     }
+}
+
+fn bounded_translation(text: &str) -> bool {
+    !text.trim().is_empty()
+        && text.chars().take(MAX_TRANSLATION_CHARS + 1).count() <= MAX_TRANSLATION_CHARS
 }
 
 fn is_translation(kind: PredictionKind) -> bool {

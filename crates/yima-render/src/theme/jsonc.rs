@@ -109,7 +109,8 @@ mod tests {
 
     #[test]
     fn strings_are_left_alone() {
-        let value = parse(r#"{ "url": "https://github.com/Peng52050/yima/a,]", "q": "say \"//hi\",}" }"#);
+        let value =
+            parse(r#"{ "url": "https://github.com/Peng52050/yima/a,]", "q": "say \"//hi\",}" }"#);
         assert_eq!(value["url"], "https://github.com/Peng52050/yima/a,]");
         assert_eq!(value["q"], "say \"//hi\",}");
     }

@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use yima_core::ChoiceProfile;
 use serde::Deserialize;
+use yima_core::ChoiceProfile;
 
 /// 模型目录里可选的覆盖文件（存在则合并到内置档案上）。
 const SIDECAR_FILE: &str = "yima_profile.json";

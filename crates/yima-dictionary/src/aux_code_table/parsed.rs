@@ -67,8 +67,12 @@ impl ParsedTable {
                 if !in_header && (trimmed.is_empty() || trimmed.starts_with('#')) {
                     continue;
                 }
-                // 头里（`---` 之后），或还没进头但这一行不像正文（没有制表符）
-                if in_header || !line.contains('\t') {
+                // 无显式分隔符时只识别已知元数据，不让一条坏正文把后续有效行吞进头部。
+                let implicit_header = !line.contains('\t')
+                    && split_key(trimmed).is_some_and(|(key, _)| {
+                        matches!(key, "name" | "version" | "columns" | "import_tables")
+                    });
+                if in_header || implicit_header {
                     in_header = true;
                     if trimmed.is_empty() || trimmed.starts_with('#') {
                         continue;
@@ -154,18 +158,13 @@ impl ParsedTable {
         let field = fields.get(code_index).copied().unwrap_or_default();
         let mut produced = 0;
         // 兼容万象 / 自定义直接辅码格式：`a;ui` / `a/ui`（单字）与 `a;ui ba;ae` / `a/ui ba/ae`（词组，取分隔符后的辅码）
-        let sep = if field.contains(';') {
-            Some(';')
-        } else if field.contains('/') {
-            Some('/')
-        } else {
-            None
-        };
-        if let Some(sep) = sep {
+        if field
+            .split_whitespace()
+            .any(|token| legacy_aux_code(token).is_some())
+        {
             let aux_parts: Vec<&str> = field
                 .split_whitespace()
-                .filter_map(|tok| tok.split_once(sep).map(|(_, aux)| aux))
-                .filter(|aux| !aux.is_empty())
+                .filter_map(legacy_aux_code)
                 .collect();
             if word.chars().count() == 1 {
                 for aux in aux_parts {
@@ -204,6 +203,13 @@ impl ParsedTable {
             self.skipped += 1;
         }
     }
+}
+
+fn legacy_aux_code(token: &str) -> Option<&str> {
+    let (pinyin, code) = token.split_once([';', '/'])?;
+    let pinyin = pinyin.trim_end_matches(['1', '2', '3', '4', '5']);
+    (!pinyin.is_empty() && pinyin.bytes().all(|b| b.is_ascii_alphabetic()) && !code.is_empty())
+        .then_some(code)
 }
 
 /// 剥离 YAML 行尾 `# ...` 注释（不影响引号内内容）。

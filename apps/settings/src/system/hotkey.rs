@@ -1,7 +1,6 @@
 //! Windows 简体中文输入法的 Ctrl + Space（输入法 / 非输入法切换）：状态由系统保存，不写进逸码配置，也会影响微软拼音。
 //! 另有全局快捷键的占用检查。
 
-use yima_platform::KeyCombo;
 use windows::Win32::Foundation::{GetLastError, NO_ERROR, SetLastError};
 use windows::Win32::UI::Input::Ime::{
     IME_CHOTKEY_IME_NONIME_TOGGLE, ImmGetHotKey, ImmSetHotKey, MOD_IGNORE_ALL_MODIFIER, MOD_LEFT,
@@ -11,6 +10,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     HKL, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
     UnregisterHotKey, VK_SPACE,
 };
+use yima_platform::KeyCombo;
 
 use crate::i18n::tr;
 

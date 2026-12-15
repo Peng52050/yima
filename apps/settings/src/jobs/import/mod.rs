@@ -11,8 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use bamboo_slip::{ParentWindow, Waker};
-use yima_dictionary::import::{ImportedDictionary, import_code_words};
-use yima_dictionary::{Dictionary, DictionaryError, import, import_aux_code_table};
+use yima_dictionary::import::{ImportedDictionary, import_code_words_with_diagnostics};
+use yima_dictionary::{
+    CodeBoundaries, Dictionary, DictionaryError, import, import_character_aux_code_table,
+};
 
 use crate::i18n::{tr, tr_args};
 use crate::library::Kind;
@@ -50,13 +52,13 @@ impl ImportJob {
             Kind::Dictionary | Kind::CodeWords => base
                 .add_filter(
                     tr("import.dictionary_files"),
-                    &["tsv", "txt", "yaml", "yml", "scel", "qj", "qjz"],
+                    &["tsv", "txt", "yaml", "yml", "scel", "ym", "qj", "qjz"],
                 )
                 .set_title(tr("dictionaries.import")),
             Kind::CodeTable => base
                 .add_filter(
                     tr("import.code_table_files"),
-                    &["yaml", "yml", "txt", "tsv", "qj"],
+                    &["yaml", "yml", "txt", "tsv", "ym", "qj"],
                 )
                 .set_title(tr("input.import_code_table")),
         };
@@ -100,40 +102,14 @@ fn run(kind: Kind, sources: &[PathBuf], dir: &Path, words_dir: &Path, code: &Cod
         );
         let outcome = match kind {
             Kind::Dictionary => match import::import_dictionary(source, dir, &borrowed) {
-                Err(DictionaryError::CodeWords) => import_code_words(source, words_dir, &code.id)
-                    .map(|done| {
-                        (
-                            done.path,
-                            tr_args(
-                                "import.merged",
-                                &[
-                                    ("name", &done.name),
-                                    ("n", &done.entries),
-                                    ("code", &code.label),
-                                ],
-                            ),
-                        )
-                    }),
+                Err(DictionaryError::CodeWords) => import_shape_words(source, words_dir, code),
                 other => other.map(|done| {
                     let line = dictionary_line(&done);
                     (done.imported.path, line)
                 }),
             },
             Kind::CodeWords => match import::import(source, dir) {
-                Err(DictionaryError::CodeWords) => import_code_words(source, words_dir, &code.id)
-                    .map(|done| {
-                        (
-                            done.path,
-                            tr_args(
-                                "import.merged",
-                                &[
-                                    ("name", &done.name),
-                                    ("n", &done.entries),
-                                    ("code", &code.label),
-                                ],
-                            ),
-                        )
-                    }),
+                Err(DictionaryError::CodeWords) => import_shape_words(source, words_dir, code),
                 imported => imported.map(|done| {
                     (
                         done.path,
@@ -144,7 +120,7 @@ fn run(kind: Kind, sources: &[PathBuf], dir: &Path, words_dir: &Path, code: &Cod
                     )
                 }),
             },
-            Kind::CodeTable => import_aux_code_table(source, dir).map(|done| {
+            Kind::CodeTable => import_character_aux_code_table(source, dir).map(|done| {
                 let report = done.report;
                 (
                     done.path,
@@ -156,6 +132,10 @@ fn run(kind: Kind, sources: &[PathBuf], dir: &Path, words_dir: &Path, code: &Cod
                             ("with_code", &report.with_code),
                             ("no_code", &report.no_code),
                             ("skipped", &report.skipped),
+                            ("characters", &report.characters),
+                            ("character_codes", &report.character_codes),
+                            ("non_character", &report.non_character_entries),
+                            ("duplicates", &report.duplicate_entries),
                         ],
                     ),
                 )
@@ -194,6 +174,49 @@ fn run(kind: Kind, sources: &[PathBuf], dir: &Path, words_dir: &Path, code: &Cod
         imported,
         lines,
     }
+}
+
+fn import_shape_words(
+    source: &Path,
+    words_dir: &Path,
+    code: &CodeTarget,
+) -> Result<(PathBuf, String), DictionaryError> {
+    let (done, report) = import_code_words_with_diagnostics(source, words_dir, &code.id)?;
+    let mut line = tr_args(
+        "import.merged",
+        &[
+            ("name", &done.name),
+            ("n", &done.entries),
+            ("code", &code.label),
+        ],
+    );
+    line.push('\n');
+    line.push_str(&tr_args(
+        "import.shape_mnemonic_hint",
+        &[("code", &code.label)],
+    ));
+    let grouping = tr_args("import.code_homographs", &[("n", &report.same_code_groups)]);
+    let boundaries = match report.boundaries {
+        CodeBoundaries::Unique => tr("import.code_boundary_unique").to_owned(),
+        CodeBoundaries::Unverified => tr("import.code_boundary_unverified").to_owned(),
+        CodeBoundaries::Ambiguous { keys, left, right } => tr_args(
+            "import.code_boundary_ambiguous",
+            &[
+                ("keys", &keys),
+                ("left", &left.join("｜")),
+                ("right", &right.join("｜")),
+            ],
+        ),
+    };
+    line.push_str(&format!("\n{grouping}\n{boundaries}"));
+    if let Some(backup) = report.backup {
+        line.push('\n');
+        line.push_str(&tr_args(
+            "import.code_words_backup",
+            &[("path", &backup.display())],
+        ));
+    }
+    Ok((done.path, line))
 }
 
 /// 词库导入的结果行：无读音词表附上跳过的条数与几个词，普通词库只写条数。

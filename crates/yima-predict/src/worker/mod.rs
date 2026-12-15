@@ -3,8 +3,8 @@
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use yima_core::{Prediction, PredictionKind, PredictionRequest};
 use tokio::task::JoinSet;
+use yima_core::{Prediction, PredictionKind, PredictionRequest};
 
 use crate::prompt::Reply;
 
@@ -205,7 +205,7 @@ impl Worker {
             }
             Err(error) => {
                 if !self.suspension.record(&error, Instant::now(), "联想") {
-                    tracing::warn!(sequence = request.sequence, %error, "联想失败");
+                    tracing::warn!(sequence = request.sequence, "联想失败");
                 }
                 self.give_up(request);
             }

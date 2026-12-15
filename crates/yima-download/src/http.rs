@@ -10,10 +10,23 @@ pub(crate) fn client() -> Result<reqwest::Client, DownloadError> {
 }
 
 pub(crate) fn client_with(config: &DownloadConfig) -> Result<reqwest::Client, DownloadError> {
+    build_client(config, false)
+}
+
+pub(crate) fn pinned_client_with(
+    config: &DownloadConfig,
+) -> Result<reqwest::Client, DownloadError> {
+    build_client(config, true)
+}
+
+fn build_client(config: &DownloadConfig, pinned: bool) -> Result<reqwest::Client, DownloadError> {
     let mut b = builder()
         .connect_timeout(config.connect_timeout())
         .read_timeout(config.read_timeout())
         .user_agent(format!("yima/{}", env!("CARGO_PKG_VERSION")));
+    if pinned {
+        b = b.redirect(reqwest::redirect::Policy::none());
+    }
     match config.proxy_mode() {
         DownloadProxy::System => {}
         DownloadProxy::None => {
@@ -78,6 +91,9 @@ mod tests {
             proxy: "http://[::1".to_owned(),
             ..DownloadConfig::default()
         };
-        assert!(matches!(client_with(&bad), Err(DownloadError::CantStart(_))));
+        assert!(matches!(
+            client_with(&bad),
+            Err(DownloadError::CantStart(_))
+        ));
     }
 }

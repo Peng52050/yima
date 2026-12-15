@@ -87,6 +87,9 @@ pub struct DownloadConfig {
     /// 是否开启 HTTP Range 断点续传。
     pub resume_enabled: bool,
 
+    /// 要求可选模型来自已签名版本索引；旧镜像尚未适配时可在测试环境保留兼容模式。
+    pub require_signed_models: bool,
+
     /// 单分片下载失败重试次数。
     pub max_retries: u32,
 
@@ -104,6 +107,7 @@ impl Default for DownloadConfig {
             custom_mirror_url: String::new(),
             proxy: DEFAULT_DOWNLOAD_PROXY.to_owned(),
             resume_enabled: true,
+            require_signed_models: false,
             max_retries: DEFAULT_DOWNLOAD_MAX_RETRIES,
             connect_timeout_sec: DEFAULT_DOWNLOAD_CONNECT_TIMEOUT_SEC,
             read_timeout_sec: DEFAULT_DOWNLOAD_READ_TIMEOUT_SEC,
@@ -186,12 +190,16 @@ read_timeout_sec = 60
         assert_eq!(parsed.read_timeout(), Duration::from_secs(60));
 
         let serialized = toml::to_string(&parsed).unwrap();
-        assert_eq!(toml::from_str::<DownloadConfig>(&serialized).unwrap(), parsed);
+        assert_eq!(
+            toml::from_str::<DownloadConfig>(&serialized).unwrap(),
+            parsed
+        );
     }
 
     #[test]
     fn proxy_none_and_custom_mirror_normalization() {
-        let cfg: DownloadConfig = toml::from_str("mirror = \"custom\"\nproxy = \"none\"\n").unwrap();
+        let cfg: DownloadConfig =
+            toml::from_str("mirror = \"custom\"\nproxy = \"none\"\n").unwrap();
         assert_eq!(cfg.mirror, DownloadMirror::Custom);
         assert_eq!(cfg.proxy_mode(), DownloadProxy::None);
         assert_eq!(cfg.normalized_custom_mirror(), None);

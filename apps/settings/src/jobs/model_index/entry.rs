@@ -2,10 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
+use serde::Deserialize;
 use yima_download::dicts::Author;
 use yima_download::{Install, Item, Repo, Target};
 use yima_platform::LocalModel;
-use serde::Deserialize;
 
 use crate::i18n::{tr, tr_args};
 use crate::jobs::download::downloads_dir;
@@ -223,10 +223,7 @@ fn remove_dir_all_retrying(path: &Path) -> std::io::Result<()> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("model");
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("model");
     let staging = path.with_file_name(format!(".removing-{name}-{stamp}"));
     #[cfg(windows)]
     {

@@ -63,10 +63,19 @@ impl Engine {
     /// 切换保存的输入上下文。调用方还应恢复该上下文的私密状态。
     /// 异步结果与查询缓存不跨上下文复用，用户词频和词库仍是进程内唯一实例。
     pub fn swap_session(&mut self, session: &mut EngineSession) {
+        self.cancel_making_word();
+        self.ding_42_selection = None;
         self.chain.clear_code_words();
         session.chain.clear_code_words();
+        self.aux_code = None;
+        self.phrase_aux = None;
+        if self.active_rime_choices.take().is_some() {
+            self.composition.clear();
+        }
+        self.delimiter_single_first = false;
         self.cancel_prediction();
-        self.set_rescoring_context(None);
+        self.cancel_rescoring();
+        self.rescoring_before = None;
         std::mem::swap(&mut self.composition, &mut session.composition);
         std::mem::swap(&mut self.english_mode, &mut session.english_mode);
         std::mem::swap(&mut self.punctuation, &mut session.punctuation);
@@ -125,6 +134,12 @@ impl Engine {
     /// 在隐私边界丢弃当前装入的输入状态。与 [`Self::set_private`] 分开，避免平台壳
     /// 在组句第一帧后报告隐私状态时意外清掉新输入。
     pub fn discard_input(&mut self) {
+        self.cancel_making_word();
+        self.ding_42_selection = None;
+        self.aux_code = None;
+        self.phrase_aux = None;
+        self.active_rime_choices = None;
+        self.delimiter_single_first = false;
         self.cancel_prediction();
         self.composition.clear();
         self.english_mode = false;
@@ -142,7 +157,7 @@ impl Engine {
         self.examples.clear();
         self.chain = CommitChain::default();
         self.rescoring_before = None;
-        *self.neural_cache.borrow_mut() = super::rescoring::NeuralCache::default();
+        self.cancel_rescoring();
         *self.correction_cache.borrow_mut() = None;
         *self.last_query.borrow_mut() = None;
         self.forget_span_cache();

@@ -12,6 +12,10 @@ impl Engine {
         if self.zhuyin || self.nine_key {
             return None;
         }
+        // 关闭键盘 u/v 别名时，不用一般纠错偷偷恢复同一别名路径。
+        if self.full_pinyin_keyboard() && !self.uv_equivalence && parser::contains_uv_alias(scope) {
+            return None;
+        }
         // 形码敲的是字根编码，不是拼音；混输下码长以内可能是编码，超过码长才只剩拼音
         if let Some(code) = &self.code
             && (!self.phonetic || scope.len() <= code.code_length)

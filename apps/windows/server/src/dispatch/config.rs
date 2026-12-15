@@ -239,6 +239,8 @@ pub struct RouterConfig {
     /// 顶功 42顶 ↔ 3定 热切换快捷键（`[shortcut] toggle_ding_mode`，缺省 `ctrl+shift+d`）。
     pub toggle_ding_mode: Option<KeyCombo>,
 
+    pub delete_user_code_word: Option<KeyCombo>,
+
     /// 连续输入临时单字优先间隔符（`[general] single_char_delimiter`，缺省 `;`）。
     pub single_char_delimiter: Option<char>,
 
@@ -325,7 +327,7 @@ impl From<&Config> for RouterConfig {
         Self {
             page_size: config.general.page_size(),
             cloud_slots: config.predict.slots,
-            cloud_enabled: config.predict.enabled,
+            cloud_enabled: config.predict.prediction_allowed(),
             shift_letter_compose: config.general.shift_letter.compose(),
             numpad_digit: config.general.numpad_digit,
             layout: config.general.layout,
@@ -344,7 +346,8 @@ impl From<&Config> for RouterConfig {
             glass_backdrop: config.general.glass_backdrop,
             glass_opacity: config.general.glass_opacity(),
             compact_panel: config.general.compact_panel,
-            corner_radius: (config.general.corner_radius > 0).then_some(config.general.corner_radius.clamp(2, 32)),
+            corner_radius: (config.general.corner_radius > 0)
+                .then_some(config.general.corner_radius.clamp(2, 32)),
             reverse_above: config.general.vertical_reverse_above,
             keep_annotation_line: !config.general.learning_language_off(),
             themes_stamp: 0,
@@ -456,6 +459,9 @@ impl From<&Config> for RouterConfig {
                 .shortcut
                 .toggle_ding_mode
                 .filter(|_| allowed(KeyBinding::ToggleDingMode)),
+            delete_user_code_word: config.shortcut.delete_user_code_word.filter(|combo| {
+                combo.valid_user_code_deletion() && allowed(KeyBinding::DeleteUserCodeWord)
+            }),
             single_char_delimiter: config.general.single_char_delimiter_char(),
             super_comment: config.super_comment.clone(),
             super_tips,

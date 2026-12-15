@@ -83,6 +83,7 @@ impl ConfigReload {
         files.extend(code_schemes::words_snapshot(&code_schemes::user_words_dir(
             &self.user.custom(),
         )));
+        files.extend(code_schemes::single_table_snapshot(&self.user.custom()));
         let legacy = self.user.custom().join("wubi/wubi86.tsv");
         if let Ok(metadata) = std::fs::metadata(&legacy) {
             files.push((legacy, metadata.modified().ok(), metadata.len()));

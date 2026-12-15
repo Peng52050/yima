@@ -4,6 +4,7 @@
 //! 2. 部件拆字（`是\tri'zou'0`、`𲛊\tnü'chong'~`，支持 `'` 分隔与连打，优先级按 `0>9..7>常见字>~`）；
 //! 3. 五笔画（`是\tSZHHHSHPN`，大小写不敏感前缀匹配）；
 //! 4. 五元音/四角形码反查（`的\tIIUUV`，大小写不敏感前缀匹配）。
+//!
 //! 编译产物 `.ymrev` 集中存入 `user/reverse/`，加载仅占约 12 MB（39.5 万条零堆分配结构），删除源文件仍可独立运行。
 
 use std::collections::HashSet;
@@ -112,9 +113,9 @@ impl ReverseTable {
             return Vec::new();
         }
         let cat = category as u8;
-        let start = self.entries.partition_point(|e| {
-            e.cat < cat || (e.cat == cat && self.key_of(e) < query.as_str())
-        });
+        let start = self
+            .entries
+            .partition_point(|e| e.cat < cat || (e.cat == cat && self.key_of(e) < query.as_str()));
         let mut exact_hits: Vec<(u8, &str)> = Vec::new();
         let mut prefix_hits: Vec<(u8, usize, &str)> = Vec::new();
         for e in &self.entries[start..] {
@@ -238,10 +239,10 @@ impl ReverseTable {
     }
 
     pub fn save_bin(&self, dst: &Path) -> Result<(), String> {
-        let count = u32::try_from(self.entries.len())
-            .map_err(|_| "反查词条数超出 u32 上限".to_owned())?;
-        let blob_len = u32::try_from(self.blob.len())
-            .map_err(|_| "反查文本池超出 u32 上限".to_owned())?;
+        let count =
+            u32::try_from(self.entries.len()).map_err(|_| "反查词条数超出 u32 上限".to_owned())?;
+        let blob_len =
+            u32::try_from(self.blob.len()).map_err(|_| "反查文本池超出 u32 上限".to_owned())?;
         let total = HEADER_SIZE + self.entries.len() * ENTRY_SIZE + self.blob.len();
         let mut buf = Vec::with_capacity(total);
         buf.extend_from_slice(REV_BIN_MAGIC);
@@ -299,9 +300,7 @@ impl ReverseTable {
             let cat = bytes[pos + 12];
             let rank = bytes[pos + 13];
             pos += ENTRY_SIZE;
-            if ReverseCategory::from_u8(cat).is_none() {
-                return None;
-            }
+            ReverseCategory::from_u8(cat)?;
             let k_end = (key_off as usize).checked_add(key_len as usize)?;
             let t_end = (text_off as usize).checked_add(text_len as usize)?;
             if k_end > blob.len() || t_end > blob.len() {
@@ -358,11 +357,10 @@ pub fn load_or_compile_reverse(src: Option<&Path>, dst: &Path) -> Result<Reverse
         if let Some(src_path) = src
             && src_path.is_file()
             && !cached.matches_source_stamp(src_path)
+            && let Ok(rebuilt) = ReverseTable::from_source_path(src_path)
         {
-            if let Ok(rebuilt) = ReverseTable::from_source_path(src_path) {
-                let _ = rebuilt.save_bin(dst);
-                return Ok(rebuilt);
-            }
+            let _ = rebuilt.save_bin(dst);
+            return Ok(rebuilt);
         }
         return Ok(cached);
     }
@@ -471,13 +469,13 @@ fn parse_dict_lines(content: &str, out: &mut Vec<(ReverseCategory, u8, String, S
     }
 }
 
-fn classify_and_push(
-    word: &str,
-    code: &str,
-    out: &mut Vec<(ReverseCategory, u8, String, String)>,
-) {
+fn classify_and_push(word: &str, code: &str, out: &mut Vec<(ReverseCategory, u8, String, String)>) {
     // 1. 笔画段（大写 HPSZN，如 SZHHHSHPN）
-    if code.len() >= 2 && code.bytes().all(|b| matches!(b, b'H' | b'P' | b'S' | b'Z' | b'N')) {
+    if code.len() >= 2
+        && code
+            .bytes()
+            .all(|b| matches!(b, b'H' | b'P' | b'S' | b'Z' | b'N'))
+    {
         let rank = if is_common_bmp_cjk(word) { 5 } else { 20 };
         out.push((
             ReverseCategory::Stroke,
@@ -575,7 +573,7 @@ impl super::Engine {
             (&self.reverse_cfg.shape_prefix, ReverseCategory::ShapeCode),
             (&self.reverse_cfg.chaizi_prefix, ReverseCategory::Chaizi),
         ];
-        routes.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        routes.sort_by_key(|route| std::cmp::Reverse(route.0.len()));
 
         let avoid_lowercase = self.code_only() || self.shuangpin.is_some() || self.mixed();
         let shifted_u = (self.shuangpin.is_some() || self.mixed()) && keys.starts_with('U');
@@ -588,7 +586,8 @@ impl super::Engine {
                 continue;
             }
             if avoid_lowercase && pfx.bytes().next().is_some_and(|b| b.is_ascii_lowercase()) {
-                if shifted_u && let Some(rest_pfx) = pfx.strip_prefix('u')
+                if shifted_u
+                    && let Some(rest_pfx) = pfx.strip_prefix('u')
                     && !rest_pfx.is_empty()
                     && let Some(body) = keys[1..].strip_prefix(rest_pfx)
                 {
@@ -610,7 +609,11 @@ impl super::Engine {
         body: &str,
         limit: usize,
     ) -> Vec<crate::Candidate> {
-        if !self.reverse_cfg.enabled || self.reverse_tables.is_empty() || body.is_empty() || limit == 0 {
+        if !self.reverse_cfg.enabled
+            || self.reverse_tables.is_empty()
+            || body.is_empty()
+            || limit == 0
+        {
             return Vec::new();
         }
         let mut seen = HashSet::new();
@@ -781,9 +784,7 @@ sort: original
 
         let dict = Dictionary::parse("是\tshi\t100\n的\tde\t100\n").unwrap();
         let mut engine = crate::Engine::new(dict);
-        let rev = ReverseTable::parse_text(
-            "是\tri'zou'0\n是\tSZHHHSHPN\n的\tIIUUV\n",
-        );
+        let rev = ReverseTable::parse_text("是\tri'zou'0\n是\tSZHHHSHPN\n的\tIIUUV\n");
         engine.set_reverse_tables(vec![Arc::new(rev)]);
 
         // 1. 笔画反查（ub 前缀）+ 带调拼音回显
@@ -829,9 +830,25 @@ sort: original
         let bytes = std::fs::metadata(&dst).unwrap().len();
         assert!(bytes < 25 * 1024 * 1024, "unexpected size: {bytes}");
         let table = ReverseTable::load_bin(&dst).unwrap();
-        assert!(table.lookup(ReverseCategory::Chaizi, "alpha", 5).contains(&"α".to_owned()));
-        assert!(table.lookup(ReverseCategory::Chaizi, "ri'zou", 5).contains(&"是".to_owned()));
-        assert!(table.lookup(ReverseCategory::Stroke, "szhhhshpn", 5).contains(&"是".to_owned()));
-        assert!(table.lookup(ReverseCategory::ShapeCode, "oooui", 15).contains(&"玆".to_owned()));
+        assert!(
+            table
+                .lookup(ReverseCategory::Chaizi, "alpha", 5)
+                .contains(&"α".to_owned())
+        );
+        assert!(
+            table
+                .lookup(ReverseCategory::Chaizi, "ri'zou", 5)
+                .contains(&"是".to_owned())
+        );
+        assert!(
+            table
+                .lookup(ReverseCategory::Stroke, "szhhhshpn", 5)
+                .contains(&"是".to_owned())
+        );
+        assert!(
+            table
+                .lookup(ReverseCategory::ShapeCode, "oooui", 15)
+                .contains(&"玆".to_owned())
+        );
     }
 }

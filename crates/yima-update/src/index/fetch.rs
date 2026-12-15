@@ -1,40 +1,105 @@
+//! 下载并验签版本索引；磁盘缓存始终保留原始字节和签名。
+
 use std::time::Duration;
+
+use reqwest::{Client, StatusCode, header};
 
 use super::{Index, signature};
 use crate::UpdateError;
 
-/// 官网上的版本索引与它的分离签名；`YIMA_UPDATE_INDEX` 可以换成别的地址（测试用，签名照验）。
-const INDEX_URL: &str = "https://github.com/Peng52050/yima/releases.json";
-
-const MAX_INDEX_BYTES: usize = 2 * 1024 * 1024;
-
+/// 发布流程将两个文件作为 GitHub Release 附件上传，不是仓库页面。
+const INDEX_URL: &str = "https://github.com/Peng52050/yima/releases/latest/download/releases.json";
+pub(super) const MAX_INDEX_BYTES: usize = 2 * 1024 * 1024;
+pub(super) const MAX_SIGNATURE_BYTES: usize = 1024;
 const TIMEOUT: Duration = Duration::from_secs(20);
 
-/// 下载索引与签名，验过签名再解析。请求只带 `逸码/<版本>` 的 User-Agent，没有任何标识。
-pub(crate) fn fetch_index(current_version: &str) -> Result<Index, UpdateError> {
+/// 请求只带产品版本，没有账号、设备标识或输入。
+pub(crate) fn fetch_index(current_version: &str) -> Result<(Index, Vec<u8>), UpdateError> {
     let url = std::env::var("YIMA_UPDATE_INDEX").unwrap_or_else(|_| INDEX_URL.to_owned());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        let client = reqwest::Client::builder()
+        let client = Client::builder()
             .timeout(TIMEOUT)
             .user_agent(format!("yima/{current_version}"))
             .build()?;
-        let index = download(&client, &url).await?;
-        let signature_bytes = download(&client, &format!("{url}.sig")).await?;
-        let signature_text =
-            String::from_utf8(signature_bytes).map_err(|_| UpdateError::MalformedSignature)?;
-        signature::verify(&index, &signature_text)?;
-        Index::parse(&index)
+        fetch_from(&client, &url, signature::verify).await
     })
 }
 
-async fn download(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, UpdateError> {
-    let response = client.get(url).send().await?.error_for_status()?;
-    let bytes = response.bytes().await?;
-    if bytes.len() > MAX_INDEX_BYTES {
-        return Err(UpdateError::TooLarge(MAX_INDEX_BYTES));
-    }
-    Ok(bytes.to_vec())
+async fn fetch_from(
+    client: &Client,
+    url: &str,
+    verify: impl Fn(&[u8], &str) -> Result<(), UpdateError>,
+) -> Result<(Index, Vec<u8>), UpdateError> {
+    let index = download(client, url, Payload::Index).await?;
+    let sig = download(client, &format!("{url}.sig"), Payload::Signature).await?;
+    let normalized = std::str::from_utf8(&sig)
+        .map_err(|_| UpdateError::MalformedSignature)?
+        .trim();
+    verify(&index, normalized)?;
+    let parsed = Index::parse(&index)?;
+    let mut signed = Vec::with_capacity(normalized.len() + 1 + index.len());
+    signed.extend_from_slice(normalized.as_bytes());
+    signed.push(b'\n');
+    signed.extend_from_slice(&index);
+    Ok((parsed, signed))
 }
+
+#[derive(Clone, Copy)]
+enum Payload {
+    Index,
+    Signature,
+}
+
+impl Payload {
+    fn maximum(self) -> usize {
+        match self {
+            Self::Index => MAX_INDEX_BYTES,
+            Self::Signature => MAX_SIGNATURE_BYTES,
+        }
+    }
+
+    fn accepts(self, value: &str) -> bool {
+        let typ = value.split(';').next().unwrap_or("").trim();
+        typ.eq_ignore_ascii_case("application/octet-stream")
+            || typ.eq_ignore_ascii_case("text/plain")
+            || matches!(self, Self::Index) && typ.eq_ignore_ascii_case("application/json")
+    }
+}
+
+async fn download(client: &Client, url: &str, payload: Payload) -> Result<Vec<u8>, UpdateError> {
+    let mut response = client.get(url).send().await?;
+    if response.status() != StatusCode::OK {
+        return Err(UpdateError::UnexpectedStatus(response.status()));
+    }
+    if !response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| payload.accepts(value))
+    {
+        return Err(UpdateError::UnexpectedContentType);
+    }
+
+    let limit = payload.maximum();
+    if response
+        .content_length()
+        .is_some_and(|len| len > limit as u64)
+    {
+        return Err(UpdateError::TooLarge(limit));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if chunk.len() > limit - bytes.len() {
+            return Err(UpdateError::TooLarge(limit));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+#[path = "fetch_tests.rs"]
+mod tests;

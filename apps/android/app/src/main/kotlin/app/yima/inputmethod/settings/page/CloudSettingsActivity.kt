@@ -64,8 +64,18 @@ class CloudSettingsActivity : PageActivity() {
 
     /** 没配好云端时开关摆着也不生效，换成说明。 */
     private fun useRows(cloud: CloudConfig): List<View> {
+        val consent = listOf(
+            ui.toggle(R.string.cloud_translation_permission, R.string.cloud_translation_permission_note, cloud.translationAllowed) {
+                SecretStore.prefs(this).edit().putBoolean(CloudConfig.KEY_TRANSLATION, it).apply()
+                rebuild()
+            },
+            ui.toggle(R.string.cloud_local_permission, R.string.cloud_local_permission_note, cloud.localServiceAllowed) {
+                SecretStore.prefs(this).edit().putBoolean(CloudConfig.KEY_LOCAL_SERVICE, it).apply()
+                rebuild()
+            },
+        )
         if (!cloud.ready) {
-            return listOf(
+            return consent + listOf(
                 ui.row(R.string.cloud_predict_title, R.string.gloss_fill_unavailable),
                 ui.row(R.string.gloss_fill_title, R.string.gloss_fill_unavailable),
             )
@@ -85,7 +95,7 @@ class CloudSettingsActivity : PageActivity() {
         rows += ui.toggle(R.string.gloss_fill_title, R.string.gloss_fill_note, settings.glossFill) {
             prefs.edit().putBoolean(Settings.KEY_GLOSS_FILL, it).apply()
         }
-        return rows
+        return consent + rows
     }
 
     /** 测试连接要等网络，放后台线程；回来再重画这一页。 */

@@ -1,7 +1,7 @@
 //! 统计详情页的词汇一节。
 
-use yima_core::VocabularySummary;
 use serde::Serialize;
+use yima_core::VocabularySummary;
 
 use super::StatsLevel;
 

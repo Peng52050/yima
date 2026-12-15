@@ -45,18 +45,20 @@ impl Router {
             english: None,
             caret: None,
         };
-        if self.focused != Some(session) || self.pending_selection != Some(request) {
+        if self.is_private()
+            || self.focused != Some(session)
+            || self.pending_selection != Some(request)
+        {
             return empty;
         }
         self.pending_selection = None;
         let text = text.trim();
-        if text.is_empty() || !self.engine.prediction_enabled() {
+        if self.engine.request_translation(text).is_none() {
             tracing::info!("翻译选中文字：没有可读的选区（或云服务已关）");
             return empty;
         }
         self.last_rect = Some(rect);
         self.translation = Some(Translation { result: None });
-        self.engine.request_translation(text);
         tracing::debug!(chars = text.chars().count(), "翻译选中文字：已发翻译请求");
         let frame = self.self_drawn_frame();
         self.reconcile_candidates(&frame);
@@ -138,6 +140,7 @@ impl Router {
             marker_position: String::new(),
             marker_scale: 0.65,
             marker_opacity: 0.75,
+            phrase_aux_index: None,
             tip: None,
         }
     }

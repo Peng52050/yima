@@ -86,8 +86,7 @@ pub fn bundled(rel: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
         .into_iter()
         .chain(installed)
-        .map(|root| root.join(rel))
-        .find(|path| path.exists())
+        .find_map(|root| yima_platform::resources::find_resource(&root.join(rel)))
         .or_else(|| yima_platform::resources::bundled_resource(rel))
 }
 

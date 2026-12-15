@@ -5,38 +5,44 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(windows)]
+mod owned_process;
+
+#[cfg(windows)]
+#[path = "../../lifecycle_events.rs"]
+mod lifecycle_events;
+
+#[cfg(windows)]
+mod operations;
+
+#[cfg(windows)]
 mod app {
-    use std::os::windows::process::CommandExt;
+    use crate::operations::{InstallOperation, PanelJob};
     use std::path::{Path, PathBuf};
     use std::process::{Command, ExitCode};
     use std::sync::OnceLock;
 
-    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
         COLOR_WINDOW, CreateFontW, FONT_CHARSET, FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION,
         FONT_QUALITY, FW_NORMAL, FW_SEMIBOLD, HBRUSH, HFONT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::{
         BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CW_USEDEFAULT, CreateWindowExW,
         DefWindowProcW, DispatchMessageW, GetMessageW, GetSystemMetrics, HMENU, ICON_BIG,
         ICON_SMALL, IDC_ARROW, IDYES, LoadCursorW, LoadIconW, MB_DEFBUTTON2, MB_ICONERROR,
-        MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO, MSG, MessageBoxW,
-        PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SW_SHOWNORMAL,
-        SendMessageW, SetTimer, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
-        WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_SETFONT, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_CHILD,
-        WS_MINIMIZEBOX, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+        MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MSG, MessageBoxW, PostQuitMessage,
+        RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SW_SHOWNORMAL, SendMessageW, SetTimer,
+        SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_CLOSE, WM_COMMAND,
+        WM_DESTROY, WM_SETFONT, WM_TIMER, WNDCLASSW, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX,
+        WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     };
     use windows::core::{HSTRING, PCWSTR, w};
 
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const CLSID_INPROC_KEY: &str = r"CLSID\{4FDCA82D-E923-49BF-9E75-BB906B93B8BB}\InprocServer32";
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const RUN_VALUE: &str = "YimaServer";
-    const SERVER_MUTEX: PCWSTR = w!("Local\\YimaServer");
-    const SERVER_HOOK_MUTEX: PCWSTR = w!("Local\\YimaServerHook");
     const BM_GETCHECK: u32 = 0x00F0;
     const BM_SETCHECK: u32 = 0x00F1;
     const BST_CHECKED: usize = 1;
@@ -57,12 +63,58 @@ mod app {
 
     static UI: OnceLock<UiHandles> = OnceLock::new();
 
+    #[derive(PartialEq, Eq)]
+    enum RegisterOutcome {
+        Failed,
+        ServiceNotStarted,
+        ServiceReady,
+    }
+
+    fn panel_operation(run: impl FnOnce() + Send + 'static) {
+        let Some(job) = PanelJob::begin() else { return };
+        if std::thread::Builder::new()
+            .name("yima-launcher".into())
+            .spawn(move || {
+                let _job = job;
+                let Some(_operation) = InstallOperation::try_begin() else {
+                    msg_err("另一份逸码正在操作，请稍后再试。");
+                    return;
+                };
+                run();
+            })
+            .is_err()
+        {
+            msg_err("无法启动操作，请重试。");
+        }
+    }
+
     pub fn run() -> ExitCode {
         let args: Vec<String> = std::env::args().skip(1).collect();
         if let Some(cmd) = args.first().map(String::as_str) {
+            let _operation = if matches!(
+                cmd,
+                "--register"
+                    | "--enable"
+                    | "--unregister"
+                    | "--disable"
+                    | "--start"
+                    | "--serve"
+                    | "--stop"
+                    | "--hook"
+                    | "--hook-mode"
+                    | "--autostart-on"
+                    | "--autostart-off"
+            ) {
+                let Some(operation) = InstallOperation::try_begin() else {
+                    return ExitCode::FAILURE;
+                };
+                Some(operation)
+            } else {
+                None
+            };
             return match cmd {
                 "--register" | "--enable" => {
-                    if run_server(&["--register-portable"]) {
+                    if register_and_start() == RegisterOutcome::ServiceReady {
                         ExitCode::SUCCESS
                     } else {
                         ExitCode::FAILURE
@@ -83,13 +135,14 @@ mod app {
                     }
                 }
                 "--stop" => {
-                    stop_server();
-                    ExitCode::SUCCESS
+                    if stop_server() {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::FAILURE
+                    }
                 }
                 "--hook" | "--hook-mode" => {
-                    stop_server();
-                    std::thread::sleep(std::time::Duration::from_millis(200));
-                    if run_server(&["--hook-mode"]) {
+                    if start_hook_mode(false) {
                         ExitCode::SUCCESS
                     } else {
                         ExitCode::FAILURE
@@ -161,8 +214,27 @@ mod app {
             std::fs::canonicalize(Path::new(&current)),
             std::fs::canonicalize(&expected),
         ) {
-            (Ok(a), Ok(b)) => a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()),
+            (Ok(a), Ok(b)) => a
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&b.to_string_lossy()),
             _ => current.eq_ignore_ascii_case(&expected.to_string_lossy()),
+        }
+    }
+
+    fn autostart_matches(value: &str, expected: &Path) -> bool {
+        let value = value.trim();
+        let path = value
+            .strip_prefix('"')
+            .and_then(|rest| rest.strip_suffix('"'))
+            .unwrap_or(value);
+        if !Path::new(path).is_absolute() || path.contains('"') {
+            return false;
+        }
+        match (std::fs::canonicalize(path), std::fs::canonicalize(expected)) {
+            (Ok(a), Ok(b)) => a.as_os_str().eq_ignore_ascii_case(b.as_os_str()),
+            _ => Path::new(path)
+                .as_os_str()
+                .eq_ignore_ascii_case(expected.as_os_str()),
         }
     }
 
@@ -170,72 +242,83 @@ mod app {
         let Some(expected) = server_exe() else {
             return false;
         };
-        let Ok(key) = windows_registry::CURRENT_USER.open(RUN_KEY) else {
-            return false;
-        };
-        let Ok(val) = key.get_string(RUN_VALUE) else {
-            return false;
-        };
-        let trimmed = val.trim().trim_matches('"');
-        match (
-            std::fs::canonicalize(Path::new(trimmed)),
-            std::fs::canonicalize(&expected),
-        ) {
-            (Ok(a), Ok(b)) => a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()),
-            _ => trimmed.eq_ignore_ascii_case(&expected.to_string_lossy()),
-        }
+        windows_registry::CURRENT_USER
+            .open(RUN_KEY)
+            .and_then(|key| key.get_string(RUN_VALUE))
+            .is_ok_and(|value| autostart_matches(&value, &expected))
     }
 
     fn set_autostart(enable: bool) -> bool {
-        let Ok(key) = windows_registry::CURRENT_USER.create(RUN_KEY) else {
-            msg_err("无法写入当前用户的开机启动注册表项。");
+        let Some(expected) = server_exe() else {
+            msg_err("未找到 bin\\YimaServer.exe，无法配置开机自启。");
             return false;
         };
-        if enable {
-            let Some(exe) = server_exe() else {
-                msg_err("未找到 bin\\YimaServer.exe，无法设置开机自启。");
-                return false;
-            };
-            let cmd = format!("\"{}\"", exe.display());
-            key.set_string(RUN_VALUE, &cmd).is_ok()
-        } else {
-            let _ = key.remove_value(RUN_VALUE);
-            true
+        let key = match windows_registry::CURRENT_USER.open(RUN_KEY) {
+            Ok(_) => windows_registry::CURRENT_USER.create(RUN_KEY),
+            Err(error) if missing_registry_value(&error) && !enable => return true,
+            Err(error) if missing_registry_value(&error) => {
+                windows_registry::CURRENT_USER.create(RUN_KEY)
+            }
+            Err(error) => Err(error),
+        };
+        let Ok(key) = key else {
+            msg_err("无法访问当前用户的开机启动项。");
+            return false;
+        };
+        match key.get_string(RUN_VALUE) {
+            Ok(value) if !autostart_matches(&value, &expected) => {
+                msg_err("开机启动项属于另一份逸码，未修改。");
+                false
+            }
+            Ok(_) if enable => true,
+            Ok(_) => key.remove_value(RUN_VALUE).is_ok(),
+            Err(error) if missing_registry_value(&error) => {
+                !enable
+                    || key
+                        .set_string(RUN_VALUE, format!("\"{}\"", expected.display()))
+                        .is_ok()
+            }
+            Err(_) => false,
         }
     }
 
-    fn is_server_running() -> bool {
-        let Ok(handle) = (unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, SERVER_MUTEX) })
-        else {
-            return false;
-        };
-        let _ = unsafe { CloseHandle(handle) };
-        true
+    #[cfg(test)]
+    #[test]
+    fn autostart_only_matches_the_exact_installation_without_arguments() {
+        let expected = Path::new(r"C:\Apps\Yima\bin\YimaServer.exe");
+        assert!(autostart_matches(
+            r#""c:\apps\yima\bin\yimaserver.exe""#,
+            expected
+        ));
+        assert!(!autostart_matches(
+            r#""D:\Apps\Yima\bin\YimaServer.exe""#,
+            expected
+        ));
+        assert!(!autostart_matches(
+            r#""C:\Apps\Yima\bin\YimaServer.exe" --hook-mode"#,
+            expected
+        ));
+        assert!(!autostart_matches("YimaServer.exe", expected));
     }
 
-    fn is_hook_mode_running() -> bool {
-        let Ok(handle) = (unsafe {
-            OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, SERVER_HOOK_MUTEX)
-        }) else {
-            return false;
-        };
-        let _ = unsafe { CloseHandle(handle) };
-        true
+    fn missing_registry_value(error: &windows::core::Error) -> bool {
+        matches!(error.code().0 as u32, 0x8007_0002 | 0x8007_0003)
+    }
+
+    fn service_status() -> crate::owned_process::Status {
+        use crate::owned_process::Status;
+        server_exe().map_or(Status::Missing, |exe| crate::owned_process::status(&exe))
     }
 
     fn start_hook_mode(show_guide: bool) -> bool {
-        stop_server();
-        std::thread::sleep(std::time::Duration::from_millis(250));
-        let ok = run_server(&["--hook-mode"]);
+        let ok = stop_server() && run_server(&["--hook-mode"]);
         if ok && show_guide {
             msg_info(
                 "已启动「免注册临时模式」（无需管理员权限，不写注册表）。\n\n\
                  • 请保持系统输入法为英文状态，即可直接中文打字；\n\
-                 • 单击 Shift 切换中/英文；关闭服务即彻底退出不留痕迹；\n\
+                 • 单击 Shift 切换中/英文；停止服务会退出临时模式；\n\
                  • 注：受 Windows 安全机制限制，此模式无法在管理员权限窗口中使用。",
             );
-        } else if !ok {
-            msg_err("启动免注册临时模式失败，请确认 bin\\YimaServer.exe 存在。");
         }
         ok
     }
@@ -249,7 +332,44 @@ mod app {
         if let Some(dir) = exe.parent() {
             cmd.current_dir(dir);
         }
-        cmd.args(args).spawn().is_ok()
+        use crate::owned_process::{Status, await_ready};
+        let required = if args.contains(&"--hook-mode") {
+            Status::Hook
+        } else {
+            Status::Tsf
+        };
+        match service_status() {
+            status if status == required => return true,
+            Status::Missing => {}
+            _ => {
+                msg_err(
+                    "本目录的后台服务已存在，但启动尚未确认或模式不同。请先停止服务，再重新启动。",
+                );
+                return false;
+            }
+        }
+        match cmd
+            .arg("--serve-only")
+            .args(args)
+            .spawn()
+            .and_then(|mut child| await_ready(&mut child, required))
+        {
+            Ok(()) => true,
+            Err(error) => {
+                msg_err(&error.to_string());
+                false
+            }
+        }
+    }
+
+    fn register_and_start() -> RegisterOutcome {
+        if !run_server_wait(&["--register-portable", "--register-only", "--silent"]) {
+            RegisterOutcome::Failed
+        } else if run_server(&[]) {
+            RegisterOutcome::ServiceReady
+        } else {
+            RegisterOutcome::ServiceNotStarted
+        }
     }
 
     fn run_server_wait(args: &[&str]) -> bool {
@@ -264,16 +384,21 @@ mod app {
         cmd.args(args).status().is_ok_and(|s| s.success())
     }
 
-    fn stop_server() {
-        let _ = Command::new("taskkill")
-            .args(["/F", "/IM", "YimaServer.exe"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status();
+    fn stop_server() -> bool {
+        let Some(exe) = server_exe() else {
+            msg_err("未找到本目录的后台服务程序。");
+            return false;
+        };
+        match crate::owned_process::stop(&exe) {
+            Ok(()) => true,
+            Err(error) => {
+                msg_err(&error.to_string());
+                false
+            }
+        }
     }
 
-    /// 停用并卸载输入法：
-    /// 1) 弹窗确认后卸载 TSF 注册并停止 YimaServer / YimaConfig（默认不强杀用户其他程序）；
-    /// 2) 如用户明确确认需要立即释放 DLL 锁，再关闭占用进程并重启资源管理器。
+    /// 只注销本目录的 TSF 注册，不关闭任何占用 DLL 的第三方程序。
     fn unregister_and_release(show_dialog: bool) -> bool {
         if show_dialog {
             let confirm = HSTRING::from(
@@ -291,98 +416,24 @@ mod app {
                 return false;
             }
         }
-        let ok = run_server_wait(&["--unregister-portable"]);
-        stop_server();
-        let _ = Command::new("taskkill")
-            .args(["/F", "/IM", "YimaConfig.exe"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status();
+        let ok = run_server_wait(&["--unregister-portable", "--silent"]);
+        if !ok {
+            if show_dialog {
+                msg_err("未能注销当前目录的逸码。未关闭任何程序。");
+            }
+            return false;
+        }
+        if !stop_server() {
+            if show_dialog {
+                msg_err("已注销当前目录的逸码，但未能停止其后台服务。");
+            }
+            return false;
+        }
         if show_dialog {
-            let prompt = if ok {
-                "已停用并卸载逸码输入法。\n\n如需立刻移动、更新或删除便携目录，是否强制关闭占用 yima_tsf.dll 的程序并重启 Windows 资源管理器？\n（警告：未保存的文档可能丢失；常规使用请选「否」，注销或重启后 DLL 会自动释放）"
-            } else {
-                "卸载命令返回异常，但已停止逸码后台。\n\n是否强制关闭占用 yima_tsf.dll 的程序并重启 Windows 资源管理器？"
-            };
-            let body = HSTRING::from(prompt);
-            let force_release = unsafe {
-                MessageBoxW(
-                    None,
-                    &body,
-                    w!("yima"),
-                    MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
-                )
-            } == IDYES;
-            if force_release {
-                let closed = close_tsf_holders();
-                restart_explorer();
-                msg_info(&format!(
-                    "已关闭 {closed} 个占用 yima_tsf.dll 的程序，并已重启 Windows 资源管理器。\n现在可安全移动、更新或删除便携目录。"
-                ));
-            }
+            let prompt = "已注销当前目录的逸码。若系统仍占用 DLL，请保存工作并自行注销 Windows 或重启，然后再移动便携目录。";
+            msg_info(prompt);
         }
-        ok
-    }
-
-    /// 找出加载了 `yima_tsf.dll` 的进程并关闭（跳过关键系统进程、explorer.exe 与自身）。
-    fn close_tsf_holders() -> usize {
-        const PROTECTED: &[&str] = &[
-            "system",
-            "smss.exe",
-            "csrss.exe",
-            "wininit.exe",
-            "winlogon.exe",
-            "services.exe",
-            "lsass.exe",
-            "svchost.exe",
-            "dwm.exe",
-            "sihost.exe",
-            "ctfmon.exe",
-            "conhost.exe",
-            "explorer.exe",
-            "yima.exe",
-        ];
-        let Ok(out) = Command::new("tasklist")
-            .args(["/M", "yima_tsf.dll", "/FO", "CSV", "/NH"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-        else {
-            return 0;
-        };
-        let self_pid = std::process::id();
-        let text = String::from_utf8_lossy(&out.stdout);
-        let mut closed = 0usize;
-        for line in text.lines() {
-            let parts: Vec<&str> = line.split("\",\"").collect();
-            if parts.len() < 2 {
-                continue;
-            }
-            let image = parts[0].trim_matches('"').to_ascii_lowercase();
-            let Ok(pid) = parts[1].trim_matches('"').parse::<u32>() else {
-                continue;
-            };
-            if pid == self_pid || PROTECTED.contains(&image.as_str()) {
-                continue;
-            }
-            if Command::new("taskkill")
-                .args(["/F", "/PID", &pid.to_string()])
-                .creation_flags(CREATE_NO_WINDOW)
-                .status()
-                .is_ok_and(|s| s.success())
-            {
-                closed += 1;
-            }
-        }
-        closed
-    }
-
-    /// 重启 Windows 资源管理器 (`explorer.exe`)，释放任务栏/桌面持有的 TSF DLL 句柄。
-    fn restart_explorer() {
-        let _ = Command::new("taskkill")
-            .args(["/F", "/IM", "explorer.exe"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status();
-        std::thread::sleep(std::time::Duration::from_millis(400));
-        let _ = Command::new("explorer.exe").spawn();
+        true
     }
 
     fn msg_info(text: &str) {
@@ -401,7 +452,14 @@ mod app {
         let dir = exe.parent().map(|d| HSTRING::from(d.as_os_str()));
         let dir_ptr = dir.as_ref().map_or(PCWSTR::null(), |s| PCWSTR(s.as_ptr()));
         let ret = unsafe {
-            ShellExecuteW(None, w!("open"), &file, PCWSTR::null(), dir_ptr, SW_SHOWNORMAL)
+            ShellExecuteW(
+                None,
+                w!("open"),
+                &file,
+                PCWSTR::null(),
+                dir_ptr,
+                SW_SHOWNORMAL,
+            )
         };
         if (ret.0 as isize) <= 32 {
             msg_err(&format!(
@@ -429,19 +487,25 @@ mod app {
         } else {
             "系统输入法 (TSF)：未注册（点击下方按钮启用）"
         };
-        let srv_text = if is_server_running() {
-            if is_hook_mode_running() {
-                "后台服务 (YimaServer)：运行中（免注册临时模式）"
-            } else {
-                "后台服务 (YimaServer)：运行中"
-            }
+        use crate::owned_process::Status;
+        let srv_text = if PanelJob::busy() {
+            "后台服务 (YimaServer)：正在处理，请稍候"
         } else {
-            "后台服务 (YimaServer)：未运行"
+            match service_status() {
+                Status::Tsf => "后台服务 (YimaServer)：已就绪",
+                Status::Hook => "后台服务 (YimaServer)：已就绪（免注册临时模式）",
+                Status::Pending => "后台服务 (YimaServer)：进程存在，未确认就绪",
+                Status::Missing => "后台服务 (YimaServer)：未运行",
+            }
         };
         unsafe {
             let _ = SetWindowTextW(HWND(ui.status_tsf as *mut _), &HSTRING::from(tsf_text));
             let _ = SetWindowTextW(HWND(ui.status_srv as *mut _), &HSTRING::from(srv_text));
-            let checked = if is_autostart_enabled() { BST_CHECKED } else { 0 };
+            let checked = if is_autostart_enabled() {
+                BST_CHECKED
+            } else {
+                0
+            };
             SendMessageW(
                 HWND(ui.chk_autostart as *mut _),
                 BM_SETCHECK,
@@ -458,7 +522,11 @@ mod app {
                 0,
                 0,
                 0,
-                if bold { FW_SEMIBOLD.0 as i32 } else { FW_NORMAL.0 as i32 },
+                if bold {
+                    FW_SEMIBOLD.0 as i32
+                } else {
+                    FW_NORMAL.0 as i32
+                },
                 0,
                 0,
                 0,
@@ -474,7 +542,12 @@ mod app {
 
     fn set_font(hwnd: HWND, font: HFONT) {
         unsafe {
-            SendMessageW(hwnd, WM_SETFONT, Some(WPARAM(font.0 as usize)), Some(LPARAM(1)));
+            SendMessageW(
+                hwnd,
+                WM_SETFONT,
+                Some(WPARAM(font.0 as usize)),
+                Some(LPARAM(1)),
+            );
         }
     }
 
@@ -482,7 +555,10 @@ mod app {
         let instance = unsafe { GetModuleHandleW(None) }.unwrap_or_default();
         let class_name = w!("YimaLauncherWindow");
         let icon = unsafe {
-            LoadIconW(Some(instance.into()), PCWSTR(std::ptr::without_provenance::<u16>(1)))
+            LoadIconW(
+                Some(instance.into()),
+                PCWSTR(std::ptr::without_provenance::<u16>(1)),
+            )
         }
         .ok();
 
@@ -523,8 +599,18 @@ mod app {
 
         if let Some(ico) = icon {
             unsafe {
-                SendMessageW(hwnd, 0x0080, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(ico.0 as isize)));
-                SendMessageW(hwnd, 0x0080, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(ico.0 as isize)));
+                SendMessageW(
+                    hwnd,
+                    0x0080,
+                    Some(WPARAM(ICON_BIG as usize)),
+                    Some(LPARAM(ico.0 as isize)),
+                );
+                SendMessageW(
+                    hwnd,
+                    0x0080,
+                    Some(WPARAM(ICON_SMALL as usize)),
+                    Some(LPARAM(ico.0 as isize)),
+                );
             }
         }
 
@@ -611,10 +697,34 @@ mod app {
 
             let buttons = [
                 ("启用并注册输入法", 24, 122, 168, 40, ID_BTN_REGISTER, true),
-                ("打开设置 (YimaConfig)", 206, 122, 168, 40, ID_BTN_SETTINGS, false),
+                (
+                    "打开设置 (YimaConfig)",
+                    206,
+                    122,
+                    168,
+                    40,
+                    ID_BTN_SETTINGS,
+                    false,
+                ),
                 ("启动 / 重启服务", 24, 174, 168, 40, ID_BTN_RESTART, false),
-                ("停用并卸载输入法", 206, 174, 168, 40, ID_BTN_UNREGISTER, false),
-                ("临时免注册模式（免管理员）", 24, 226, 350, 38, ID_BTN_HOOK_MODE, false),
+                (
+                    "停用并卸载输入法",
+                    206,
+                    174,
+                    168,
+                    40,
+                    ID_BTN_UNREGISTER,
+                    false,
+                ),
+                (
+                    "临时免注册模式（免管理员）",
+                    24,
+                    226,
+                    350,
+                    38,
+                    ID_BTN_HOOK_MODE,
+                    false,
+                ),
             ];
             for (label, bx, by, bw, bh, id, primary) in buttons {
                 let style = WS_CHILD
@@ -674,23 +784,22 @@ mod app {
                 let id = (wparam.0 & 0xFFFF) as isize;
                 match id {
                     ID_BTN_REGISTER => {
-                        std::thread::spawn(|| {
-                            if run_server_wait(&["--register-portable", "--silent"]) {
-                                let _ = run_server(&[]);
+                        panel_operation(|| {
+                            let result = register_and_start();
+                            if result == RegisterOutcome::ServiceReady {
                                 msg_info(
-                                    "yima 便携版已注册启用。\n请按 Win + Space 切换到「yima」即可使用。",
+                                    "yima 便携版已注册，后台服务已就绪。\n请按 Win + Space 切换到「yima」。",
+                                );
+                            } else if result == RegisterOutcome::ServiceNotStarted {
+                                msg_err(
+                                    "已注册输入法，但后台服务未能启动。请使用「启动 / 重启服务」重试。",
                                 );
                             } else {
                                 let body = HSTRING::from(
                                     "无法完成系统输入法 (TSF) 注册（可能未授予管理员权限）。\n\n是否改用「免注册临时模式」直接启动输入法？（无需管理员、不写注册表，保持系统英文态即可打字）",
                                 );
                                 let fallback = unsafe {
-                                    MessageBoxW(
-                                        None,
-                                        &body,
-                                        w!("yima"),
-                                        MB_YESNO | MB_ICONQUESTION,
-                                    )
+                                    MessageBoxW(None, &body, w!("yima"), MB_YESNO | MB_ICONQUESTION)
                                 } == IDYES;
                                 if fallback {
                                     let _ = start_hook_mode(true);
@@ -699,7 +808,7 @@ mod app {
                         });
                     }
                     ID_BTN_HOOK_MODE => {
-                        std::thread::spawn(|| {
+                        panel_operation(|| {
                             let _ = start_hook_mode(true);
                         });
                     }
@@ -707,14 +816,14 @@ mod app {
                         let _ = open_config();
                     }
                     ID_BTN_RESTART => {
-                        std::thread::spawn(|| {
-                            stop_server();
-                            std::thread::sleep(std::time::Duration::from_millis(250));
-                            let _ = run_server(&[]);
+                        panel_operation(|| {
+                            if stop_server() {
+                                let _ = run_server(&[]);
+                            }
                         });
                     }
                     ID_BTN_UNREGISTER => {
-                        std::thread::spawn(|| {
+                        panel_operation(|| {
                             let _ = unregister_and_release(true);
                         });
                     }
@@ -728,7 +837,9 @@ mod app {
                                     Some(LPARAM(0)),
                                 )
                             };
-                            let _ = set_autostart(state.0 as usize == BST_CHECKED);
+                            panel_operation(move || {
+                                let _ = set_autostart(state.0 as usize == BST_CHECKED);
+                            });
                         }
                     }
                     _ => {}

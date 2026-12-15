@@ -5,11 +5,12 @@
 mod panic_log;
 #[cfg(windows)]
 mod portable;
+mod startup_dictionary;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use yima_core::{Engine, Language};
+use yima_core::Language;
 use yima_platform::pronunciations::ENGLISH_PRONUNCIATIONS_FILE;
 use yima_platform::{Config, ConfigError, LogLevel, UserDirs, resources};
 use yima_windows_server::assembly::{glossary_file, learning_language};
@@ -53,12 +54,7 @@ fn load_env() {
 
 /// `<root>/data/generated/<name>`，不存在为 `None`。
 fn generated(root: &Path, name: &str) -> Option<PathBuf> {
-    if let Some(stem) = name.strip_suffix(".qj")
-        && let Some(ym) = existing(root.join("data/generated").join(format!("{stem}.ym")))
-    {
-        return Some(ym);
-    }
-    existing(root.join("data/generated").join(name))
+    yima_platform::resources::find_compatible_file(&root.join("data/generated").join(name))
 }
 
 /// `<root>/data/assets/<rel>` 优先，回落开发态 `<root>/assets/<rel>`。
@@ -67,25 +63,11 @@ fn asset(root: &Path, rel: &str) -> Option<PathBuf> {
 }
 
 fn existing(path: PathBuf) -> Option<PathBuf> {
-    path.is_file().then_some(path)
-}
-
-/// 正式词库，没有就回落手写样例。
-fn default_dict(root: &Path) -> PathBuf {
-    generated(root, "dict.qj").unwrap_or_else(|| sample_dict(root))
+    yima_platform::resources::find_compatible_file(&path)
 }
 
 fn sample_dict(root: &Path) -> PathBuf {
     asset(root, "sample/dict.tsv").unwrap_or_else(|| root.join("assets/sample/dict.tsv"))
-}
-
-/// 正式词库装配失败回落样例词库，连样例都装不起来才报错。
-fn assemble_with_fallback(mut spec: AssemblySpec, root: &Path) -> Result<Engine, ServerError> {
-    assembly::assemble(&spec).or_else(|error| {
-        tracing::error!(%error, dict = %spec.dict.display(), "正式词库装配失败，回落样例词库");
-        spec.dict = sample_dict(root);
-        assembly::assemble(&spec)
-    })
 }
 
 /// 三个进程共用的日志目录 `%LOCALAPPDATA%\Yima\logs`（见 `yima_platform::dirs`），这里顺手建出来。
@@ -196,9 +178,7 @@ fn main() -> ExitCode {
     }
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     if raw_args.first().map(String::as_str) == Some(yima_render::preview::FLAG) {
-        return ExitCode::from(
-            u8::try_from(theme_preview(raw_args.get(1).cloned())).unwrap_or(1),
-        );
+        return ExitCode::from(u8::try_from(theme_preview(raw_args.get(1).cloned())).unwrap_or(1));
     }
     #[cfg(windows)]
     if let portable::PreRun::Exit(code) = portable::handle_startup(&raw_args) {
@@ -241,9 +221,8 @@ fn main() -> ExitCode {
     let language = learning_language(&config);
     // 装机布局与 exe 同级，开发布局是仓库 `ime/`；都找不到回落工作目录。
     let root = resources::bundled_root().unwrap_or_else(|| PathBuf::from("."));
-    let dict = std::env::var_os("YIMA_DICT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| default_dict(&root));
+    let override_dict = std::env::var_os("YIMA_DICT").map(PathBuf::from);
+    let sample = sample_dict(&root);
     let user = yima_platform::dirs::user_dirs();
     if let Some(user) = &user {
         user.prepare();
@@ -258,7 +237,7 @@ fn main() -> ExitCode {
     let glossary = language.zip(glossary_path);
     let bundled_dicts_dir = Some(root.join("data/generated/dicts")).filter(|dir| dir.is_dir());
     let bundled_codes_dir = Some(root.join("data/generated/codes")).filter(|dir| dir.is_dir());
-    let spec = AssemblySpec {
+    let mut spec = AssemblySpec {
         glossary: glossary.clone(),
         english_glossary: glossary_file(&root, downloads.as_deref(), Language::Chinese),
         english: generated(&root, "english.qj"),
@@ -275,15 +254,33 @@ fn main() -> ExitCode {
         aux_code: config.aux_code.clone(),
         user: user.clone(),
         input_log: config.general.input_log,
-        ..AssemblySpec::new(&dict)
+        ..AssemblySpec::new(&sample)
     };
-    let mut engine = match assemble_with_fallback(spec, &root) {
-        Ok(engine) => engine,
+    let (mut engine, dict) = match startup_dictionary::load(
+        &root.join("data/generated"),
+        override_dict,
+        sample,
+        |path, require_binary| {
+            spec.dict = path.to_owned();
+            spec.require_binary_dictionary = require_binary;
+            assembly::assemble(&spec)
+        },
+        |path, error| {
+            if matches!(error, ServerError::Dictionary(_)) {
+                tracing::warn!(%error, dictionary = %path.display(), "dictionary unreadable; trying next");
+                true
+            } else {
+                false
+            }
+        },
+    ) {
+        Ok(result) => result,
         Err(error) => {
-            tracing::error!(%error, "sample dictionary failed to assemble too");
+            tracing::error!(%error, "could not assemble input engine");
             return ExitCode::FAILURE;
         }
     };
+    engine.set_rime_punctuation(&config.general.rime_punctuation);
     engine.set_fuzzy(config.fuzzy.clone());
     // Windows 端此前漏装 custom_phrases（macOS 端 apply_config 有）；失败只记日志不阻塞启动
     if let Err(error) = engine.set_custom_phrases(config.custom_phrases.clone()) {
@@ -307,6 +304,7 @@ fn main() -> ExitCode {
     );
     engine.set_aux_keep_empty(config.general.aux_code_keep_empty);
     engine.set_aux_enabled(config.aux_code.enabled);
+    engine.set_phrase_aux_enabled(config.general.phrase_aux_enabled);
     engine.set_aux_alphabet(&config.aux_code.alphabet);
     engine.set_aux_show(config.general.aux_code_show);
     engine.set_aux_weighting(config.general.aux_code_weighting);
@@ -320,6 +318,7 @@ fn main() -> ExitCode {
     engine.set_calendar_shortcuts_first(config.general.calendar_shortcuts_first);
     engine.set_chinese_first(config.general.chinese_first);
     engine.set_spelling_correction(config.general.spelling_correction);
+    yima_platform::apply_spelling_rules(&mut engine, &config);
     engine.set_zero_initial_abbreviation(config.general.zero_initial_abbreviation);
     engine.set_emoji_limit(usize::from(config.general.emoji.get()));
     engine.set_kaomoji_limit(usize::from(config.general.kaomoji.get()));
@@ -348,6 +347,7 @@ fn main() -> ExitCode {
     engine.set_tips_enabled(config.super_tips.enabled);
     engine.set_reverse_settings(config.reverse_lookup.to_core_settings());
     engine.set_context_memory(config.model.context_memory_seconds);
+    engine.set_scene_global_fallback(config.model.scene_global_fallback);
     engine.log_session(env!("CARGO_PKG_VERSION"), "windows");
     let usage_path = user
         .as_ref()
@@ -391,6 +391,7 @@ fn main() -> ExitCode {
         });
         router.set_vietnamese_glossary(vietnamese_glossary);
     }
+    router.configure_schemes(&config, dispatch::find_bundled_schemes(&root));
     router.configure_local_model(
         dispatch::ModelDirs {
             downloaded: user.as_ref().map(UserDirs::models),
@@ -398,7 +399,6 @@ fn main() -> ExitCode {
         },
         &config.model,
     );
-    router.configure_schemes(&config, dispatch::find_bundled_schemes(&root));
     if let Some(path) = config_path() {
         router.watch_config(
             &config,
@@ -427,7 +427,7 @@ fn main() -> ExitCode {
         model = config.model.name.key(),
         model_enabled = config.model.enabled,
         sessions = router.session_count(),
-        "Yima Windows Server ready"
+        "Yima Windows Server engine initialized"
     );
 
     #[cfg(windows)]
@@ -480,13 +480,30 @@ fn grant_appcontainer_log_access() {
     }
 }
 
+#[cfg(windows)]
+#[path = "../../lifecycle_events.rs"]
+mod lifecycle_events;
+
 /// 起 UI 线程作为候选窗口 / 状态条的输出端（失败退化为不画），再在命名管道上服务到进程结束。
 #[cfg(windows)]
 fn serve(mut router: Router, hook_mode: bool) -> ExitCode {
+    use lifecycle_events::{ServiceId, Signal};
+    use windows::Win32::System::Threading::GetCurrentProcess;
     use yima_platform::pipe::{LEGACY_PIPE_NAME, UserSid, pipe_name};
     use yima_windows_server::ipc::{Work, pipe};
     use yima_windows_server::ui::UiHandle;
-    if !hook_mode {
+
+    let signal = if hook_mode { Signal::Hook } else { Signal::Tsf };
+    let lifecycle = ServiceId::read(std::process::id(), unsafe { GetCurrentProcess() })
+        .and_then(|id| Ok((id.create(signal)?, id.create(Signal::Stop)?)));
+    let (ready, stop) = match lifecycle {
+        Ok(events) => events,
+        Err(error) => {
+            tracing::error!(%error, "Cannot create service lifecycle events");
+            return ExitCode::FAILURE;
+        }
+    };
+    if !hook_mode && yima_platform::dirs::portable_root().is_none() {
         grant_appcontainer_log_access();
     }
     // 工人循环的活：各连接的消息 + 状态条、候选窗、符号面板上的操作（UI 线程投进来）。
@@ -512,12 +529,20 @@ fn serve(mut router: Router, hook_mode: bool) -> ExitCode {
             tracing::error!(%error, "UI thread failed to start, no candidate window or status bar")
         }
     }
-    if hook_mode {
+    let hook_ready = if hook_mode {
         tracing::info!("Starting in no-admin temporary hook mode");
-        router.downgrade_preedit_for_hook_mode();
-        let shortcuts = yima_windows_server::hook::HookShortcuts::from_config(router.config());
-        yima_windows_server::hook::spawn(work_tx.clone(), shortcuts);
-    }
+        router.set_hook_without_inline_host();
+        let shortcuts = yima_windows_server::hook::HookShortcuts::from_router(&router);
+        match yima_windows_server::hook::spawn(work_tx.clone(), shortcuts) {
+            Ok(ready) => Some(ready),
+            Err(error) => {
+                tracing::error!(%error, "Cannot start Hook threads");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        None
+    };
     let name = match UserSid::current().and_then(|me| pipe_name(&me)) {
         Ok(name) => name,
         Err(error) => {
@@ -526,7 +551,32 @@ fn serve(mut router: Router, hook_mode: bool) -> ExitCode {
         }
     };
     let legacy = Some(LEGACY_PIPE_NAME);
-    if let Err(error) = pipe::serve_pipe(&name, legacy, &mut router, work_tx, work_rx) {
+    let mut announced = false;
+    let mut hook_installed = false;
+    let lifecycle = || {
+        if stop.signaled() {
+            if hook_mode {
+                yima_windows_server::hook::begin_shutdown();
+            }
+            return Ok(true);
+        }
+        if let Some(rx) = &hook_ready {
+            match rx.try_recv() {
+                Ok(()) => hook_installed = true,
+                Err(std::sync::mpsc::TryRecvError::Empty) if !hook_installed => return Ok(false),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    return Err(std::io::Error::other("keyboard Hook failed to install"));
+                }
+            }
+        }
+        if !announced {
+            ready.signal()?;
+            announced = true;
+        }
+        Ok(false)
+    };
+    if let Err(error) = pipe::serve_pipe(&name, legacy, &mut router, work_tx, work_rx, lifecycle) {
         tracing::error!(%error, "Named pipe service stopped");
         return ExitCode::FAILURE;
     }

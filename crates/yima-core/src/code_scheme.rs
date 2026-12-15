@@ -89,7 +89,7 @@ impl EmptyCodeAction {
 pub enum DingCategory {
     /// 一码顶（如一四顶 `ABBB`）。
     OneKey,
-    /// 二码顶（如逸码/二四顶 `AUBU`）。
+    /// 二码顶（逸码 V20 预设为连续 `AUB*`；兼容旧方案 `AUBU`）。
     #[default]
     TwoKey,
     /// 三码顶（如三四顶 `AUUB`）。
@@ -155,7 +155,7 @@ impl DingCategory {
     pub const fn default_pattern(self) -> &'static str {
         match self {
             Self::OneKey => "ABBB",
-            Self::TwoKey => "AUBU",
+            Self::TwoKey => "AUBU", // 未声明版本的通用规则沿用历史默认
             Self::ThreeKey => "AUUB",
             Self::FourKey => "AUUUB",
             Self::NonContiguous => "ABAB",
@@ -197,19 +197,19 @@ impl DingPreset {
 pub const BUILTIN_DING_PRESETS: &[DingPreset] = &[
     DingPreset {
         id: "yima",
-        name: "逸码（二码顶）",
+        name: "逸码 V20（二码顶）",
         category: DingCategory::TwoKey,
         mode: "ding_set",
-        major_keys: "bcdfghjklmnpqrstwxyz",
-        minor_keys: "aeiou",
-        pattern: "AUBU",
-        unique_auto_commit_len: 4,
-        no_conflict_top: true,
+        major_keys: "abcdfghjklmnpqstvwxyz",
+        minor_keys: "eruio",
+        pattern: "AUB*",
+        unique_auto_commit_len: 0,
+        no_conflict_top: false,
         forbid_minor_start: true,
     },
     DingPreset {
         id: "yima_yi",
-        name: "奕码（42顶+3定）",
+        name: "奕码（四二顶 ↹ 三定）",
         category: DingCategory::Hybrid,
         mode: "ding_set",
         major_keys: "bcdfghjklmnpqrstwxyz",
@@ -221,7 +221,7 @@ pub const BUILTIN_DING_PRESETS: &[DingPreset] = &[
     },
     DingPreset {
         id: "yima_yi_fixed3",
-        name: "奕码（3定）",
+        name: "奕码（三定）",
         category: DingCategory::ThreeKey,
         mode: "fixed_3",
         major_keys: "bcdfghjklmnpqrstwxyz",
@@ -328,9 +328,13 @@ impl DingRule {
         if norm.pattern.is_empty() {
             return Err("顶功逐位模板不能为空（例：ABBB、AUBB、AUBU）".to_owned());
         }
-        if let Some(bad) = norm.pattern.chars().find(|c| !matches!(c, 'A' | 'B' | 'U')) {
+        let slots = norm.pattern.strip_suffix("B*").unwrap_or(&norm.pattern);
+        if slots.is_empty() {
+            return Err("重复小码之前至少需要一个固定位".to_owned());
+        }
+        if let Some(bad) = slots.chars().find(|c| !matches!(c, 'A' | 'B' | 'U')) {
             return Err(format!(
-                "模板包含非法字符 '{bad}'：仅允许 A（大码）、B（小码）、U（大或小）"
+                "模板包含非法字符 '{bad}'：仅允许 A、B、U，或尾部 B*"
             ));
         }
         Ok(())
@@ -339,12 +343,12 @@ impl DingRule {
     /// 在第 `pos` 位（0 起）续敲键 `ch` 是否仍符合模板延续（返回 `false` 即触发顶前字）。
     pub fn allows(&self, pos: usize, ch: char) -> bool {
         let ch = ch.to_ascii_lowercase();
-        let Some(slot) = self
-            .pattern
-            .as_bytes()
-            .get(pos)
-            .map(|b| b.to_ascii_uppercase())
-        else {
+        let pattern = self.pattern.as_bytes();
+        let slot = if self.pattern.ends_with("B*") && pos >= pattern.len() - 2 {
+            b'B'
+        } else if let Some(slot) = pattern.get(pos) {
+            slot.to_ascii_uppercase()
+        } else {
             return false;
         };
         match slot {
@@ -363,6 +367,9 @@ pub struct CodeScheme {
     pub key: String,
 
     pub table: CodeTable,
+
+    // 已载入的另一模式码表；切换只交换两张表，不读盘。
+    alternate_table: Option<CodeTable>,
 
     /// 满码几个字母：两条按键规则与混输下「超出码长只剩拼音」按它算。缺省取码表最常见的编码长度。
     pub code_length: usize,
@@ -391,6 +398,14 @@ pub struct CodeScheme {
     /// 定长 / 顶功输入模式。
     pub input_mode: CodeInputMode,
 
+    /// 方案描述声明支持混合顶功与三码定长的会话内切换。
+    pub toggle_ding_mode: bool,
+
+    /// 描述文件显式声明四键顶前二，非传统定长模板。
+    pub ding_42: bool,
+
+    pub(crate) ding_previous_mode: Option<CodeInputMode>,
+
     /// 《顶功·集萃》大小码集合与逐位模板规则。
     pub ding_rule: DingRule,
 
@@ -405,6 +420,7 @@ impl CodeScheme {
             key: key.into(),
             code_length: table.full_code_len(),
             table,
+            alternate_table: None,
             auto_commit: false,
             top: false,
             mixed_auto_commit: false,
@@ -413,14 +429,60 @@ impl CodeScheme {
             show_code: false,
             clear_on_empty: false,
             input_mode: CodeInputMode::Auto,
+            toggle_ding_mode: false,
+            ding_42: false,
+            ding_previous_mode: None,
             ding_rule: DingRule::default(),
             empty_action: EmptyCodeAction::Keep,
         }
     }
 
+    /// 从四二顶的主表装入独立三定表，再通过 set_input_mode 选择生效表。
+    pub fn set_fixed3_table(&mut self, table: CodeTable) {
+        assert_ne!(self.input_mode, CodeInputMode::Fixed3);
+        self.alternate_table = Some(table);
+    }
+
+    pub fn set_input_mode(&mut self, mode: CodeInputMode) {
+        if (self.input_mode == CodeInputMode::Fixed3) != (mode == CodeInputMode::Fixed3)
+            && let Some(alternate) = &mut self.alternate_table
+        {
+            std::mem::swap(&mut self.table, alternate);
+        }
+        self.input_mode = mode;
+    }
+
+    /// 仅对当前项目的标准逸码执行连续二码顶终止规则，显式旧模板保持原行为。
+    pub fn standard_yima(&self) -> bool {
+        self.key == "yima"
+            && self.input_mode == CodeInputMode::DingSet
+            && self.ding_rule.category == DingCategory::TwoKey
+            && self.ding_rule.pattern == "AUB*"
+    }
+
+    /// 标准连续二码顶的可结束码型；码表仍须另行具有精确词条。
+    pub fn standard_yima_end(&self, code: &str) -> bool {
+        code.len() >= 2
+            && code
+                .chars()
+                .enumerate()
+                .all(|(pos, c)| self.ding_rule.allows(pos, c))
+    }
+
+    pub fn ding_42_active(&self) -> bool {
+        self.ding_42
+            && matches!(self.key.as_str(), "yima_easy" | "yima_yi")
+            && self.input_mode == CodeInputMode::DingSet
+            && self.ding_rule.category == DingCategory::Hybrid
+            && self.ding_rule.pattern == "AUBB"
+    }
+
     /// 生效的满码长度（受 `fixed_3` / `fixed_4` 覆写）。
     pub fn effective_code_length(&self) -> usize {
-        self.input_mode.fixed_len().unwrap_or(self.code_length).max(1)
+        self.input_mode
+            .fixed_len()
+            .unwrap_or(self.code_length)
+            .max(1)
     }
 
     /// 给候选标注的形码提示：单字取最长全码，2～10 字词按取码规则生成词码。
@@ -477,7 +539,7 @@ mod tests {
         let mut scheme = CodeScheme::new("wubi", table);
         scheme.wubi_phrases = true;
         assert_eq!(scheme.phrase_code("中国").as_deref(), Some("khlg"));
-        assert_eq!(scheme.phrase_code("逸码").as_deref(), Some("getu"));
+        assert_eq!(scheme.phrase_code("青简").as_deref(), Some("getu"));
         assert_eq!(scheme.phrase_code("输入法").as_deref(), Some("ltif"));
         assert_eq!(
             scheme.phrase_code("中华人民共和国").as_deref(),

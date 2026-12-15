@@ -3,13 +3,16 @@
 pub mod about;
 pub mod advanced;
 pub mod appearance;
+mod aux_preview;
 pub mod candidates;
 pub mod cloud;
 pub mod dictionaries;
+mod ding_preview;
 pub mod experimental;
 pub mod input;
 pub mod language;
 pub mod phrases;
 pub mod shortcuts;
+mod spelling;
 pub mod stats;
 pub mod vocabulary;

@@ -79,11 +79,6 @@ pub(in crate::engine) fn take_last_chars(text: &str, count: usize) -> String {
     text.chars().skip(total.saturating_sub(count)).collect()
 }
 
-/// 开头 `count` 个字符。
-pub(in crate::engine) fn take_first_chars(text: &str, count: usize) -> String {
-    text.chars().take(count).collect()
-}
-
 /// 光标后剩余拼音的显示形式：能切就按音节用 `'` 连上，切不动就原样。
 pub(in crate::engine) fn marked_rest(rest: &str, extra: Option<&parser::SyllableTrie>) -> String {
     if rest.is_empty() {
@@ -108,12 +103,23 @@ pub(in crate::engine) fn segment_longest_prefix_with_extra<'a>(
     text: &'a str,
     extra: Option<&parser::SyllableTrie>,
 ) -> Result<(Vec<Segmentation>, &'a str), ParseError> {
-    match parser::segment_with_extra(text, extra) {
+    segment_longest_prefix_with_spelling(text, extra, parser::SpellingOptions::default())
+}
+
+fn segment_longest_prefix_with_spelling<'a>(
+    text: &'a str,
+    extra: Option<&parser::SyllableTrie>,
+    options: parser::SpellingOptions<'_>,
+) -> Result<(Vec<Segmentation>, &'a str), ParseError> {
+    match parser::segment_with_spelling(text, extra, options) {
         Ok(segmentations) => Ok((segmentations, "")),
-        Err(ParseError::NoSegmentation) => (1..text.len())
+        Err(ParseError::NoSegmentation) => text
+            .char_indices()
+            .map(|(at, _)| at)
             .rev()
+            .filter(|&end| end > 0)
             .find_map(|end| {
-                parser::segment_with_extra(&text[..end], extra)
+                parser::segment_with_spelling(&text[..end], extra, options)
                     .ok()
                     .map(|s| (s, &text[end..]))
             })
@@ -123,6 +129,27 @@ pub(in crate::engine) fn segment_longest_prefix_with_extra<'a>(
 }
 
 impl Engine {
+    pub(in crate::engine) fn full_pinyin_keyboard(&self) -> bool {
+        self.shuangpin.is_none()
+            && !self.zhuyin
+            && !self.nine_key
+            && !self.english_mode
+            && self.phonetic
+    }
+
+    pub(in crate::engine) fn spelling_options(&self) -> parser::SpellingOptions<'_> {
+        if self.full_pinyin_keyboard() {
+            parser::SpellingOptions {
+                uv_equivalence: self.uv_equivalence,
+                tolerant: self.tolerant_spelling,
+                aliases: (self.tolerant_spelling && !self.tolerant_spelling_aliases.is_empty())
+                    .then_some(&self.tolerant_spelling_aliases),
+            }
+        } else {
+            parser::SpellingOptions::default()
+        }
+    }
+
     /// 按当前模糊音规则构建补充音节表；无补充音节时返回 `None`。
     pub(in crate::engine) fn build_fuzzy_trie(rules: &FuzzyRules) -> Option<parser::SyllableTrie> {
         let extra = rules.virtual_syllables();
@@ -131,7 +158,7 @@ impl Engine {
 
     /// 按当前模糊音规则切分拼音串。
     pub(in crate::engine) fn segment(&self, text: &str) -> Result<Vec<Segmentation>, ParseError> {
-        parser::segment_with_extra(text, self.fuzzy_trie.as_ref())
+        parser::segment_with_spelling(text, self.fuzzy_trie.as_ref(), self.spelling_options())
     }
 
     /// 按当前模糊音规则切分最长合法前缀，剩余字母作尾部返回。
@@ -139,12 +166,20 @@ impl Engine {
         &self,
         text: &'a str,
     ) -> Result<(Vec<Segmentation>, &'a str), ParseError> {
-        segment_longest_prefix_with_extra(text, self.fuzzy_trie.as_ref())
+        segment_longest_prefix_with_spelling(
+            text,
+            self.fuzzy_trie.as_ref(),
+            self.spelling_options(),
+        )
     }
 
     /// 按当前模糊音规则判断 `text` 能否切成每个音节都完整的拼音。
     pub(in crate::engine) fn is_fully_segmentable(&self, text: &str) -> bool {
-        parser::is_fully_segmentable_with_extra(text, self.fuzzy_trie.as_ref())
+        parser::is_fully_segmentable_with_spelling(
+            text,
+            self.fuzzy_trie.as_ref(),
+            self.spelling_options(),
+        )
     }
 
     /// 按输入串查学习记录（`choice_weight` / `recent_picks`）用的键：

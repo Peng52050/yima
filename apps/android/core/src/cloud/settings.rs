@@ -17,6 +17,12 @@ pub struct CloudSettings {
     /// 云联想与整句补全开着（且当前网络允许）；关着时只做显式的翻译请求。
     #[serde(default)]
     pub predict: bool,
+
+    #[serde(default)]
+    pub translate: bool,
+
+    #[serde(default)]
+    pub local_service: bool,
 }
 
 impl CloudSettings {
@@ -24,13 +30,15 @@ impl CloudSettings {
     /// 开着时停键 `DEBOUNCE_MS` 后发组句联想，云端词最多 `SLOTS` 个。边打边翻要跟得上，请求间隔比 PC 短；防抖在 worker 里。
     pub fn predict_config(&self) -> PredictConfig {
         PredictConfig {
-            enabled: true,
+            enabled: self.predict,
+            translation_enabled: self.translate,
+            local_service_enabled: self.local_service,
             automatic: self.predict,
             base_url: self.base_url.trim().to_owned(),
             model: self.model.trim().to_owned(),
             api_key: Some(self.api_key.trim().to_owned()),
             slots: if self.predict { SLOTS } else { 0 },
-            sentence: self.predict,
+            sentence: false,
             vocabulary_translation: false,
             timeout_ms: TIMEOUT_MS,
             debounce_ms: DEBOUNCE_MS,

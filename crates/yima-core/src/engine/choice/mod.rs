@@ -77,8 +77,10 @@ impl Engine {
 
     /// 换档，下一次查询就按新档比。
     pub fn set_choice_tier(&mut self, tier: ChoiceTier) {
-        self.choice_tier = tier;
-        self.invalidate_choice_snapshot();
+        if self.choice_tier != tier {
+            self.choice_tier = tier;
+            self.invalidate_choice_snapshot();
+        }
     }
 
     /// 设置每页上下文智能标点预测上限（`[model] next_marks_per_page`，`0` 为关闭）。
@@ -113,11 +115,14 @@ impl Engine {
     /// 清除 Round-2 重排前 `Query` 快照（任何可能改变词图或候选列表的写操作调用）。
     pub(in crate::engine) fn invalidate_choice_snapshot(&self) {
         if let Some(choice) = &self.choice {
-            choice.clear_snapshot();
+            choice.cancel();
         }
     }
 
     fn choice_snapshot_guard(&self) -> Option<SnapshotGuard> {
+        if !self.allows_neural_reranking() {
+            return None;
+        }
         let choice = self.choice.as_ref()?;
         let profile = choice.model.profile();
         let limit = self
@@ -177,7 +182,10 @@ impl Engine {
     }
 
     /// 查询的最后一步：这页有分就按模型重排，没分记下等壳来取（返回刚记下的待打分请求，供上层按需留存快照）。
-    pub(super) fn rerank_choices(&self, items: &mut Vec<Candidate>) -> Option<ChoiceRequest> {
+    pub(super) fn rerank_choices(&self, items: &mut [Candidate]) -> Option<ChoiceRequest> {
+        if !self.allows_neural_reranking() {
+            return None;
+        }
         let choice = self.choice.as_ref()?;
         let english = self.english_mode;
         let scope = self.composition.scope();
@@ -191,6 +199,9 @@ impl Engine {
         for (index, candidate) in items.iter().enumerate().take(self.choice_tier.window()) {
             if corrected.contains(&candidate.text)
                 || self.learner.demotion(scope, &candidate.text) > 0
+                || self.recent_picks.count(&keys, &candidate.text) != 0
+                || self.shortcodes.contains(scope, &candidate.text)
+                || whole.iter().any(|(i, _)| items[*i].text == candidate.text)
             {
                 continue;
             }
@@ -203,8 +214,6 @@ impl Engine {
                 CandidateKind::Chinese | CandidateKind::Sentence if !english => {
                     choice.model.align(&keys, &candidate.syllables)
                 }
-                // 顶功 / 形码（逸码、奕码、易码等）重码候选也接入毫秒级上下文消歧
-                CandidateKind::Code if !english => Some(choice.model.letter_units(&keys)),
                 _ => None,
             };
             if let Some(units) = units {
@@ -317,11 +326,15 @@ impl Engine {
             ms,
         }));
         if best != 0 {
-            let candidate = items.remove(whole[best].0);
             if model_promoted {
-                self.last_reranked.borrow_mut().push(candidate.text.clone());
+                self.last_reranked
+                    .borrow_mut()
+                    .push(items[whole[best].0].text.clone());
             }
-            items.insert(whole[0].0, candidate);
+            // 只挪参与比较的槽位，夹在其中的形码与人工项保留数字位置。
+            for slots in whole[..=best].windows(2).rev() {
+                items.swap(slots[0].0, slots[1].0);
+            }
         }
         None
     }
@@ -431,6 +444,9 @@ impl Engine {
         &self,
         patterns: &[yima_dictionary::SyllablePattern<'_>],
     ) -> Option<Arc<CharTable>> {
+        if !self.allows_neural_reranking() {
+            return None;
+        }
         let choice = self.choice.as_ref()?;
         let profile = choice.model.profile();
         let limit = self
@@ -463,6 +479,7 @@ impl Engine {
     pub(super) fn forget_stale_compose(&self) {
         if let Some(choice) = &self.choice {
             choice.compose_wanted.borrow_mut().clear();
+            choice.wanted.borrow_mut().take();
             choice.marks_wanted.borrow_mut().take();
         }
     }
@@ -508,6 +525,9 @@ impl Engine {
         let latest = choice.worker.latest();
         let mut updated = false;
         while let Some((serial, finished)) = choice.worker.poll() {
+            if serial != latest {
+                continue;
+            }
             match finished {
                 Finished::Scored {
                     request,
@@ -537,7 +557,13 @@ impl Engine {
     /// 按 `[model] next_marks_per_page` 为首选候选补充上下文标点预测候选项（`0` 关闭）。
     /// 中文模式补全角标点，英文模式补半角标点；若后台尚未缓存本次上下文的预测，则记下等停顿后请求。
     pub(super) fn insert_next_marks(&self, items: &mut Vec<Candidate>) {
-        if self.next_marks_per_page == 0 || items.is_empty() {
+        if self.next_marks_per_page == 0
+            || !self.allows_neural_reranking()
+            || items.is_empty()
+            || items
+                .iter()
+                .any(|item| matches!(item.kind, CandidateKind::Code | CandidateKind::Custom(_)))
+        {
             return;
         }
         let Some(choice) = &self.choice else {
@@ -555,7 +581,10 @@ impl Engine {
             let lead = &items[0];
             if lead.text.is_empty()
                 || lead.kind.follows_word()
-                || matches!(lead.kind, CandidateKind::Shortcut | CandidateKind::Custom(_))
+                || matches!(
+                    lead.kind,
+                    CandidateKind::Shortcut | CandidateKind::Custom(_)
+                )
                 || ends_with_punctuation(&lead.text)
             {
                 return;

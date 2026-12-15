@@ -18,11 +18,7 @@ pub fn resources_dir() -> Result<PathBuf, HostError> {
 /// 某个资源文件的完整路径，不存在时报错而不是等到读取时才炸。
 pub fn resource(name: &str) -> Result<PathBuf, HostError> {
     let path = resources_dir()?.join(name);
-    if path.is_file() {
-        Ok(path)
-    } else {
-        Err(HostError::MissingResource(path))
-    }
+    yima_platform::resources::find_compatible_file(&path).ok_or(HostError::MissingResource(path))
 }
 
 /// 随包的领域词库目录：`.app/Contents/Resources/dicts/`；包里没有就是 `None`。
@@ -40,9 +36,7 @@ pub fn bundled_codes_dir() -> Option<PathBuf> {
 /// 随包的形码方案目录 `Resources/schemes/`；包里没有是 `None`。用户方案由
 /// [`yima_platform::code_schemes`] 在用户数据目录里找。
 pub fn bundled_schemes_dir() -> Option<PathBuf> {
-    let dir = resources_dir()
-        .ok()?
-        .join(yima_platform::code_schemes::DIR);
+    let dir = resources_dir().ok()?.join(yima_platform::code_schemes::DIR);
     dir.is_dir().then_some(dir)
 }
 

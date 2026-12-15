@@ -33,9 +33,7 @@ pub(crate) fn from_candidate(
 ) -> Row {
     let mut annotation = Vec::new();
     let marker = marker.trim();
-    if !marker.is_empty()
-        && matches!(marker_position, "comment" | "superscript" | "subscript")
-    {
+    if !marker.is_empty() && matches!(marker_position, "comment" | "superscript" | "subscript") {
         let formatted = match marker_position {
             "superscript" => format!("^{marker} "),
             "subscript" => format!("_{marker} "),
@@ -149,7 +147,16 @@ mod tests {
 
     #[test]
     fn part_of_speech_follows_the_frame_switch() {
-        let on = from_candidate(0, &candidate_with_gloss(), false, true, false, "", "", false);
+        let on = from_candidate(
+            0,
+            &candidate_with_gloss(),
+            false,
+            true,
+            false,
+            "",
+            "",
+            false,
+        );
         let joined: String = on
             .annotation
             .iter()
@@ -300,16 +307,8 @@ mod tests {
         assert_eq!(on_gloss.annotation[2], (" · ".to_owned(), Tone::Separator));
         assert_eq!(on_gloss.annotation[3], ("v. ".to_owned(), Tone::Pos));
 
-        let on_plain_gloss = from_candidate(
-            0,
-            &candidate_with_gloss(),
-            false,
-            true,
-            false,
-            "",
-            "",
-            true,
-        );
+        let on_plain_gloss =
+            from_candidate(0, &candidate_with_gloss(), false, true, false, "", "", true);
         assert_eq!(on_plain_gloss.annotation[0], ("✦ ".to_owned(), Tone::Faint));
         assert_eq!(on_plain_gloss.annotation[1], ("v. ".to_owned(), Tone::Pos));
     }

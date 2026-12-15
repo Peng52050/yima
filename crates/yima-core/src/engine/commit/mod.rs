@@ -5,8 +5,8 @@ use std::path::Path;
 use super::input_log::InputSource;
 use super::learning::Learner;
 use super::user_words_yaml::{
-    MadeWord, USER_WORDS_YAML_FILE, UserWordCodeRule, append_user_word_yaml,
-    format_user_word_code, load_user_words_yaml,
+    MadeWord, USER_WORDS_YAML_FILE, UserWordCodeRule, append_user_word_yaml, format_user_word_code,
+    load_user_words_yaml,
 };
 use super::{BUFFER_PHRASE_MAX_CHARS, EXPLICIT_TRANSITION_WEIGHT, Engine, SENTENCE_WORD_MAX_CHARS};
 use crate::candidate::{Candidate, CandidateKind, Language};
@@ -23,6 +23,9 @@ mod record;
 mod retraction;
 mod sentence_words;
 mod transition;
+
+#[cfg(test)]
+mod guided_tests;
 
 pub(super) use chain::CommitChain;
 pub use last::LastCommit;
@@ -42,6 +45,7 @@ impl Engine {
             .as_ref()
             .and_then(|t| t.senses().get(sense))
             .map(|s| s.text.clone())?;
+        self.cancel_making_word();
         let lead = self.word_space_before(&text) || self.auto_space_before(&text);
         self.commit_with(candidate, InputSource::Translation, Some(sense));
         // 应用里收到的是译文：退格计数与自动空格的上文都按译文算；补的空格已单独记成一次直通，这里不再算进去
@@ -60,6 +64,7 @@ impl Engine {
     /// 开了自动空格（[`Self::set_auto_space`]）时与上文、候选内部的中西文交界都补好空格。
     /// 面板开着时上屏的是面板里的条目：记一次使用（私密输入不记），下次打开排进「常用」。
     pub fn commit(&mut self, candidate: &Candidate) -> String {
+        self.ding_42_selection = None;
         self.invalidate_choice_snapshot();
         if self.take_panel().is_some() && !self.private && !self.is_contact(&candidate.text) {
             self.panel_history.record(&candidate.text);
@@ -80,6 +85,9 @@ impl Engine {
     /// 设置造词策略（`explicit_only` / `auto` / `off`）。
     pub fn set_auto_word_mode(&mut self, mode: AutoWordMode) {
         self.auto_word_mode = mode;
+        if mode == AutoWordMode::Off {
+            self.cancel_making_word();
+        }
     }
 
     /// 设置显式造词存码规则（逐字 `que;xx gao;yy` / 2 码 / 4 码 / 纯拼音）。
@@ -136,6 +144,10 @@ impl Engine {
     /// 显式 `Shift + Space` 上屏并造词：把暂存区前面选好的词与当前候选拼合成新词写入用户词库与 `user_words.dict.yaml`。
     /// 即使处于 `explicit_only` 模式也会立即收录；返回 `(应提交给应用的文本, 成功造词的编码回执)`。
     pub fn commit_make_word(&mut self, candidate: &Candidate) -> (String, Option<MadeWord>) {
+        if self.private || self.auto_word_mode == AutoWordMode::Off {
+            self.cancel_making_word();
+            return (self.commit(candidate), None);
+        }
         let held_snapshot: Vec<(String, Vec<String>, Vec<Option<String>>)> = self
             .held
             .iter()
@@ -164,14 +176,19 @@ impl Engine {
                 | CandidateKind::Cloud
                 | CandidateKind::Sentence
                 | CandidateKind::Generated
-        );
+        ) && !self.is_contact(&candidate.text);
 
-        let had_making = self.making_word;
+        let guided = self.making_word;
+        let hold = self.hold_selections;
+        // 引导造词须保留选好的每一段，直到同一串拼音选完才保存。
+        self.hold_selections |= guided && can_make_kind;
         self.making_word = true;
         let committed = self.commit(candidate);
-        self.making_word = had_making;
+        self.hold_selections = hold;
+        let partial = !self.composition.is_empty();
+        self.making_word = guided && can_make_kind && partial;
 
-        if !can_make_kind || self.auto_word_mode == AutoWordMode::Off {
+        if !can_make_kind || partial {
             return (committed, None);
         }
 
@@ -196,7 +213,8 @@ impl Engine {
 
         let word_text = self.traditional.restore(&raw_text).unwrap_or(raw_text);
         let char_count = word_text.chars().count();
-        if char_count < 2 || char_count != all_syllables.len() {
+        if !(2..=BUFFER_PHRASE_MAX_CHARS).contains(&char_count) || char_count != all_syllables.len()
+        {
             return (committed, None);
         }
 
@@ -208,6 +226,12 @@ impl Engine {
             self.aux_code_key,
             self.user_word_code_rule,
         );
+        if let Some(path) = &self.user_words_yaml
+            && let Err(err) = append_user_word_yaml(path, &word_text, &code)
+        {
+            tracing::warn!(%err, path = %path.display(), "写入 user_words.dict.yaml 失败");
+            return (committed, None);
+        }
         let made_candidate = Candidate {
             text: word_text.clone(),
             kind: CandidateKind::Chinese,
@@ -227,11 +251,6 @@ impl Engine {
         }
         self.learner.flush();
         self.forget_span_cache();
-        if let Some(path) = &self.user_words_yaml {
-            if let Err(err) = append_user_word_yaml(path, &word_text, &code) {
-                tracing::warn!(%err, path = %path.display(), "写入 user_words.dict.yaml 失败");
-            }
-        }
         (
             committed,
             Some(MadeWord {
@@ -494,6 +513,7 @@ impl Engine {
         }
         // 上屏即收尾：码段与临时间隔符单字优先态清空、回初始态（数字键与「标点先上屏」都走这里）
         self.aux_code = None;
+        self.phrase_aux = None;
         self.delimiter_single_first = false;
         let buffer_left = !self.composition.is_empty();
         if candidate.kind != CandidateKind::Code {
@@ -565,8 +585,7 @@ impl Engine {
         }
         // 这段拼音上屏完了：分几次选完的合起来看；一次选中的整句或生成整句只把由多个多字词拼成的短句
         // （陌生词 交易中心 = 交易 + 中心）合成用户词，带单字的（想开发、未侵权）不进用户词表，避免词表膨胀
-        let can_finish_buffer =
-            self.making_word || self.auto_word_mode == AutoWordMode::Auto;
+        let can_finish_buffer = !self.making_word && self.auto_word_mode == AutoWordMode::Auto;
         let phrase = if buffer_left || !can_finish_buffer {
             None
         } else if split {

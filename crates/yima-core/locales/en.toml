@@ -19,6 +19,7 @@ hongkong_short = "Hong Kong"
 standard_short = "Standard"
 
 [phrases]
+auto_code = "Automatic codes require Chinese characters with known readings and at most 32 pinyin letters. Enter a code manually."
 position = "The candidate position must be 1–9"
 weight = "The weight must be a whole number from {min} to {max}"
 code = "The code must be 1–{max} lowercase English letters, without digits (digit keys pick candidates)"
@@ -38,3 +39,9 @@ translate_waiting = "Translating…"
 translate_ready = "Enter to insert"
 translate_failed = "No translation; press Enter to retry"
 translate_placeholder = "Type what you want to translate"
+
+[code_word_edit]
+removed = "Removed personal word {text} [{code}]. Press the same shortcut again without changing input to undo."
+restored = "Restored personal word {text} [{code}]."
+remove_failed = "The word was not removed. The word list may be read-only, changed, or contain multiple records for the word."
+restore_failed = "Could not undo. The word list may be read-only or changed."

@@ -29,6 +29,11 @@ use crate::frame::Frame;
 use crate::handle::Handle;
 use crate::session::Session;
 
+fn bundled_wubi(data_dir: &Path) -> PathBuf {
+    let fallback = data_dir.join("wubi86.qj");
+    yima_format::find_compatible_file(&fallback).unwrap_or(fallback)
+}
+
 /// 装配 Engine，返回句柄；失败返回 0，原因在 logcat。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_yima_inputmethod_core_Native_create<'local>(
@@ -47,7 +52,7 @@ pub extern "system" fn Java_app_yima_inputmethod_core_Native_create<'local>(
         crate::assemble(Path::new(&data_dir), Path::new(&user_dir)).map(|engine| {
             Handle::new(Session::new(
                 engine,
-                Path::new(&data_dir).join("wubi86.qj"),
+                bundled_wubi(Path::new(&data_dir)),
                 PathBuf::from(&data_dir),
                 PathBuf::from(&user_dir),
             ))
@@ -90,7 +95,7 @@ pub extern "system" fn Java_app_yima_inputmethod_core_Native_createTranslation<'
         crate::assemble_translation(&data_dir, &user_dir, language).map(|engine| {
             Handle::new(Session::new(
                 engine,
-                data_dir.join("wubi86.qj"),
+                bundled_wubi(&data_dir),
                 data_dir,
                 user_dir,
             ))

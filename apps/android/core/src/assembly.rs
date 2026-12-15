@@ -139,11 +139,8 @@ pub(crate) fn glossary_path(data_dir: &Path, user_dir: &Path, language: Language
 
 fn packed_or_tsv(data_dir: &Path, stem: &str) -> PathBuf {
     let packed = data_dir.join(format!("{stem}.qj"));
-    if packed.is_file() {
-        packed
-    } else {
-        data_dir.join(format!("{stem}.tsv"))
-    }
+    yima_format::find_compatible_file(&packed)
+        .unwrap_or_else(|| data_dir.join(format!("{stem}.tsv")))
 }
 
 /// 读不了就退回只在内存里学，不拿空表覆盖用户文件。

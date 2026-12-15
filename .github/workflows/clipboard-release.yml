@@ -41,15 +41,7 @@ jobs:
             exit 1
           fi
           VERSION="${GITHUB_REF_NAME#clipboard-v}"
-          found="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/clipboard/Cargo.toml | head -1)"
-          if [[ "$found" != "$VERSION" ]]; then
-            echo "apps/clipboard/Cargo.toml 是 $found，标签是 $GITHUB_REF_NAME，先改版本号再打标签" >&2
-            exit 1
-          fi
-          if [[ "$VERSION" == *-dev ]]; then
-            echo "$VERSION 还是开发版号，发版提交要先去掉 -dev" >&2
-            exit 1
-          fi
+          python3 tools/release/check-versions.py "$VERSION" clipboard
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "标签 $GITHUB_REF_NAME 指向的提交 $GITHUB_SHA 不在 main 上，先合并再发" >&2

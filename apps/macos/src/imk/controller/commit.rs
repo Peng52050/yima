@@ -27,11 +27,26 @@ impl YimaInputController {
             }
             return self.commit_raw(client);
         };
-        let Some(text) = host::with(|h| h.engine.commit(&candidate)) else {
+        let Some((text, paired)) = host::with(|h| {
+            let choices = h.engine.in_rime_choices();
+            let english = h.engine.rime_choices_english();
+            let symbol = (h.engine.in_symbol_guide() || choices)
+                && candidate.kind == yima_core::CandidateKind::Shortcut;
+            let text = h.engine.commit(&candidate);
+            let paired = if symbol && text == candidate.text && crate::imk::synthetic::has_access()
+            {
+                h.engine.committed_symbol_pair(&text, english)
+            } else {
+                None
+            };
+            (text, paired)
+        }) else {
             return false;
         };
         // 没选完一段拼音时词留在组句里（空串），随拼音一起显示
-        if !text.is_empty() {
+        if let Some(edit) = paired {
+            self.insert_pair_edit(edit, client);
+        } else if !text.is_empty() {
             tracing::debug!(%text, "commit");
             client.insert_text(&text);
         }

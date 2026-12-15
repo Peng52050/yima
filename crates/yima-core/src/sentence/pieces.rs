@@ -152,7 +152,13 @@ mod tests {
     fn links_emails_and_numbers_stay_whole() {
         assert_eq!(
             pieces("(see https://github.com/Peng52050/yima/docs)"),
-            ["(", "see", " ", "https://github.com/Peng52050/yima/docs", ")"]
+            [
+                "(",
+                "see",
+                " ",
+                "https://github.com/Peng52050/yima/docs",
+                ")"
+            ]
         );
         assert_eq!(pieces("a.b@mail.com"), ["a.b@mail.com"]);
         assert_eq!(

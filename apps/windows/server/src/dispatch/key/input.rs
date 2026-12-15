@@ -12,6 +12,21 @@ impl Router {
     /// 功能键靠键码，其余靠字符。组句中修饰键 + 数字是快捷键；带 Ctrl / Alt / Win 而没配到快捷键的键归应用。
     /// 表达式模式里 Shift + 数字打的是 `^ * ( )`，不当快捷键。
     pub(crate) fn apply_key(&mut self, event: &KeyEvent) -> Effect {
+        let highlight = self.highlight;
+        let focus = self.focus;
+        let effect = self.route_key(event);
+        if !self.engine.in_aux()
+            && (self.highlight != highlight || (focus != self.focus && self.focus == Focus::Pinyin))
+        {
+            self.engine.clear_phrase_aux_focus();
+        }
+        effect
+    }
+
+    fn route_key(&mut self, event: &KeyEvent) -> Effect {
+        if let Some(effect) = self.apply_user_code_edit_key(event) {
+            return effect;
+        }
         if event.modifiers.vietnamese_mode {
             return self.apply_vietnamese(event);
         }
@@ -29,12 +44,8 @@ impl Router {
             .switch_scheme
             .is_some_and(|combo| combo.matches(event))
         {
-            if let Some(label) = self.cycle_scheme() {
-                self.engine.clear();
-                self.notice = Some(format!("已切换方案：{label}"));
-            } else {
-                self.notice = Some("未在 schemes.toml 中登记其他可切换方案".to_owned());
-            }
+            let label = self.cycle_scheme();
+            self.notice = Some(yima_platform::scheme_switch_notice(label.as_deref()));
             return Effect::Changed(None);
         }
         // 组句态左右 Shift 独立二三选（借鉴小小 `select=LSHIFT RSHIFT`）：VK_LSHIFT=0xA0 选第 2，VK_RSHIFT=0xA1 选第 3。
@@ -111,10 +122,22 @@ impl Router {
             .config
             .toggle_ding_mode
             .is_some_and(|combo| combo.matches(event))
-            && let Some((_mode_key, tip)) = self.engine.toggle_ding_42_fixed3()
+            && self.engine.supports_ding_toggle()
+            && !self.is_private()
+            && !event.modifiers.english_mode
+            && !self.engine.english_mode()
         {
-            self.notice = Some(tip.to_owned());
-            return Effect::Changed(None);
+            if event.repeat {
+                return Effect::Navigated;
+            }
+            if self.composing() {
+                self.notice = Some("请先结束组字，再切换顶功".to_owned());
+                return Effect::Navigated;
+            }
+            if let Some((_mode_key, tip)) = self.engine.toggle_ding_42_fixed3() {
+                self.notice = Some(tip.to_owned());
+                return Effect::Changed(None);
+            }
         }
         if self.composing()
             && self
@@ -215,11 +238,7 @@ impl Router {
                 ),
             ]
             .into_iter()
-            .find_map(|(combo, act, verb)| {
-                combo
-                    .filter(|c| c.matches(event))
-                    .map(|_| (act, verb))
-            });
+            .find_map(|(combo, act, verb)| combo.filter(|c| c.matches(event)).map(|_| (act, verb)));
             if let Some((seq_action, verb)) = matched {
                 if let Some(candidate) = self.layout_candidate(self.highlight) {
                     let word = candidate.text.clone();
@@ -229,8 +248,7 @@ impl Router {
                         if let Some(crate::dispatch::composed::Composed::Candidates {
                             layout, ..
                         }) = self.composed.as_ref()
-                            && let Some(pos) =
-                                layout.local().iter().position(|it| it.text == word)
+                            && let Some(pos) = layout.local().iter().position(|it| it.text == word)
                         {
                             self.highlight = pos;
                             self.navigated = true;
@@ -273,10 +291,7 @@ impl Router {
             && (self.engine.in_aux() || self.engine.aux_trigger(c))
         {
             // 已经在辅码态时与直接敲触发键一样幂等：什么都不做，也不交给应用
-            if !self.engine.in_aux() {
-                self.engine.enter_aux();
-            }
-            return Effect::Changed(None);
+            return self.enter_highlighted_aux();
         }
         // 组句中纯 Ctrl + ← / → / Backspace：按音节移光标或删前一个音节（对齐 macOS 的 ⌥← / ⌥→ / ⌥⌫）。
         if self.composing() && ctrl_only(event.modifiers) {
@@ -339,12 +354,18 @@ impl Router {
         if event.modifiers.has_command_key() {
             return Effect::Passthrough;
         }
+        if let Some(effect) = self.apply_phrase_aux_arrow(event) {
+            return effect;
+        }
         let Some(c) = event.character.filter(|c| !c.is_control()) else {
             return self.apply_function_key(event);
         };
         // Caps 亮着无论中英模式都直接出大写英文；英文候选只在持久英文模式、Caps 灭、应用允许时给。
         let caps = event.modifiers.caps;
         let english = caps || event.modifiers.english_mode;
+        if english {
+            self.engine.cancel_making_word();
+        }
         let english_candidates = event.modifiers.english_mode
             && !caps
             && self.config.english_candidates_in(self.focused_app());
@@ -377,8 +398,11 @@ impl Router {
             return with_prefix(Some(mark), self.apply_key(event), c);
         }
         // 英文组词中候选被关掉（Caps 亮 / 切应用）：敲过的字母先原样上屏。
-        let flushed = (self.composing() && !english_candidates && self.engine.english_mode())
-            .then(|| self.engine.take_raw());
+        let flushed = (self.composing()
+            && !self.engine.in_rime_choices()
+            && !english_candidates
+            && self.engine.english_mode())
+        .then(|| self.engine.take_raw());
         self.engine
             .set_english_mode(english_candidates && !question);
         let effect = if english && !question {
@@ -467,6 +491,15 @@ impl Router {
         }
         match event.virtual_key {
             codes::ESCAPE => {
+                if self.engine.phrase_aux_focus().is_some() {
+                    let had_aux = self.engine.in_aux();
+                    self.engine.clear_phrase_aux_focus();
+                    return if had_aux {
+                        Effect::Changed(None)
+                    } else {
+                        Effect::Navigated
+                    };
+                }
                 // 横排矩阵展开着时第一下 Esc 只收回单行（高亮留在原处）
                 if self.collapse_grid() {
                     return Effect::Navigated;
@@ -571,6 +604,9 @@ impl Router {
     /// 配 `[general] shift_letter = "compose"` 时大写也收进缓冲区（Core 按小写匹配、原样上屏时还原大小写）。
     /// 没在组句时的其他字符走全角标点；组句中会转全角的标点先上屏高亮候选再补标点，其余符号仍进英文直输段（见 apply_printable）。
     fn apply_chinese(&mut self, c: char, event: &KeyEvent) -> Effect {
+        if let Some(effect) = self.select_rime_choice(c, event) {
+            return effect;
+        }
         // 注音模式下小键盘数字与运算符直接出数字 / 半角符号，不被大千键位吞掉（#397）。
         if self.engine.is_zhuyin_mode() && codes::is_keypad(event.virtual_key) {
             if !self.composing() {
@@ -589,8 +625,8 @@ impl Router {
             return Effect::Changed(None);
         }
         // 形码方案声明了超过 26 键的非字母编码符号（如 `` ` ``、`;`、`/`、`\`），优先按编码键进缓冲区
-        let is_code_extra_key = !codes::is_keypad(event.virtual_key)
-            && self.engine.code_accepts_extra_key(c);
+        let is_code_extra_key =
+            !codes::is_keypad(event.virtual_key) && self.engine.code_accepts_extra_key(c);
         // 注音模式下主键盘数字与 `- ; , . /` 就是键盘上的音节键，跟着进缓冲区；
         // 方向键切到候选选词态（`navigated`）后，数字键让给下游选候选。
         let is_zhuyin_key = self.engine.is_zhuyin_mode()
@@ -609,6 +645,9 @@ impl Router {
             // 码段不清会挂在已变化的缓冲区上继续筛
             if c.is_ascii_uppercase() && self.engine.in_aux() {
                 self.engine.clear_aux();
+            }
+            if self.engine.standard_yima_passes_key(c) {
+                return Effect::Passthrough;
             }
             return Effect::Changed(self.push_letter(c));
         }
@@ -640,9 +679,7 @@ impl Router {
                 return Effect::Changed(None);
             }
             if self.config.word_making_key == Some(c) && !codes::is_keypad(event.virtual_key) {
-                self.engine.start_making_word();
-                self.notice = Some("造词模式：输入拼音并上屏即可记入用户词库".to_owned());
-                return Effect::Changed(None);
+                return self.toggle_word_making(c, event);
             }
             return self.apply_punctuation(c, event);
         }
@@ -664,17 +701,44 @@ impl Router {
             return Effect::Changed(None);
         }
         if self.config.word_making_key == Some(c) && !codes::is_keypad(event.virtual_key) {
-            self.engine.start_making_word();
-            self.notice = Some("已标记造词：选词上屏后记入用户词库".to_owned());
-            return Effect::Navigated;
+            return self.toggle_word_making(c, event);
         }
         self.apply_printable(c, event)
+    }
+
+    fn toggle_word_making(&mut self, c: char, event: &KeyEvent) -> Effect {
+        if event.repeat && self.engine.is_making_word() {
+            return Effect::Navigated;
+        }
+        if self.engine.is_making_word() {
+            self.engine.cancel_making_word();
+            self.notice = Some("已取消引导造词".to_owned());
+        } else if self.engine.start_making_word() {
+            self.notice = Some("引导造词：选完这一段拼音即收录，再按引导键取消".to_owned());
+        } else if self.composing() {
+            return self.apply_printable(c, event);
+        } else {
+            return self.apply_punctuation(c, event);
+        }
+        if self.composing() {
+            Effect::Navigated
+        } else {
+            Effect::Changed(None)
+        }
     }
 
     /// 字母进缓冲区，带上形码的规则：满码再敲字母先把高亮候选顶上屏，满码空码再敲字母清空错码重起（#1001），
     /// 敲满唯一的全码直接上屏。返回这一键上屏的文本（两条都触发时是两段连起来）。
     fn push_letter(&mut self, c: char) -> Option<String> {
-        let topped = self.engine.code_tops(c).then(|| self.commit_highlighted());
+        if let Some(commit) = self.engine.commit_protected_ding_42(c, self.navigated) {
+            return (!commit.is_empty()).then_some(commit);
+        }
+        let can_top = self.engine.code_tops(c)
+            && (!self.engine.requires_exact_ding_top()
+                || self
+                    .layout_candidate(self.highlight)
+                    .is_some_and(|candidate| self.engine.code_accepts_highlighted_top(&candidate)));
+        let topped = can_top.then(|| self.commit_highlighted());
         if topped.is_none() && self.engine.code_blocks_empty(c) {
             self.notice = Some("当前编码无候选，已拦截空码输入".to_owned());
             return None;
@@ -682,6 +746,13 @@ impl Router {
         if topped.is_none() && self.engine.code_clears_empty(c) {
             self.engine.clear();
         }
+
+        let selected = self
+            .navigated
+            .then(|| self.layout_candidate(self.highlight))
+            .flatten();
+        self.engine
+            .protect_ding_42_selection(c, self.navigated, selected.as_ref());
         self.engine.push(c);
         let committed: String = topped
             .into_iter()
@@ -690,9 +761,43 @@ impl Router {
         (!committed.is_empty()).then_some(committed)
     }
 
+    fn select_rime_choice(&mut self, c: char, event: &KeyEvent) -> Option<Effect> {
+        if !self.engine.in_rime_choices() {
+            return None;
+        }
+        if c == ' ' {
+            return Some(Effect::Changed(Some(self.commit_highlighted())));
+        }
+        if let Some(index) = codes::digit(event).and_then(|digit| self.slot_index(digit)) {
+            return Some(Effect::Changed(self.commit_index(index)));
+        }
+        if let Some(step) = self.page_step(event) {
+            self.page(step);
+            return Some(Effect::Navigated);
+        }
+        // 没选候选而开始打其他内容时，关闭列表，不自动上屏第一项。
+        self.engine.clear();
+        self.composed = None;
+        None
+    }
+
     /// 当前模式开着全角就让 Core 转（数字后的 `.` 与小键盘的键保持半角）；转不了的原样交给应用并告知 Core。
     fn apply_punctuation(&mut self, c: char, event: &KeyEvent) -> Effect {
         let english = event.modifiers.caps || event.modifiers.english_mode;
+        if !codes::is_keypad(event.virtual_key)
+            && self
+                .engine
+                .begin_rime_choices(c, self.full_width_for(english), english)
+        {
+            return Effect::Changed(None);
+        }
+        if !codes::is_keypad(event.virtual_key)
+            && let Some(edit) =
+                self.engine
+                    .rime_punctuation(c, self.full_width_for(english), english, true)
+        {
+            return Effect::Changed(Some(self.apply_pair_edit(edit)));
+        }
         // 数字与字母的自动空格要在 punctuate 之前判：它转不了时清掉上屏记录，之后就不知道上文了
         let lead = c.is_ascii_alphanumeric() && self.engine.auto_space_before(&c.to_string());
         if !codes::is_keypad(event.virtual_key)
@@ -720,15 +825,23 @@ impl Router {
     /// 成对符号（#928）：符号 `text` 要补右半边或要跳过补上的那个时，记下要 DLL 做的光标编辑，返回要上屏的文本。
     fn pair(&mut self, text: String, english: bool) -> String {
         match self.engine.pair_punctuation(&text, english) {
-            Some(PairEdit::Insert { text, back }) => {
-                self.pending_caret = Some(CaretEdit::Back(back as u32));
-                text
-            }
-            Some(PairEdit::Skip { closer }) => {
-                self.pending_caret = Some(CaretEdit::Skip(closer));
-                text
-            }
+            Some(edit) => self.apply_pair_edit(edit),
             None => text,
+        }
+    }
+
+    pub(in crate::dispatch) fn apply_pair_edit(&mut self, edit: PairEdit) -> String {
+        match edit {
+            PairEdit::Insert { text, back } => {
+                if back > 0 {
+                    self.pending_caret = Some(CaretEdit::Back(back as u32));
+                }
+                text
+            }
+            PairEdit::Skip { closer } => {
+                self.pending_caret = Some(CaretEdit::Skip(closer));
+                closer.to_string()
+            }
         }
     }
 
@@ -748,6 +861,9 @@ impl Router {
     /// 回车 / 标点先把字母原样上屏。关着候选：字母由我们插入（大小写按 Shift）。
     /// 其他键按英文模式那份全角设置转，转不了的交给应用。
     fn apply_english(&mut self, c: char, candidates: bool, event: &KeyEvent) -> Effect {
+        if let Some(effect) = self.select_rime_choice(c, event) {
+            return effect;
+        }
         let composing = self.composing();
         if !candidates {
             let raw = composing.then(|| self.engine.take_raw());
@@ -839,8 +955,7 @@ impl Router {
         }
         // 辅码触发键：拼音打完整了、这个键也没被键盘方案吃掉 → 进辅码态（触发键不进缓冲区）
         if self.engine.aux_trigger(c) {
-            self.engine.enter_aux();
-            return Effect::Changed(None);
+            return self.enter_highlighted_aux();
         }
         // 已经在辅码态里再敲触发键是幂等的，既不上屏候选也不当标点
         if self.engine.in_aux() && c == self.config.aux_code_key {
@@ -890,21 +1005,26 @@ impl Router {
         if !expression
             && !self.engine.question_mode()
             && !self.engine.is_zhuyin_mode()
-            && !self.config.super_tips.conflicts_with_page_keys(self.config.page_keys)
+            && !self
+                .config
+                .super_tips
+                .conflicts_with_page_keys(self.config.page_keys)
             && self.config.super_tips.commit_key_char() == Some(c)
         {
             let lead = self.layout_candidate(self.highlight).map(|cand| cand.text);
-            if let Some(tip) = self
-                .engine
-                .current_tip(lead.as_deref())
-                .map(str::to_owned)
-            {
-                let expanded =
-                    crate::dispatch::macros::expand_macros(&tip, self.last_committed.as_deref());
+            if let Some(tip) = self.engine.current_tip(lead.as_deref()).map(str::to_owned) {
+                let remembered = if self.is_private() {
+                    None
+                } else {
+                    self.last_committed.as_deref()
+                };
+                let expanded = crate::dispatch::macros::expand_macros(&tip, remembered);
                 let held = self.engine.take_held();
                 self.engine.clear();
                 let committed = format!("{held}{expanded}");
-                self.last_committed = Some(committed.clone());
+                if !self.is_private() {
+                    self.last_committed = Some(committed.clone());
+                }
                 return Effect::Changed(Some(committed));
             }
         }
@@ -931,7 +1051,11 @@ impl Router {
             && (expression
                 || self.engine.question_mode()
                 || ((self.config.punct_commits || self.engine.composing_code())
-                    && punctuation::converts(c))))
+                    && !self.engine.offers_custom_spelling()
+                    && (punctuation::converts(c)
+                        || self
+                            .engine
+                            .has_rime_punctuation(c, self.full_width_for(false))))))
             || self.engine.in_aux()
         {
             // 高亮候选没吃完拼音时它留在组句里：连同前面留着的先交给应用，标点才接得在后面
@@ -948,7 +1072,9 @@ impl Router {
     pub(super) fn slot_index(&self, digit: usize) -> Option<usize> {
         let page_size = self.config.page_size;
         let page_start = self.highlight / page_size * page_size;
-        let offset = if matches!(self.config.preedit, yima_platform::PreeditMode::Embedded)
+        let offset = if !self.hook_without_inline_host
+            && matches!(self.config.preedit, yima_platform::PreeditMode::Embedded)
+            && self.engine.phrase_aux_focus().is_none()
             && page_start == 0
         {
             1

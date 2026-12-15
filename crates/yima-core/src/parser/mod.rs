@@ -74,6 +74,94 @@ pub fn umlaut_spelling(syllable: &str) -> Cow<'_, str> {
     Cow::Owned(format!("{}{vowel}{}", &syllable[..1], &syllable[2..]))
 }
 
+/// 三种键盘拼写中，本模块只管理音节写法；整句超级简拼由 Engine 控制。
+#[derive(Clone, Copy)]
+pub(crate) struct SpellingOptions<'a> {
+    pub uv_equivalence: bool,
+    pub tolerant: bool,
+    pub aliases: Option<&'a std::collections::HashMap<String, String>>,
+}
+
+impl Default for SpellingOptions<'_> {
+    fn default() -> Self {
+        Self {
+            uv_equivalence: true,
+            tolerant: false,
+            aliases: None,
+        }
+    }
+}
+
+fn accepts_keyboard_spelling(text: &str, options: SpellingOptions<'_>) -> bool {
+    options.uv_equivalence || yima_dictionary::canonical_syllable(text) == text
+}
+
+pub const MAX_TOLERANT_ALIAS_LEN: usize = 12;
+
+pub fn validate_tolerant_spelling_rules(rules: &[crate::SpellingRule]) -> Result<(), String> {
+    crate::validate_spelling_rules(rules)?;
+    for (i, rule) in rules.iter().enumerate() {
+        if rule.from.len() > MAX_TOLERANT_ALIAS_LEN
+            || !is_syllable(&rule.to)
+            || is_syllable(&rule.from)
+        {
+            return Err(format!(
+                "Rule {}: expected a nonstandard alias and one canonical syllable",
+                i + 1
+            ));
+        }
+    }
+    Ok(())
+}
+
+impl<'a> SpellingOptions<'a> {
+    pub(crate) fn tolerant_matches(
+        self,
+        rest: &'a str,
+    ) -> impl Iterator<Item = (usize, Cow<'a, str>)> + 'a {
+        let max = if self.aliases.is_some() {
+            MAX_TOLERANT_ALIAS_LEN
+        } else if self.tolerant {
+            MAX_SYLLABLE_LEN
+        } else {
+            0
+        };
+        let min = if self.aliases.is_some() { 1 } else { 3 };
+        (min..=max.min(rest.len())).filter_map(move |len| {
+            let input = rest.get(..len)?;
+            let custom = self.aliases.and_then(|aliases| aliases.get(input));
+            let value = match custom {
+                Some(canonical) => Cow::Borrowed(canonical.as_str()),
+                None if self.tolerant && (3..=MAX_SYLLABLE_LEN).contains(&len) => {
+                    Cow::Owned(tolerant_spelling(input)?)
+                }
+                None => return None,
+            };
+            Some((len, value))
+        })
+    }
+}
+
+fn tolerant_spelling(text: &str) -> Option<String> {
+    for (from, to) in [("uen", "un"), ("uei", "ui"), ("iou", "iu")] {
+        if let Some(initial) = text.strip_suffix(from) {
+            let normalized = format!("{initial}{to}");
+            return (is_syllable(&normalized) && !is_syllable(text)).then_some(normalized);
+        }
+    }
+    None
+}
+
+pub(crate) fn contains_uv_alias(text: &str) -> bool {
+    text.char_indices().any(|(start, _)| {
+        let rest = &text[start..];
+        [2, 3, 4].iter().any(|&len| {
+            rest.get(..len)
+                .is_some_and(|syllable| yima_dictionary::canonical_syllable(syllable) != syllable)
+        })
+    })
+}
+
 /// `text` 能否切成每个音节都完整的拼音。只回答是否，不产生切分、不分配音节：
 /// 纠错要对上千个变体逐个问这个问题，先用它过滤，剩下的几个再做真正的切分。只认小写字母。
 pub fn is_fully_segmentable(text: &str) -> bool {
@@ -82,6 +170,14 @@ pub fn is_fully_segmentable(text: &str) -> bool {
 
 /// 同 [`is_fully_segmentable`]，附带模糊音补充音节表 `extra` 时一并认可其中的完整音节。
 pub(crate) fn is_fully_segmentable_with_extra(text: &str, extra: Option<&SyllableTrie>) -> bool {
+    is_fully_segmentable_with_spelling(text, extra, SpellingOptions::default())
+}
+
+pub(crate) fn is_fully_segmentable_with_spelling(
+    text: &str,
+    extra: Option<&SyllableTrie>,
+    options: SpellingOptions<'_>,
+) -> bool {
     let n = text.len();
     if n == 0 {
         return false;
@@ -93,13 +189,15 @@ pub(crate) fn is_fully_segmentable_with_extra(text: &str, extra: Option<&Syllabl
             continue;
         }
         let rest = &text[start..];
-        for len in SYLLABLE_TRIE.matches(rest).lengths() {
-            reachable[start + len] = true;
-        }
-        if let Some(extra) = extra {
-            for len in extra.matches(rest).lengths() {
-                reachable[start + len] = true;
+        for trie in std::iter::once(&*SYLLABLE_TRIE).chain(extra) {
+            for len in trie.matches(rest).lengths() {
+                if accepts_keyboard_spelling(&rest[..len], options) {
+                    reachable[start + len] = true;
+                }
             }
+        }
+        for (len, _) in options.tolerant_matches(rest) {
+            reachable[start + len] = true;
         }
     }
     reachable[n]
@@ -119,11 +217,24 @@ pub(crate) fn segment_with_extra(
     input: &str,
     extra: Option<&SyllableTrie>,
 ) -> Result<Vec<Segmentation>, ParseError> {
-    let Some(extra) = extra else {
-        return segment_inner(input, None);
+    segment_with_spelling(input, extra, SpellingOptions::default())
+}
+
+pub(crate) fn segment_with_spelling(
+    input: &str,
+    extra: Option<&SyllableTrie>,
+    options: SpellingOptions<'_>,
+) -> Result<Vec<Segmentation>, ParseError> {
+    if extra.is_none() && !options.tolerant && options.aliases.is_none() {
+        return segment_inner(input, None, options);
+    }
+    let mut results = segment_inner(input, extra, options)?;
+    let standard_options = SpellingOptions {
+        tolerant: false,
+        aliases: None,
+        ..options
     };
-    let mut results = segment_inner(input, Some(extra))?;
-    if let Ok(standard) = segment_inner(input, None) {
+    if let Ok(standard) = segment_inner(input, None, standard_options) {
         let complete_std: Vec<Segmentation> = standard
             .into_iter()
             .filter(|s| s.incomplete_count() == 0)
@@ -142,6 +253,7 @@ pub(crate) fn segment_with_extra(
 fn segment_inner(
     input: &str,
     extra: Option<&SyllableTrie>,
+    options: SpellingOptions<'_>,
 ) -> Result<Vec<Segmentation>, ParseError> {
     let input = input.trim();
     if input.is_empty() {
@@ -166,7 +278,7 @@ fn segment_inner(
     }];
     for (index, chunk) in chunks.iter().enumerate() {
         let is_last = index + 1 == chunks.len();
-        let options = segment_chunk(chunk, is_last, extra);
+        let options = segment_chunk(chunk, is_last, extra, options);
         if options.is_empty() {
             return Err(ParseError::NoSegmentation);
         }
@@ -224,7 +336,12 @@ fn sort_key(
 
 /// 切分不含 `'` 的一段：按位置做动态规划，每个位置只保留最优的几种前缀切分。
 /// `is_last` 是这一段是不是整串的最后一段：只有最后一段允许留一个残缺音节（`zho` → zhong / zhou）。
-fn segment_chunk(chunk: &str, is_last: bool, extra: Option<&SyllableTrie>) -> Vec<Segmentation> {
+fn segment_chunk(
+    chunk: &str,
+    is_last: bool,
+    extra: Option<&SyllableTrie>,
+    options: SpellingOptions<'_>,
+) -> Vec<Segmentation> {
     let allow_partial = is_last;
     let n = chunk.len();
     let mut best: Vec<Vec<Segmentation>> = vec![Vec::new(); n + 1];
@@ -239,10 +356,16 @@ fn segment_chunk(chunk: &str, is_last: bool, extra: Option<&SyllableTrie>) -> Ve
         let rest = &chunk[start..];
         let matches = SYLLABLE_TRIE.matches(rest);
         // (长度, 是否完整音节)
-        let mut tokens: Vec<(usize, bool)> = matches.lengths().map(|len| (len, true)).collect();
+        let mut tokens: Vec<(usize, bool)> = matches
+            .lengths()
+            .filter(|&len| accepts_keyboard_spelling(&rest[..len], options))
+            .map(|len| (len, true))
+            .collect();
         if let Some(extra) = extra {
             for len in extra.matches(rest).lengths() {
-                if !tokens.contains(&(len, true)) {
+                if !tokens.contains(&(len, true))
+                    && accepts_keyboard_spelling(&rest[..len], options)
+                {
                     tokens.push((len, true));
                 }
             }
@@ -292,10 +415,26 @@ fn segment_chunk(chunk: &str, is_last: bool, extra: Option<&SyllableTrie>) -> Ve
                 .collect();
             best[start + eaten].extend(extended);
         }
+        for (len, canonical) in options.tolerant_matches(rest) {
+            let typed = &rest[..len];
+            let paths: Vec<_> = best[start]
+                .iter()
+                .map(|base| {
+                    let mut syllables = base.syllables.clone();
+                    // 保存输入长度给光标与上屏消费，查词仍使用规范音节。
+                    syllables.push(Syllable::implied(typed, &canonical, false));
+                    Segmentation { syllables }
+                })
+                .collect();
+            best[start + len].extend(paths);
+            prune(&mut best[start + len]);
+        }
         // 整个剩余部分作为未打完的音节（`zho` → zhong / zhou …）。它本身是完整音节（含模糊音补充音节）或纯声母时已经在上面了。
         let rest_is_complete = tokens.contains(&(rest.len(), true));
         if allow_partial
             && matches.whole_is_prefix
+            && accepts_keyboard_spelling(rest, options)
+            && (options.uv_equivalence || !contains_uv_alias(rest))
             && !rest_is_complete
             && !tokens.contains(&(rest.len(), false))
         {

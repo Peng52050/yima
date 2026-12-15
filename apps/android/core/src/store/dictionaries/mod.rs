@@ -43,7 +43,7 @@ pub(crate) fn mine(user_dir: &Path) -> Vec<(String, PathBuf)> {
     all
 }
 
-/// 目录里的 `.qj`，按文件名排，返回 (id, 路径)；目录不存在为空。以 `.` 开头的跳过。
+/// 目录里的 `.ym` / `.qj` 按主干排；同名词库选一个，隐藏文件不列出。
 pub(crate) fn files(dir: &Path) -> Vec<(String, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -51,13 +51,21 @@ pub(crate) fn files(dir: &Path) -> Vec<(String, PathBuf)> {
     let mut files: Vec<(String, PathBuf)> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|e| e == "qj"))
+        .filter(|path| {
+            path.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(yima_format::is_dict_ext)
+        })
         .filter_map(|path| {
             let stem = path.file_stem()?.to_str()?.to_owned();
-            (!stem.starts_with('.')).then_some((stem, path))
+            if stem.starts_with('.') {
+                return None;
+            }
+            yima_format::find_compatible_file(&path).map(|selected| (stem, selected))
         })
         .collect();
     files.sort();
+    files.dedup_by(|a, b| a.0 == b.0);
     files
 }
 
@@ -120,11 +128,8 @@ fn reference_dictionaries(data_dir: &Path) -> Vec<Dictionary> {
         Err(error) => tracing::warn!(path = %path.display(), %error, "参考词库打不开"),
     };
     let packed = data_dir.join("dict.qj");
-    let base = if packed.is_file() {
-        packed
-    } else {
-        data_dir.join("dict.tsv")
-    };
+    let base =
+        yima_format::find_compatible_file(&packed).unwrap_or_else(|| data_dir.join("dict.tsv"));
     read(&base);
     for (_, path) in files(&domains_dir(data_dir)) {
         read(&path);

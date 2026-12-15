@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use yima_dictionary::canonical_syllable;
 use serde::Deserialize;
+use yima_dictionary::canonical_syllable;
 
 use crate::error::ConvertError;
 

@@ -68,8 +68,7 @@ impl ModelLoader {
         let spawned = std::thread::Builder::new()
             .name("yima-model-load".to_owned())
             .spawn(move || {
-                let Some(outcome) = load_with_cancel(&files, threads, &device, &cancel_flag)
-                else {
+                let Some(outcome) = load_with_cancel(&files, threads, &device, &cancel_flag) else {
                     tracing::debug!("本地模型加载已取消，释放句柄");
                     return;
                 };
@@ -131,9 +130,7 @@ fn load_with_cancel(
         ModelFiles::Sentence(path) => load_sentence(path, cancel),
         ModelFiles::Zhiyi { dir } => {
             if device == "directml" {
-                tracing::info!(
-                    "纯 Rust CPU SIMD 版知意不走 DirectML，按 CPU 设备加载"
-                );
+                tracing::info!("纯 Rust CPU SIMD 版知意不走 DirectML，按 CPU 设备加载");
             }
             load_zhiyi_safetensors(dir, cancel)
         }

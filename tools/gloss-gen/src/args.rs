@@ -30,10 +30,7 @@ pub enum Command {
 #[derive(Debug, clap::Args)]
 pub struct EnglishArgs {
     /// 英文词表（`词\t编码\t词频`），缺省是并排的词库仓库里那份
-    #[arg(
-        long,
-        default_value = "../yima-dicts/official/lexicon/en/english.tsv"
-    )]
+    #[arg(long, default_value = "../yima-dicts/official/lexicon/en/english.tsv")]
     pub words: PathBuf,
 
     /// 只要词频（wordfreq Zipf ×1000）不低于这个值的词

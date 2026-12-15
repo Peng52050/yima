@@ -57,23 +57,8 @@ fn load_references(args: &Args) -> Result<Vec<Dictionary>, CliError> {
     for extra in &args.extra_dict {
         references.push(Dictionary::from_path(extra)?);
     }
-    if let Ok(entries) = std::fs::read_dir(DOMAIN_DICTS) {
-        let mut paths: Vec<PathBuf> = entries
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| {
-                path.extension()
-                    .is_some_and(|ext| ext == "tsv" || ext == "qj")
-            })
-            .collect();
-        // 同一本词库同时有 .qj 与 TSV 时只读 .qj
-        paths.retain(|path| {
-            path.extension().is_some_and(|ext| ext == "qj") || !path.with_extension("qj").is_file()
-        });
-        paths.sort();
-        for path in paths {
-            references.push(Dictionary::from_path(path)?);
-        }
+    for (_, path) in yima_platform::extra_dictionaries::list(Path::new(DOMAIN_DICTS)) {
+        references.push(Dictionary::from_path(path)?);
     }
     Ok(references)
 }

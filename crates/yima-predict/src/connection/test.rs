@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Instant;
 
+use tokio::sync::oneshot;
+
 use super::report::ConnectionReport;
 use crate::chat_client::ChatClient;
 use crate::config::PredictConfig;
@@ -24,6 +26,8 @@ const MAX_TOKENS: u32 = 32;
 pub struct ConnectionTest {
     /// 测试线程送回的结果；线程只发一次。
     result: mpsc::Receiver<Result<ConnectionReport, PredictError>>,
+    // 丢弃测试句柄时关闭通道，后台立即取消请求。
+    _cancel: oneshot::Sender<()>,
 }
 
 impl ConnectionTest {
@@ -37,29 +41,61 @@ impl ConnectionTest {
         config: &PredictConfig,
         usage_path: Option<PathBuf>,
     ) -> Result<Self, PredictError> {
+        Self::start_with_notify(config, usage_path, || {})
+    }
+
+    /// 结果可读后通知界面；关闭或取消时丢弃句柄。
+    pub fn start_with_notify(
+        config: &PredictConfig,
+        usage_path: Option<PathBuf>,
+        notify: impl FnOnce() + Send + 'static,
+    ) -> Result<Self, PredictError> {
+        if PredictConfig::endpoint(&config.base_url).is_none() {
+            return Err(PredictError::ConnectionUnavailable);
+        }
         let api_key = config
             .resolve_api_key()
             .ok_or_else(|| PredictError::MissingApiKey(config.api_key_env.clone()))?;
-        let client = ChatClient::new(config, api_key).with_usage(usage_path);
-        let model = config.model.clone();
+        let config = config.clone();
         let (sender, result) = mpsc::channel();
+        let (cancel, cancelled) = oneshot::channel();
         std::thread::Builder::new()
             .name("yima-connection-test".to_owned())
             .spawn(move || {
-                let outcome = run(&client, model);
-                match &outcome {
-                    Ok(report) => tracing::info!(
-                        model = %report.model,
-                        elapsed_ms = report.elapsed.as_millis() as u64,
-                        reply = %report.reply,
-                        "云服务连通性测试成功"
-                    ),
-                    Err(error) => tracing::warn!(error = ?error, "云服务连通性测试失败"),
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build();
+                let outcome = match runtime {
+                    Ok(runtime) => {
+                        // HTTP 客户端也可能记录接口返回的错误详情；只在此单线程
+                        // 运行时内屏蔽诊断，其他云服务调用不受影响。
+                        tracing::subscriber::with_default(
+                            tracing::subscriber::NoSubscriber::new(),
+                            || {
+                                runtime.block_on(async {
+                                    tokio::select! {
+                                        biased;
+                                        _ = cancelled => None,
+                                        outcome = run(config, api_key, usage_path) => Some(outcome),
+                                    }
+                                })
+                            },
+                        )
+                    }
+                    Err(_) => Some(Err(PredictError::Runtime(std::io::Error::other(
+                        "connection test runtime could not start",
+                    )))),
+                };
+                if let Some(outcome) = outcome
+                    && sender.send(outcome).is_ok()
+                {
+                    notify();
                 }
-                // 收的一方不在了（窗口关了、又点了一次）就算了
-                let _ = sender.send(outcome);
             })?;
-        Ok(Self { result })
+        Ok(Self {
+            result,
+            _cancel: cancel,
+        })
     }
 
     /// 一直等到结果（在自己的线程里等，等到了再去叫醒界面）。请求有超时，不会永远等下去。
@@ -85,17 +121,22 @@ fn reply_schema() -> ReplySchema {
     )
 }
 
-/// 在测试线程里跑：建一个单线程运行时，发一条请求，计时。
-fn run(client: &ChatClient, model: String) -> Result<ConnectionReport, PredictError> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
+/// 在测试线程里发固定探活请求；只返回安全错误和计时。
+async fn run(
+    config: PredictConfig,
+    api_key: String,
+    usage_path: Option<PathBuf>,
+) -> Result<ConnectionReport, PredictError> {
+    let client = ChatClient::new(&config, api_key)?.with_usage(usage_path);
     let started = Instant::now();
-    let reply =
-        runtime.block_on(client.chat(SYSTEM_PROMPT, USER_PROMPT, MAX_TOKENS, &reply_schema()))?;
+    client
+        .chat(SYSTEM_PROMPT, USER_PROMPT, MAX_TOKENS, &reply_schema())
+        .await
+        .map_err(|error| match error {
+            PredictError::Api(_) | PredictError::Encode(_) => PredictError::ConnectionUnavailable,
+            other => other,
+        })?;
     Ok(ConnectionReport {
-        model,
         elapsed: started.elapsed(),
-        reply: reply.trim().to_owned(),
     })
 }

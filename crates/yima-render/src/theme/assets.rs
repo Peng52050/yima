@@ -45,6 +45,8 @@ pub(crate) struct Assets {
 
     /// 随主题带的字体文件。
     fonts: Vec<PathBuf>,
+
+    problems: Vec<String>,
 }
 
 impl Assets {
@@ -60,6 +62,9 @@ impl Assets {
                 Ok(path) if !assets.fonts.contains(&path) => assets.fonts.push(path),
                 Ok(_) => {}
                 Err(problem) => {
+                    assets
+                        .problems
+                        .push(format!("font {}: {problem}", font.file));
                     tracing::warn!(
                         id = file.meta.id,
                         path = font.file,
@@ -84,6 +89,7 @@ impl Assets {
     ) -> Self {
         let mut images = HashMap::new();
         let mut svgs = HashMap::new();
+        let mut problems = Vec::new();
         for path in image_paths(file) {
             if images.contains_key(&path) || svgs.contains_key(&path) {
                 continue;
@@ -102,6 +108,7 @@ impl Assets {
                     })
             };
             if let Err(problem) = loaded {
+                problems.push(format!("image {path}: {problem}"));
                 tracing::warn!(id = file.meta.id, path, problem, "theme image skipped");
             }
         }
@@ -109,6 +116,7 @@ impl Assets {
             images,
             svgs,
             fonts: Vec::new(),
+            problems,
         }
     }
 
@@ -118,6 +126,10 @@ impl Assets {
 
     pub(crate) fn svg(&self, path: &str) -> Option<Arc<SvgImage>> {
         self.svgs.get(path).cloned()
+    }
+
+    pub(crate) fn problems(&self) -> &[String] {
+        &self.problems
     }
 
     pub(crate) fn fonts(&self) -> &[PathBuf] {

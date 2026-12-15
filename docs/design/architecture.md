@@ -193,6 +193,7 @@ yima-core
 | 渲染 | `yima-render` | `bamboo-slip` |
 | 平台适配 | `yima-platform` | `yima-core`、`yima-dictionary`、`yima-format`、`yima-predict`、`bamboo-slip-i18n` |
 | 平台适配 | `yima-update` | `yima-platform` |
+| 平台适配 | `yima-download` | `yima-core`、`yima-format`、`yima-translate`、`yima-platform`（下载目标目录、代理与传输配置） |
 
 依赖规则：
 

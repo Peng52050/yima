@@ -87,14 +87,16 @@ pub fn connect(name: &str) -> io::Result<PipeStream> {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::{BUSY_WAIT_SLICE_MS, MAX_BUSY_ATTEMPTS, TOTAL_BUSY_WAIT, connect, next_busy_wait_ms};
+    use super::{
+        BUSY_WAIT_SLICE_MS, MAX_BUSY_ATTEMPTS, TOTAL_BUSY_WAIT, connect, next_busy_wait_ms,
+    };
 
     #[test]
     fn busy_wait_budget_totals_1500ms_and_never_passes_zero() {
         let mut elapsed = Duration::ZERO;
         let mut attempts = 0;
         while let Some(slice) = next_busy_wait_ms(elapsed, attempts) {
-            assert!(slice >= 1 && slice <= BUSY_WAIT_SLICE_MS);
+            assert!((1..=BUSY_WAIT_SLICE_MS).contains(&slice));
             elapsed += Duration::from_millis(u64::from(slice));
             attempts += 1;
         }

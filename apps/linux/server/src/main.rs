@@ -4,13 +4,13 @@ mod paths;
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    use std::path::PathBuf;
     use yima_core::Language;
     use yima_linux_server::{
         AssemblySpec, LanguageModelFiles, Router, RouterConfig, assembly, find_model,
     };
     use yima_platform::pronunciations::ENGLISH_PRONUNCIATIONS_FILE;
     use yima_platform::{Config, UserDirs};
-    use std::path::PathBuf;
     if std::env::args().any(|arg| arg == "--version") {
         println!("yima-linux-server {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
@@ -74,11 +74,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     engine.set_shuangpin_full_pinyin(config.general.shuangpin_full_pinyin);
     engine.set_hold_selections(config.general.hold_selections);
     engine.set_context_memory(config.model.context_memory_seconds);
+    engine.set_scene_global_fallback(config.model.scene_global_fallback);
     engine.set_shift_letter_compose(config.general.shift_letter.compose());
     engine.set_learning(config.general.learning);
     engine.set_auto_phrase(config.auto_phrase.enabled, config.auto_phrase.max_chars);
     engine.set_chinese_first(config.general.chinese_first);
     engine.set_spelling_correction(config.general.spelling_correction);
+    yima_platform::apply_spelling_rules(&mut engine, &config);
     engine.set_zero_initial_abbreviation(config.general.zero_initial_abbreviation);
     engine.set_emoji_limit(usize::from(config.general.emoji.get()));
     engine.set_kaomoji_limit(usize::from(config.general.kaomoji.get()));
@@ -95,8 +97,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     assembly::attach_cloud(&mut engine, &config.predict, Some(usage_path));
     engine.log_session(env!("CARGO_PKG_VERSION"), "linux");
     let mut router = Router::new(engine, RouterConfig::from(&config));
-    router.configure_local_model(find_model(Some(&user.models()), &root), &config.model);
+    let model_path = find_model(Some(&user.models()), &root);
     router.watch_config(&config, config_path, root, user);
+    router.configure_local_model(model_path, &config.model);
     extern "C" fn stop(_: libc::c_int) {
         yima_linux_server::ipc::request_shutdown();
     }

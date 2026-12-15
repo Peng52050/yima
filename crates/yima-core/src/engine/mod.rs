@@ -18,6 +18,7 @@ mod contacts;
 mod correcting;
 mod decoded;
 mod dictionaries;
+mod ding_42_selection;
 mod extras;
 mod follow_up;
 mod gloss;
@@ -30,6 +31,7 @@ mod marked;
 mod mode_keys;
 mod pairing;
 mod panel;
+mod phrase_aux;
 pub(crate) mod prediction;
 mod privacy;
 mod query;
@@ -42,16 +44,22 @@ pub use reverse::{
 };
 mod sequence;
 mod session;
-mod shortcodes;
 mod setup;
+mod shortcodes;
 mod slash_symbols;
-pub use slash_symbols::{SYMBOLS_BIN_FILE, compile_symbols_to_bin};
+mod symbol_files;
+pub use slash_symbols::SYMBOLS_BIN_FILE;
+pub use symbol_files::{
+    SymbolFileIssue, SymbolFileIssueKind, SymbolFileSnapshot, compile_symbols_to_bin,
+    restore_symbols_backup, symbol_file_issues, symbol_file_snapshot, symbol_shortcut_conflicts,
+};
 mod spacing;
 mod statistics;
 mod timings;
 mod tips;
 pub use tips::{TIPS_BIN_FILE, TipsTable, compile_tips_to_bin};
 mod translator;
+mod user_code_edit;
 mod user_words_yaml;
 mod vocabulary;
 mod voice;
@@ -65,8 +73,6 @@ use yima_dictionary::{AuxCodeLookup, Dictionary, WordList};
 pub use alignment::Alignment;
 pub use annotation::AnnotationReport;
 pub use aux_code::{AuxCodeMode, DelimiterSingleCharMode, is_valid_aux_code_key};
-pub use sequence::SequenceAction;
-pub use shortcodes::ShortcodeTable;
 pub use backspace::Backspace;
 pub use choice::{CharTable, ChoiceModel, ChoiceProfile, ChoiceScore, ChoiceTier};
 pub use commit::{AutoWordMode, LastCommit, Transition};
@@ -76,13 +82,18 @@ pub use input_log::{
     LOGGED_CANDIDATES, NoInputLogger,
 };
 pub use learning::{AppProfile, CandidateOrigin, Forgotten, Learner, NoLearner};
-pub use user_words_yaml::{MadeWord, UserWordCodeRule, export_words_with_codes};
 pub use marked::{AuxSegment, MarkedKind, MarkedSegment};
 pub use mode_keys::{ModeKeys, QUESTION_PREFIX};
 pub use prediction::{
     CloudWord, NoPredictor, Prediction, PredictionKind, PredictionPolicy, PredictionRequest,
     Predictor, SurroundingText,
 };
+pub use sequence::SequenceAction;
+pub use shortcodes::{
+    ImportPreview, ShortcodeColumns, ShortcodeStamp, ShortcodeTable, ShortcodeUndoGeneration,
+};
+pub use user_code_edit::CodeWordUndo;
+pub use user_words_yaml::{MadeWord, UserWordCodeRule, export_words_with_codes};
 
 pub use query::Query;
 pub use raw::RawPreedit;
@@ -139,6 +150,9 @@ pub struct Engine {
     /// 走词频兜底）。壳按用户目录 `dicts/` 与配置 `[dictionaries]` 装配。
     extra_dictionaries: Vec<Dictionary>,
 
+    /// 附加词库末尾有多少项只属于当前输入方案。
+    scheme_dictionary_count: usize,
+
     /// 内置的符号、emoji 名字（尖括号、笑死），带上 emoji 表时启用：词库里没有它们，不收就打不出这个词、也就配不上符号。
     companion_words: Option<&'static Dictionary>,
 
@@ -169,6 +183,8 @@ pub struct Engine {
 
     /// 成对符号开关：中文与日文模式一份、英文模式一份（见 [`Self::pair_punctuation`]）。
     pair_punctuation: (bool, bool),
+    rime_punctuation: crate::punctuation::RimePunctuation,
+    active_rime_choices: Option<(char, bool, bool)>,
 
     /// 用户定义的短语，按输入码精确匹配、按权重排在最前。
     custom_phrases: Vec<crate::CustomPhrase>,
@@ -187,6 +203,9 @@ pub struct Engine {
 
     /// 拼写纠错（整段一处编辑的纠正与整句里的敲错边，含个人敲错表）开不开，配置 `[general] spelling_correction`，缺省开。
     spelling_correction: bool,
+
+    /// 用户自定义的全拼整段误拼提示，按原始键串查已验证的目标。
+    spelling_rules: std::collections::HashMap<String, String>,
 
     /// 中文模式下英文候选（精确词 + 补全）最多几个（配置 `[general] english_max_in_chinese`，缺省 4）。
     english_max_in_chinese: usize,
@@ -392,6 +411,12 @@ pub struct Engine {
     auto_phrase_max_chars: usize,
 
     /// 模糊音开关，缺省全关。
+    /// 全拼的长简拼歧义、u/v 键盘别名和非规范韵母分别控制。
+    super_abbreviation: bool,
+    uv_equivalence: bool,
+    tolerant_spelling: bool,
+    tolerant_spelling_aliases: HashMap<String, String>,
+
     fuzzy: FuzzyRules,
 
     /// 模糊音规则补全出的补充音节表，随 [`Self::fuzzy`] 更新；未开任何规则时为 `None`。
@@ -431,6 +456,8 @@ pub struct Engine {
 
     /// 形码方案（五笔或用户导入的）。`Some` 时编码参与查询，按前缀查表（见 [`Engine::query_code`]）。
     code: Option<CodeScheme>,
+
+    ding_42_selection: Option<ding_42_selection::Ding42Selection>,
 
     /// 拼音侧（全拼 / 双拼 / 注音）参不参与查询，缺省参与。
     ///
@@ -474,6 +501,8 @@ pub struct Engine {
     /// 辅码态：`None` 是拼音态，`Some` 是辅码态（空串 = 刚敲下触发键、码段还没开始）。
     /// 码段不进 `composition`：它与拼音分段记账、分段画（见 [`AuxSegment`]）。
     aux_code: Option<String>,
+    phrase_aux_enabled: bool,
+    phrase_aux: Option<phrase_aux::PhraseAux>,
 
     /// 辅码总开关（配置项 `[aux_code] enabled`，缺省关）：关着时触发键不进辅码态、纯拼音态也不挂码。
     aux_enabled: bool,
@@ -708,6 +737,7 @@ impl Engine {
             dictionary,
             u_stroke_hint: true,
             extra_dictionaries: Vec::new(),
+            scheme_dictionary_count: 0,
             companion_words: None,
             translator: Box::new(NoTranslator),
             english_translator: Box::new(NoTranslator),
@@ -724,12 +754,15 @@ impl Engine {
             full_width_punctuation: true,
             half_width_symbols: Vec::new(),
             pair_punctuation: (true, false),
+            rime_punctuation: crate::punctuation::RimePunctuation::default(),
+            active_rime_choices: None,
             custom_phrases: Vec::new(),
             blocked: Vec::new(),
             contacts: None,
             english_in_chinese: true,
             chinese_first: false,
             spelling_correction: true,
+            spelling_rules: std::collections::HashMap::new(),
             english_max_in_chinese: ENGLISH_CANDIDATES_MAX,
             english_min_position: 1,
             show_english_pronunciation: false,
@@ -796,6 +829,10 @@ impl Engine {
             chain: CommitChain::default(),
             auto_phrase: true,
             auto_phrase_max_chars: 4,
+            super_abbreviation: true,
+            uv_equivalence: true,
+            tolerant_spelling: false,
+            tolerant_spelling_aliases: HashMap::new(),
             fuzzy: FuzzyRules::default(),
             fuzzy_trie: None,
             shuangpin: None,
@@ -809,6 +846,7 @@ impl Engine {
             nine_key_english_index: std::cell::RefCell::new(None),
             nine_key_unpinned: None,
             code: None,
+            ding_42_selection: None,
             phonetic: true,
             emoji: None,
             emoji_limit: EMOJI_TOTAL,
@@ -822,6 +860,8 @@ impl Engine {
             panel_language: None,
             panel_translations: TranslationCache::default(),
             aux_code: None,
+            phrase_aux_enabled: false,
+            phrase_aux: None,
             aux_enabled: false,
             aux_show: false,
             show_tones: false,

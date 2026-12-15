@@ -26,8 +26,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use yima_core::ChoiceProfile;
 use serde::Deserialize;
+use yima_core::ChoiceProfile;
 
 use crate::NeuralError;
 use candle_forward::CandleForward;

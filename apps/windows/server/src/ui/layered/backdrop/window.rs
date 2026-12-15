@@ -2,13 +2,13 @@
 
 use std::cell::Cell;
 
-use yima_render::MaterialBacking;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Dwm::{
     DWM_WINDOW_CORNER_PREFERENCE, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE,
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
 use windows::core::Result;
+use yima_render::MaterialBacking;
 
 use super::accent::{self, ACCENT_ACRYLIC, ACCENT_DISABLED};
 use super::transparency_enabled;

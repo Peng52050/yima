@@ -53,3 +53,9 @@ For how to write a code table file, and how to let a table that only covers sing
 
 With 设置 → 输入 → 辅码 → 候选上显示码 (Settings → Input → Auxiliary code → Show codes on candidates) on, the code is shown in square brackets right after the candidate, for example `鹤[rbm] crane`.
 You can see it without entering auxiliary code: while typing plain pinyin, each candidate carries its code so you can learn them as you go; in auxiliary code it shows the code that matches what you've typed.
+
+## Target one character in a phrase (Windows)
+
+Enable single-character phrase correction in Input settings under Auxiliary codes. Highlight a phrase, mark a character with Shift+Left or Shift+Right, then type the auxiliary trigger (normally `;`) and its code. Other characters stay fixed. If nothing matches, the original phrase remains. Escape clears the filter without clearing the pinyin.
+
+Shift+Left and Shift+Right are fixed for targeting a character. Ordinary arrow keys and Tab keep their original behavior.

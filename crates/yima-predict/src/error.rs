@@ -11,6 +11,9 @@ pub enum PredictError {
     #[error("API request failed: {0}")]
     Api(#[from] async_openai::error::OpenAIError),
 
+    #[error("connection test failed: check the service URL, model, and credentials")]
+    ConnectionUnavailable,
+
     #[error("API request timed out after {0} ms")]
     Timeout(u64),
 

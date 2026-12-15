@@ -1,14 +1,16 @@
 //! 下完、核对过之后怎么装：模型是 tar.gz 里的一个目录，词库是一个 `.qjz`。中途失败都不动原来装着的。
 
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-use yima_format::{Container, Kind, qjz};
+use sha2::{Digest, Sha256};
+use yima_format::{Container, Kind, MODEL_EXTENSION, is_model_ext, qjz};
 use zip::ZipArchive;
 
 use crate::DownloadError;
 use crate::path::{is_safe_name, is_safe_rel_path};
+use crate::release_auth::{self, PROOF_FILE, Proof};
 
 /// 模型目录里记录已安装 Release 标签的文件名；旧版未写入该文件时视为待更新。
 pub const RELEASE_TAG_FILE: &str = ".release-tag";
@@ -67,7 +69,7 @@ impl Install {
         Ok(())
     }
 
-    fn target(&self, downloads: &Path) -> PathBuf {
+    pub(crate) fn target(&self, downloads: &Path) -> PathBuf {
         match self {
             Self::Archive { install_dir, .. } => downloads.join(install_dir),
             Self::Qjz { dest, .. } => downloads.join(dest),
@@ -83,6 +85,19 @@ impl Install {
         tag: &str,
     ) -> Result<(), DownloadError> {
         self.check()?;
+        let _lock = crate::install_lock::acquire(&self.target(downloads))?;
+        self.run_under_lock(archive, work, downloads, tag, None)
+    }
+
+    pub(crate) fn run_under_lock(
+        &self,
+        archive: &Path,
+        work: &Path,
+        downloads: &Path,
+        tag: &str,
+        proof: Option<&Proof>,
+    ) -> Result<(), DownloadError> {
+        self.check()?;
         let target = self.target(downloads);
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)
@@ -90,7 +105,22 @@ impl Install {
         }
         match self {
             Self::Archive { archive_dir, .. } => {
-                unpack_archive(archive, archive_dir, work, &target, tag)
+                recover_previous(&target)?;
+                let current = release_auth::installed(&target)?;
+                let verified = if let Some(proof) = proof {
+                    let verified = proof.verify()?;
+                    let model_id = target
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .ok_or(DownloadError::WrongManifest)?;
+                    verified.check(model_id, tag, current.as_ref())?;
+                    Some((verified.archive_sha256, proof.to_record()?))
+                } else if current.is_some() {
+                    return Err(unsigned_replacement());
+                } else {
+                    None
+                };
+                unpack_archive(archive, archive_dir, work, &target, tag, verified.as_ref())
             }
             // unpack 先写旁边的 .qj.part、校验过种类才改名换上
             Self::Qjz { kind, .. } => qjz::unpack(archive, &target, *kind)
@@ -107,35 +137,185 @@ fn unpack_archive(
     work: &Path,
     target: &Path,
     tag: &str,
+    verified: Option<&(String, Vec<u8>)>,
 ) -> Result<(), DownloadError> {
     let extracted = work.join("extracted");
-    let file = File::open(archive).map_err(|error| DownloadError::CantOpen(error.to_string()))?;
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(BufReader::new(file)));
-    // unpack 不放行绝对路径与 `..`，解不出包外
-    tar.unpack(&extracted)
-        .map_err(|error| DownloadError::UnpackFailed(error.to_string()))?;
+    if extracted.exists() {
+        std::fs::remove_dir_all(&extracted)
+            .map_err(|error| DownloadError::CantWrite(error.to_string()))?;
+    }
+    let mut file =
+        File::open(archive).map_err(|error| DownloadError::CantOpen(error.to_string()))?;
+    if let Some((expected_digest, _)) = verified {
+        let mut digest = Sha256::new();
+        let mut buffer = vec![0u8; 64 * 1024];
+        loop {
+            let n = file
+                .read(&mut buffer)
+                .map_err(|error| DownloadError::CantOpen(error.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            digest.update(&buffer[..n]);
+        }
+        if crate::fetch::hex(&digest.finalize()) != *expected_digest {
+            return Err(DownloadError::BadArchive);
+        }
+        file.rewind()
+            .map_err(|error| DownloadError::CantOpen(error.to_string()))?;
+    }
+    unpack_model_tar(file, &extracted)?;
+
     let source = extracted.join(archive_dir);
     if !source.is_dir() {
         return Err(DownloadError::NoArchiveDir);
     }
+    reject_supplied_proof(&source)?;
     std::fs::write(source.join(RELEASE_TAG_FILE), tag)
         .map_err(|error| DownloadError::CantWrite(error.to_string()))?;
-    replace_dir(&source, work, target)
+    if let Some((_, record)) = verified {
+        // 证明必须在模型目录切换前就存在，不能在新模型公开后才补记。
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(source.join(PROOF_FILE))
+            .map_err(|error| DownloadError::CantWrite(error.to_string()))?;
+        file.write_all(record)
+            .and_then(|()| file.sync_all())
+            .map_err(|error| DownloadError::CantWrite(error.to_string()))?;
+    }
+    replace_dir_under_lock(&source, work, target)
 }
 
-/// 原子将暂存目录 `source` 换到 `target`（若已有旧目录先移至 `work/old`，失败时回滚）。
+/// 在同一安装锁下切换目录；失败时回滚，并保留上一版的相邻恢复目录。
 fn replace_dir(source: &Path, work: &Path, target: &Path) -> Result<(), DownloadError> {
+    let _lock = crate::install_lock::acquire(target)?;
+    recover_previous(target)?;
+    if release_auth::installed(target)?.is_some() {
+        return Err(unsigned_replacement());
+    }
+    reject_supplied_proof(source)?;
+    replace_dir_under_lock(source, work, target)
+}
+
+fn unsigned_replacement() -> DownloadError {
+    DownloadError::BadManifest("unsigned package cannot replace a signed model".into())
+}
+
+fn reject_supplied_proof(source: &Path) -> Result<(), DownloadError> {
+    let entries = match std::fs::read_dir(source) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(DownloadError::CantOpen(error.to_string())),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|error| DownloadError::CantOpen(error.to_string()))?;
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(PROOF_FILE)
+        {
+            return Err(DownloadError::BadManifest(
+                "model package carries a reserved proof record".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn unpack_model_tar(file: File, target: &Path) -> Result<(), DownloadError> {
+    let unpack_error = |error: std::io::Error| DownloadError::UnpackFailed(error.to_string());
+    std::fs::create_dir_all(target)
+        .map_err(|error| DownloadError::CantCreateInstallDir(error.to_string()))?;
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(BufReader::new(file)));
+    let mut total = 0u64;
+    for (index, entry) in archive.entries().map_err(unpack_error)?.enumerate() {
+        if index >= MAX_OFFLINE_ENTRIES {
+            return Err(DownloadError::TooLarge);
+        }
+        let mut entry = entry.map_err(unpack_error)?;
+        let kind = entry.header().entry_type();
+        if !kind.is_file() && !kind.is_dir() {
+            return Err(DownloadError::UnpackFailed(
+                "links and special tar entries are not supported".into(),
+            ));
+        }
+        let raw = entry.path_bytes();
+        let raw = std::str::from_utf8(&raw)
+            .map_err(|_| DownloadError::UnpackFailed("model path is not UTF-8".into()))?;
+        let raw = raw.trim_end_matches('/');
+        let raw = raw.strip_prefix("./").unwrap_or(raw);
+        if raw == "." && kind.is_dir() {
+            continue;
+        }
+        if validate_archive_rel_path(raw)?
+            .iter()
+            .any(|piece| piece.eq_ignore_ascii_case(PROOF_FILE))
+        {
+            return Err(DownloadError::BadManifest(
+                "model package carries a reserved proof record".into(),
+            ));
+        }
+        total = total
+            .checked_add(entry.size())
+            .filter(|size| *size <= MAX_OFFLINE_UNPACK_BYTES)
+            .ok_or(DownloadError::TooLarge)?;
+        if !entry.unpack_in(target).map_err(unpack_error)? {
+            return Err(DownloadError::UnpackFailed(
+                "model path does not stay inside staging".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn replace_dir_under_lock(source: &Path, _work: &Path, target: &Path) -> Result<(), DownloadError> {
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|error| DownloadError::CantCreateInstallDir(error.to_string()))?;
     }
-    let old = work.join("old");
+    let old = backup_path(target)?;
+    recover_previous(target)?;
     if target.exists() {
+        if old.exists() {
+            std::fs::remove_dir_all(&old)
+                .map_err(|error| DownloadError::CantMoveOld(error.to_string()))?;
+        }
         rename_dir(target, &old).map_err(|error| DownloadError::CantMoveOld(error.to_string()))?;
     }
     if let Err(error) = std::fs::rename(source, target) {
-        let _ = std::fs::rename(&old, target);
+        if old.exists()
+            && let Err(restore) = rename_dir(&old, target)
+        {
+            return Err(DownloadError::CantInstall(format!(
+                "{error}; previous installation retained at {0}: {restore}",
+                old.display()
+            )));
+        }
         return Err(DownloadError::CantInstall(error.to_string()));
+    }
+    Ok(())
+}
+
+fn backup_path(target: &Path) -> Result<PathBuf, DownloadError> {
+    let mut name = std::ffi::OsString::from(".");
+    name.push(target.file_name().ok_or_else(|| {
+        DownloadError::CantInstall("installation target is missing a file name".into())
+    })?);
+    name.push(".previous");
+    Ok(target.with_file_name(name))
+}
+
+/// 在获得目标锁后恢复上次可能停在两次目录改名之间的安装。
+pub(crate) fn recover_previous(target: &Path) -> Result<(), DownloadError> {
+    let old = backup_path(target)?;
+    if old.is_symlink() || target.is_symlink() {
+        return Err(DownloadError::CantMoveOld(
+            "model path must not be a symlink".into(),
+        ));
+    }
+    if old.exists() && !target.exists() {
+        rename_dir(&old, target).map_err(|error| DownloadError::CantMoveOld(error.to_string()))?;
     }
     Ok(())
 }
@@ -172,7 +352,7 @@ pub fn import_offline_model(
 
     let model_id = if source.is_dir() {
         import_dir(source, &work, downloads, target_id)?
-    } else if has_ext(source, "qjm") {
+    } else if has_model_ext(source) {
         import_qjm(source, &work, downloads, target_id)?
     } else if has_ext(source, "zip") {
         import_zip(source, &work, downloads, target_id)?
@@ -180,7 +360,7 @@ pub fn import_offline_model(
         import_tar_gz(source, &work, downloads, target_id)?
     } else {
         return Err(DownloadError::UnpackFailed(
-            "unsupported offline model package (expected .zip, .tar.gz, .qjm, or directory)"
+            "unsupported offline model package (expected .zip, .tar.gz, .ymm, .qjm, or directory)"
                 .to_owned(),
         ));
     };
@@ -195,6 +375,12 @@ fn has_ext(path: &Path, expected: &str) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case(expected))
+}
+
+fn has_model_ext(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(is_model_ext)
 }
 
 fn is_tar_gz(path: &Path) -> bool {
@@ -234,9 +420,7 @@ fn write_offline_tag_if_missing(dir: &Path) -> Result<(), DownloadError> {
 }
 
 fn is_model_marker(name: &str) -> bool {
-    name == "model.safetensors"
-        || name == "laya.int8g.onnx"
-        || name.to_ascii_lowercase().ends_with(".qjm")
+    name == "model.safetensors" || name == "laya.int8g.onnx" || has_model_ext(Path::new(name))
 }
 
 fn is_ignored_metadata(name: &str) -> bool {
@@ -293,6 +477,7 @@ fn validate_archive_rel_path(raw: &str) -> Result<Vec<&str>, DownloadError> {
         if segment.is_empty()
             || segment == "."
             || segment == ".."
+            || segment.ends_with(['.', ' '])
             || is_reserved_windows_name(segment)
         {
             return Err(DownloadError::UnpackFailed(format!(
@@ -319,7 +504,7 @@ fn validate_staged_model_dir(dir: &Path) -> Result<(), DownloadError> {
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_file() && has_ext(&path, "qjm") {
+            if path.is_file() && has_model_ext(&path) {
                 qjms.push(path);
             }
         }
@@ -393,8 +578,11 @@ fn import_qjm(
     let file_name = source
         .file_name()
         .and_then(|n| n.to_str())
-        .filter(|n| is_safe_name(n) && n.to_ascii_lowercase().ends_with(".qjm"))
-        .unwrap_or("model.qjm");
+        .filter(|n| is_safe_name(n) && has_model_ext(Path::new(n)))
+        .map_or_else(
+            || Path::new("model").with_extension(MODEL_EXTENSION),
+            PathBuf::from,
+        );
     std::fs::copy(source, staging.join(file_name))
         .map_err(|error| DownloadError::CantWrite(error.to_string()))?;
     write_offline_tag_if_missing(&staging)?;
@@ -406,11 +594,7 @@ fn find_model_dir_with_prefix(root: &Path, max_depth: usize) -> Option<(PathBuf,
     let has_markers = |dir: &Path| {
         std::fs::read_dir(dir).ok().is_some_and(|entries| {
             entries.flatten().any(|entry| {
-                entry.path().is_file()
-                    && entry
-                        .file_name()
-                        .to_str()
-                        .is_some_and(is_model_marker)
+                entry.path().is_file() && entry.file_name().to_str().is_some_and(is_model_marker)
             })
         })
     };
@@ -608,9 +792,7 @@ fn import_zip(
                         .and_then(infer_model_id_from_hint)
                 })
                 .ok_or_else(|| {
-                    DownloadError::BadManifest(
-                        "cannot infer model id from zip archive".to_owned(),
-                    )
+                    DownloadError::BadManifest("cannot infer model id from zip archive".to_owned())
                 })?
         }
     };
@@ -665,9 +847,7 @@ fn import_tar_gz(
 ) -> Result<String, DownloadError> {
     let probe = work.join("probe");
     let file = File::open(source).map_err(|error| DownloadError::CantOpen(error.to_string()))?;
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(BufReader::new(file)));
-    tar.unpack(&probe)
-        .map_err(|error| DownloadError::UnpackFailed(error.to_string()))?;
+    unpack_model_tar(file, &probe)?;
 
     let (model_root, archive_dir) =
         find_model_dir_with_prefix(&probe, 3).ok_or(DownloadError::NoArchiveDir)?;
@@ -798,11 +978,27 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_rename_restores_old_model_before_a_failed_replacement() {
+        let root =
+            std::env::temp_dir().join(format!("yima-interrupted-swap-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let target = root.join("model");
+        let previous = backup_path(&target).unwrap();
+        std::fs::create_dir_all(&previous).unwrap();
+        std::fs::write(previous.join("model.qjm"), b"old stable").unwrap();
+        let missing_staged_model = root.join("missing-new-model");
+        assert!(replace_dir(&missing_staged_model, &root, &target).is_err());
+        assert_eq!(
+            std::fs::read(target.join("model.qjm")).unwrap(),
+            b"old stable"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn archive_install_writes_and_updates_release_tag() {
-        let root = std::env::temp_dir().join(format!(
-            "yima-download-install-test-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("yima-download-install-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let downloads = root.join("downloads");
         let work1 = root.join("work1");
@@ -879,11 +1075,88 @@ mod tests {
     }
 
     #[test]
-    fn offline_import_supports_zip_dir_qjm_and_targz() {
-        let root = std::env::temp_dir().join(format!(
-            "yima-download-offline-test-{}",
-            std::process::id()
+    fn staged_proof_moves_with_weights_and_bad_digest_leaves_previous_model() {
+        let root = std::env::temp_dir().join(format!("yima-staged-proof-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let target = root.join("models/demo");
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("weights.bin"), b"old").unwrap();
+        let archive = work.join("candidate.tar.gz");
+        make_archive(&archive, "demo", "weights.bin", b"new");
+        let record = b"already verified proof bytes".to_vec();
+        assert_eq!(
+            unpack_archive(
+                &archive,
+                "demo",
+                &work,
+                &target,
+                "demo-v2",
+                Some(&("a".repeat(64), record.clone()))
+            ),
+            Err(DownloadError::BadArchive),
+        );
+        assert_eq!(std::fs::read(target.join("weights.bin")).unwrap(), b"old");
+        assert!(!target.join(PROOF_FILE).exists());
+
+        let digest = crate::fetch::hex(&Sha256::digest(std::fs::read(&archive).unwrap()));
+        unpack_archive(
+            &archive,
+            "demo",
+            &work,
+            &target,
+            "demo-v2",
+            Some(&(digest, record.clone())),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(target.join("weights.bin")).unwrap(), b"new");
+        assert_eq!(std::fs::read(target.join(PROOF_FILE)).unwrap(), record);
+        assert_eq!(
+            std::fs::read(backup_path(&target).unwrap().join("weights.bin")).unwrap(),
+            b"old"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn offline_cannot_replace_an_install_with_a_proof_record_or_supply_its_own() {
+        let root = std::env::temp_dir().join(format!("yima-offline-proof-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let model = root.join("models/demo");
+        std::fs::create_dir_all(&model).unwrap();
+        std::fs::write(model.join("model.safetensors"), b"old").unwrap();
+        std::fs::write(model.join(PROOF_FILE), b"unreadable proof fails closed").unwrap();
+        let offline = root.join("demo.zip");
+        std::fs::write(&offline, build_zip(&[("model.safetensors", b"new")])).unwrap();
+        assert!(matches!(
+            import_offline_model(&offline, &root, Some("demo")),
+            Err(DownloadError::BadManifest(_))
         ));
+        assert_eq!(
+            std::fs::read(model.join("model.safetensors")).unwrap(),
+            b"old"
+        );
+
+        let fake = PROOF_FILE.to_ascii_uppercase();
+        let offline = root.join("inject-proof.zip");
+        std::fs::write(
+            &offline,
+            build_zip(&[("model.safetensors", b"new"), (&fake, b"reserved")]),
+        )
+        .unwrap();
+        assert!(matches!(
+            import_offline_model(&offline, &root, Some("another")),
+            Err(DownloadError::BadManifest(_))
+        ));
+        assert!(!root.join("models/another").exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn offline_import_supports_zip_dir_qjm_and_targz() {
+        let root =
+            std::env::temp_dir().join(format!("yima-download-offline-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let downloads = root.join("downloads");
@@ -942,11 +1215,28 @@ mod tests {
         write_test_qjm(&qjm_path, Kind::Model);
         let res4 = import_offline_model(&qjm_path, &downloads, None).unwrap();
         assert_eq!(res4.model_id, "hanzhang-tongbian");
-        assert!(downloads.join("models/hanzhang-tongbian/hanzhang-tongbian.qjm").is_file());
+        assert!(
+            downloads
+                .join("models/hanzhang-tongbian/hanzhang-tongbian.qjm")
+                .is_file()
+        );
+
+        let ymm_path = root.join("hanzhang-tongbian.ymm");
+        write_test_qjm(&ymm_path, Kind::Model);
+        let res4_new = import_offline_model(&ymm_path, &downloads, None).unwrap();
+        assert_eq!(res4_new.model_id, "hanzhang-tongbian");
+        assert!(res4_new.install_dir.join("hanzhang-tongbian.ymm").is_file());
+        assert!(qjm_path.is_file());
+        assert!(ymm_path.is_file());
 
         // 5. .tar.gz archive reusing Install::run
         let tar_path = root.join("zhiyi-feather-2026-11-27.tar.gz");
-        make_archive(&tar_path, "zhiyi/feather", "model.safetensors", b"feather-weights");
+        make_archive(
+            &tar_path,
+            "zhiyi/feather",
+            "model.safetensors",
+            b"feather-weights",
+        );
         let res5 = import_offline_model(&tar_path, &downloads, None).unwrap();
         assert_eq!(res5.model_id, "zhiyi-feather");
         assert_eq!(
@@ -971,10 +1261,7 @@ mod tests {
         let bad_zip = root.join("zhiyi-flash.zip");
         std::fs::write(
             &bad_zip,
-            build_zip(&[
-                ("../evil.txt", b"bad"),
-                ("model.safetensors", b"weights"),
-            ]),
+            build_zip(&[("../evil.txt", b"bad"), ("model.safetensors", b"weights")]),
         )
         .unwrap();
         assert!(import_offline_model(&bad_zip, &downloads, None).is_err());

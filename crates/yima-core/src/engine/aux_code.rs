@@ -94,12 +94,40 @@ impl Engine {
         let Some(layout) = self.shuangpin.as_deref() else {
             return false;
         };
-        can_lock_gather_prefix(
-            self.composition.scope(),
-            layout,
-            &self.fuzzy,
-            self.aux_gather_key,
-        )
+        let scope = self.composition.scope();
+        if !can_lock_gather_prefix(scope, layout, &self.fuzzy, self.aux_gather_key) {
+            return false;
+        }
+        let Some(tail) = scope.get(scope.len().saturating_sub(4)..) else {
+            return false;
+        };
+        let mut keys = tail.chars();
+        let Some(pinyin) = keys
+            .next()
+            .zip(keys.next())
+            .and_then(|(a, b)| layout.pair(a, b, &self.fuzzy))
+        else {
+            return false;
+        };
+        let pattern = [yima_dictionary::SyllablePattern::complete(&pinyin)];
+        let expanded = self.fuzzy.expand(&pattern);
+        let mut target = None;
+        for hit in self.lookup_exact_all(&expanded.positions()) {
+            if hit.text.chars().count() != 1
+                || self
+                    .blocked
+                    .iter()
+                    .any(|word| hit.text.contains(word.as_str()))
+                || self.matching_code(hit.text, keys.as_str()).is_none()
+            {
+                continue;
+            }
+            if target.is_some_and(|previous| previous != hit.text) {
+                return false;
+            }
+            target = Some(hit.text);
+        }
+        target.is_some()
     }
 
     /// 敲下 `key` 是不是要进引导键辅码态。六条边界：
@@ -125,8 +153,10 @@ impl Engine {
     /// 进辅码态：码段清空（候选先不过滤），preedit 多出触发键那一段。
     /// 触发键不进缓冲区，壳在 `;` 特判旁调这里。
     pub fn enter_aux(&mut self) {
-        // 已经在辅码态里再调一次没有效果：码段原样留着
-        self.aux_code.get_or_insert_with(String::new);
+        if self.aux_code.is_none() {
+            self.cancel_rescoring();
+            self.aux_code = Some(String::new());
+        }
     }
 
     /// 码段当前内容；不在辅码态时是空串。
@@ -153,7 +183,12 @@ impl Engine {
                 clean.push(c);
             }
         }
-        self.aux_alphabet = clean;
+        if self.aux_alphabet != clean {
+            self.aux_alphabet = clean;
+            self.aux_code = None;
+            self.cancel_rescoring();
+            self.forget_span_cache();
+        }
     }
 
     /// 当前已加载的辅码码表（或自定义键集）是否允许非字母扩展键 `c`（且不与触发键冲突）。
@@ -189,12 +224,16 @@ impl Engine {
             return false;
         };
         code.push(c);
+        self.cancel_rescoring();
         true
     }
 
     /// Esc：清码段回拼音态，拼音与候选保持。
     pub fn clear_aux(&mut self) {
-        self.aux_code = None;
+        self.phrase_aux = None;
+        if self.aux_code.take().is_some() {
+            self.cancel_rescoring();
+        }
     }
 
     /// 正在筛的码段：辅码态且码段非空时才有。码段空（刚触发或删空停住）不过滤，候选不变。
@@ -202,11 +241,23 @@ impl Engine {
         self.aux_code.as_deref().filter(|code| !code.is_empty())
     }
 
-    /// 码表插桩：`word` 有没有以 `prefix` 开头的码，有就返回命中的那条（多张表按注入顺序取第一条）。
+    /// 单字查自身，词组查未确认候选的最后一个汉字。空格、标点与变体选择符不参与。
+    /// 不使用旧码表中整词的派生码（那和末字不一定一致）。
     pub(super) fn matching_code<'a>(&'a self, word: &str, prefix: &str) -> Option<Cow<'a, str>> {
+        let ch = word.chars().rev().find(|&c| crate::sentence::is_han(c))?;
+        self.matching_character_code(ch, prefix)
+    }
+
+    pub(super) fn matching_character_code<'a>(
+        &'a self,
+        ch: char,
+        prefix: &str,
+    ) -> Option<Cow<'a, str>> {
+        let mut encoded = [0; 4];
+        let key = ch.encode_utf8(&mut encoded);
         self.aux_codes
             .iter()
-            .find_map(|table| table.code_with_prefix(word, prefix))
+            .find_map(|table| table.code_with_prefix(key, prefix))
     }
 
     /// preedit 里的辅码两段；不在辅码态（且未处于间隔符单字优先态）时为 `None`。

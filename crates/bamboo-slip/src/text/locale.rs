@@ -1,10 +1,10 @@
 //! 换 locale：汉字改用另一个地区的字形（简 / 繁 / 港 / 日 / 韩），输入法切简繁或切到别的语言时由使用方调。
 
-use cosmic_text::{Buffer, Metrics, SwashCache};
+use cosmic_text::{Buffer, Metrics};
 
 use crate::fonts::WeightAliases;
 
-use super::{TextPainter, load_font};
+use super::{GlyphCache, TextPainter, load_font};
 
 impl TextPainter {
     /// 当前的 locale。
@@ -28,7 +28,7 @@ impl TextPainter {
         self.weight_aliases.refresh(font_system.db_mut());
         self.buffer = Buffer::new(&mut font_system, Metrics::new(16.0, 19.0));
         self.font_system = font_system;
-        self.cache = SwashCache::new();
+        self.cache = GlyphCache::new();
         self.tracking.clear();
         self.families = None;
         self.clear_shaped();

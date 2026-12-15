@@ -2,7 +2,7 @@
 
 use bamboo_slip::taffy::{FlexDirection, NodeId, Style};
 use bamboo_slip::{
-    Branch, Checkbox, RenderError, SettingRow, TextField, Ui, Visual, group, section_title,
+    Branch, Button, Checkbox, RenderError, SettingRow, TextField, Ui, Visual, group, section_title,
 };
 use yima_platform::{DEFAULT_ENGLISH_CANDIDATES_ON, ShiftLetter, SwitchKey, ThirdInputMethod};
 
@@ -126,7 +126,7 @@ pub fn language(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
             false,
         )?;
         rows.push(branch(ui, page, "pair", pair, |ui| {
-            Ok(vec![toggle_info(
+            let mut content = vec![toggle_info(
                 ui,
                 page,
                 tr("language.english_pair_punctuation"),
@@ -134,7 +134,65 @@ pub fn language(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
                 ("general", "english_pair_punctuation"),
                 general.english_pair_punctuation,
                 !general.pair_punctuation,
-            )?])
+            )?];
+            let editor = &page.settings.rime_punctuation_editor;
+            let action = Button::new(tr("language.rime_open")).build(
+                ui,
+                theme,
+                "rime-punctuation-open",
+                Message::OpenRimePunctuation,
+            )?;
+            content.push(with_notice(
+                ui,
+                page,
+                SettingRow::new(tr("language.rime_heading"))
+                    .detail(tr("language.rime_info"))
+                    .stacked()
+                    .control(action),
+                "rime-punctuation",
+            )?);
+            if let Some(edit) = editor {
+                content.push(
+                    TextField::new(edit)
+                        .placeholder("full_shape:")
+                        .rows(6)
+                        .max_rows(12)
+                        .build(
+                            ui,
+                            theme,
+                            "rime-punctuation-editor",
+                            Message::EditRimePunctuation,
+                            None,
+                            Some(Message::CloseRimePunctuation),
+                        )?,
+                );
+                let browse = Button::new(tr("language.rime_choose")).build(
+                    ui,
+                    theme,
+                    "rime-punctuation-browse",
+                    Message::ChooseRimePunctuation,
+                )?;
+                let save = Button::new(tr("language.rime_save")).build(
+                    ui,
+                    theme,
+                    "rime-punctuation-save",
+                    Message::SaveRimePunctuation,
+                )?;
+                let close = Button::new(tr("language.rime_close")).build(
+                    ui,
+                    theme,
+                    "rime-punctuation-close",
+                    Message::CloseRimePunctuation,
+                )?;
+                content.push(bamboo_slip::paragraph(
+                    ui,
+                    theme,
+                    tr("language.rime_choose_info"),
+                    None,
+                )?);
+                content.push(bamboo_slip::toolbar(ui, theme, &[browse, save, close])?);
+            }
+            Ok(content)
         })?);
     }
     if Feature::AutoSpace.here() {

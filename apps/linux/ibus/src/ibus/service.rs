@@ -333,8 +333,7 @@ mod tests {
     /// 这时认 socket 真连得上的那个地址；排在前面、指着没人听的旧 socket 的不认。
     #[test]
     fn scan_falls_back_to_listening_socket() {
-        let dir =
-            std::env::temp_dir().join(format!("yima-ibus-sandbox-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yima-ibus-sandbox-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let socket = dir.join("dbus-live");
         let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();

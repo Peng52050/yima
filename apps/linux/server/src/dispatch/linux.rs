@@ -114,7 +114,7 @@ impl Router {
                 if !release
                     && selection_supported
                     && self.engine.composition().is_empty()
-                    && self.engine.prediction_enabled()
+                    && self.engine.translation_enabled()
                     && !self.sessions[&session].private
                     && self.sessions[&session].active
                     && self.matches_translate_combo(&event)

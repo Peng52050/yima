@@ -12,6 +12,9 @@ pub struct QuerySnapshot {
     /// 拼写纠错是否生效。
     pub corrected: bool,
 
+    /// 本轮只提供需要用户主动选中的整段自定义纠错。
+    pub custom_spelling: bool,
+
     /// 候选文本按顺序（只留前面一段，够定位选了第几个）。
     pub candidates: Vec<String>,
 

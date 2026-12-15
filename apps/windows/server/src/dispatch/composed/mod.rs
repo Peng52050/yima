@@ -44,8 +44,7 @@ impl Router {
                 let layout =
                     CandidateLayout::new(items, self.config.page_size, self.config.cloud_slots);
                 if self.config.cloud_enabled && self.engine.prediction_enabled() {
-                    let surrounding = self.surrounding_for_prediction();
-                    self.engine.request_prediction(surrounding, layout.local());
+                    self.engine.request_prediction(None, layout.local());
                 }
                 Composed::Candidates {
                     preedit,
@@ -53,6 +52,12 @@ impl Router {
                     typed_keys,
                     layout,
                     spelling,
+                    shape_edit_scope: if self.engine.uses_shape_only() {
+                        self.focused
+                            .zip(self.engine.code_scheme().map(|scheme| scheme.key.clone()))
+                    } else {
+                        None
+                    },
                     manual_sequence: None,
                 }
             }
@@ -99,7 +104,28 @@ impl Router {
             return Some(String::new());
         }
         let candidate = self.layout_candidate(index)?;
-        Some(self.engine.commit(&candidate))
+        let in_rime_choices = self.engine.in_rime_choices();
+        let english = self.engine.rime_choices_english();
+        let commits_symbol = (self.engine.in_symbol_guide() || in_rime_choices)
+            && candidate.kind == yima_core::CandidateKind::Shortcut;
+        let text = if self.engine.is_making_word() {
+            let (text, made) = self.engine.commit_make_word(&candidate);
+            if let Some(made) = made {
+                self.notice = Some(format!("已造词：{} [{}]", made.text, made.code));
+            } else if !self.engine.is_making_word() && !self.is_private() {
+                self.notice = Some("本次未收录：请检查词语读音和用户词库写入权限".to_owned());
+            }
+            text
+        } else {
+            self.engine.commit(&candidate)
+        };
+        if commits_symbol
+            && text == candidate.text
+            && let Some(edit) = self.engine.committed_symbol_pair(&text, english)
+        {
+            return Some(self.apply_pair_edit(edit));
+        }
+        Some(text)
     }
 }
 

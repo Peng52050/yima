@@ -10,6 +10,7 @@ use super::{AuxSource, STROKE, stroke_word_rules};
 use crate::AuxCodeConfig;
 use crate::aux_schemes;
 use crate::code_schemes::DIR;
+use crate::scheme_dict_cache::managed::ManagedCache;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuxCodeSources {
@@ -68,8 +69,9 @@ impl AuxCodeSources {
                 AuxCodeTable::open(path).map(|table| table.with_word_rules(stroke_word_rules()))
             }
             AuxSource::File(path) => AuxCodeTable::open(path),
-            AuxSource::Scheme(scheme) => load_scheme_table(scheme)
-                .map(|table| table.with_word_rules(scheme.words.clone())),
+            AuxSource::Scheme(scheme) => {
+                load_scheme_table(scheme).map(|table| table.with_word_rules(scheme.words.clone()))
+            }
         };
         match loaded {
             Ok(table) => {
@@ -81,6 +83,44 @@ impl AuxCodeSources {
                 Vec::new()
             }
         }
+    }
+
+    /// 试打缓存同时看随包路径、用户源文件和导入的 Rime 子表。
+    pub fn preview_stamp(&self, config: &AuxCodeConfig) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
+        let mut stamp = self.snapshot();
+        let options = self.options();
+        if let Some(id) = config.pick(options.iter().map(|(id, _)| id.as_str()))
+            && let Some((_, source)) = options.iter().find(|(name, _)| name == id)
+        {
+            let path = match source {
+                AuxSource::File(path) => path,
+                AuxSource::Scheme(scheme) => &scheme.table,
+            };
+            if let Ok(meta) = std::fs::metadata(path) {
+                stamp.push((path.clone(), meta.modified().ok(), meta.len()));
+            }
+        }
+        stamp
+    }
+
+    /// 设置试打只读取实际选中的码表，不编译缓存或修改源文件。
+    pub fn load_for_preview(
+        &self,
+        config: &AuxCodeConfig,
+    ) -> Option<(String, Arc<dyn AuxCodeLookup>)> {
+        let options = self.options();
+        let id = config.pick(options.iter().map(|(id, _)| id.as_str()))?;
+        let (_, source) = options.iter().find(|(name, _)| name == id)?;
+        let table = match source {
+            AuxSource::File(path) if id == STROKE && self.is_bundled(path) => {
+                AuxCodeTable::open(path).map(|table| table.with_word_rules(stroke_word_rules()))
+            }
+            AuxSource::File(path) => AuxCodeTable::open(path),
+            AuxSource::Scheme(scheme) => AuxCodeTable::from_path(&scheme.table)
+                .map(|table| table.with_word_rules(scheme.words.clone())),
+        }
+        .ok()?;
+        (!table.is_empty()).then(|| (id.to_owned(), Arc::new(table) as Arc<dyn AuxCodeLookup>))
     }
 
     fn is_bundled(&self, path: &std::path::Path) -> bool {
@@ -113,8 +153,7 @@ impl AuxCodeSources {
     }
 }
 
-/// 加载辅码方案表：用户文本码表（`.dict.yaml` / `.tsv`）首次编译缓存到 `<方案目录>/build/<stem>.qj`，
-/// 后续启动直接 `mmap` 读取；源文件或子目录内文件更新时自动重编。
+/// 用户方案的单字辅码索引独立于拼音词库与槽位。模式开关不更改缓存键。
 fn load_scheme_table(
     scheme: &aux_schemes::AuxSchemeEntry,
 ) -> Result<AuxCodeTable, yima_dictionary::DictionaryError> {
@@ -130,55 +169,156 @@ fn load_scheme_table(
     let Some(scheme_dir) = scheme_root_dir(&scheme.table, &scheme.id) else {
         return AuxCodeTable::from_path(&scheme.table);
     };
-    let build_dir = scheme_dir.join("build");
-    let cached = build_dir.join(format!("{}.ym", scheme.id));
-    let table_mtime = std::fs::metadata(&scheme.table)
-        .and_then(|m| m.modified())
-        .ok();
-    let src_mtime = match (table_mtime, latest_source_mtime(scheme_dir)) {
-        (Some(a), Some(b)) => Some(a.max(b)),
-        (a, b) => a.or(b),
-    };
-    if let Some(fresh_cache) = find_fresh_cache(&build_dir, &scheme.id, src_mtime)
-        && let Ok(table) = AuxCodeTable::open(&fresh_cache)
-    {
-        return Ok(table);
-    }
-    match yima_dictionary::import_aux_code_table(&scheme.table, &build_dir) {
-        Ok(imported) => {
-            // 优先落盘为 `build/<id>.qj`；Windows 下旧文件若被 mmap 占用，改用带时间戳后缀的新文件名避开共享锁
-            let final_path = if imported.path != cached {
-                match std::fs::rename(&imported.path, &cached) {
-                    Ok(()) => cached,
-                    Err(_) => {
-                        let stamp = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map_or(0, |d| d.as_millis());
-                        let versioned = build_dir.join(format!("{}-{stamp}.ym", scheme.id));
-                        if std::fs::rename(&imported.path, &versioned).is_ok() {
-                            versioned
-                        } else {
-                            imported.path
-                        }
-                    }
-                }
-            } else {
-                imported.path
-            };
-            cleanup_stale_caches(&build_dir, &scheme.id, &final_path);
-            tracing::info!(
-                id = %scheme.id,
-                output = %final_path.display(),
-                entries = imported.report.with_code,
-                "已将辅码方案编译为二进制缓存"
-            );
-            AuxCodeTable::open(&final_path)
+    let cache = ManagedCache::new(scheme_dir, &scheme.table, "aux", &scheme.label);
+    let compiled = (|| {
+        let content = character_index_fingerprint(scheme, scheme_dir)?;
+        // 只迁移与当前源指纹完全一致、由旧版创建的索引；不扫旧目录里的任意词库。
+        let build = scheme_dir.join("build");
+        let legacy_dir = build.join("aux");
+        let legacy = legacy_dir.join(format!("han-v1-{content:016x}.qj"));
+        let owned_build = [scheme_dir, build.as_path(), legacy_dir.as_path()]
+            .into_iter()
+            .all(ordinary_cache_dir);
+        let validate = |path: &std::path::Path| open_character_index(path).map(drop);
+        let cleanup = |published: &std::path::Path| {
+            if owned_build && legacy.is_file() {
+                let _ = yima_format::remove_replaced_owned_cache(
+                    &legacy,
+                    published,
+                    yima_format::Kind::AuxCodeTable,
+                    validate,
+                );
+            }
+        };
+        if let Some((table, path)) = cache
+            .versions(Some(content))
+            .into_iter()
+            .find_map(|path| open_character_index(&path).ok().map(|table| (table, path)))
+        {
+            cleanup(&path);
+            return Ok(table);
         }
+
+        cache
+            .publish(
+                content,
+                |stage| {
+                    let candidate = stage.join("aux.ym");
+                    let copied = owned_build
+                        && legacy.is_file()
+                        && yima_format::copy_owned_cache_to_stage(
+                            &legacy,
+                            &candidate,
+                            yima_format::Kind::AuxCodeTable,
+                            validate,
+                        )
+                        .is_ok();
+                    let path = if copied {
+                        candidate
+                    } else {
+                        yima_dictionary::import_character_aux_code_table(&scheme.table, stage)?.path
+                    };
+                    if character_index_fingerprint(scheme, scheme_dir)? != content {
+                        return Err(yima_dictionary::DictionaryError::Corrupt(
+                            "auxiliary sources changed during build",
+                        ));
+                    }
+                    Ok(path)
+                },
+                |path| open_character_index(path).map(|table| (table, path.to_owned())),
+            )
+            .map(|(table, published)| {
+                cleanup(&published);
+                table
+            })
+            .or_else(|error| {
+                owned_build
+                    .then(|| open_character_index(&legacy).ok())
+                    .flatten()
+                    .ok_or(error)
+            })
+    })();
+    match compiled {
+        Ok(table) => Ok(table),
         Err(error) => {
-            tracing::warn!(id = %scheme.id, %error, "写入 build/*.qj 缓存失败，退回文本加载");
+            tracing::warn!(id = %scheme.id, %error, "Could not build character auxiliary index");
+            if let Some(table) = cache
+                .versions(None)
+                .iter()
+                .find_map(|path| open_character_index(path).ok())
+            {
+                return Ok(table);
+            }
+            // 无法写缓存时仍能直接读源表；引擎只查询其中的单字。
             AuxCodeTable::from_path(&scheme.table)
         }
     }
+}
+
+fn ordinary_cache_dir(path: &std::path::Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| {
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            metadata.is_dir() && metadata.file_attributes() & 0x400 == 0
+        }
+        #[cfg(not(windows))]
+        {
+            metadata.file_type().is_dir()
+        }
+    })
+}
+
+fn open_character_index(
+    path: &std::path::Path,
+) -> Result<AuxCodeTable, yima_dictionary::DictionaryError> {
+    let table = AuxCodeTable::open(path)?;
+    // 旧表可能来自全码导入。仅迁移具有真实单字索引语义的生成缓存。
+    if table.is_empty()
+        || table.entries().any(|(word, _)| {
+            let mut chars = word.chars();
+            !chars.next().is_some_and(|ch| {
+                matches!(ch as u32,
+                    0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x323AF
+                )
+            }) || chars.next().is_some()
+        })
+    {
+        return Err(yima_dictionary::DictionaryError::Corrupt(
+            "invalid character auxiliary index",
+        ));
+    }
+    Ok(table)
+}
+
+fn character_index_fingerprint(
+    scheme: &aux_schemes::AuxSchemeEntry,
+    scheme_dir: &std::path::Path,
+) -> Result<u64, yima_dictionary::DictionaryError> {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    use std::io::Read;
+
+    let mut files = Vec::new();
+    collect_source_files(scheme_dir, &mut files);
+    files.push(scheme.table.clone());
+    files.sort();
+    files.dedup();
+    let mut hash = DefaultHasher::new();
+    ("aux-han-v1", &scheme.id, &scheme.table).hash(&mut hash);
+    let mut buffer = [0; 64 * 1024];
+    for file in files {
+        file.hash(&mut hash);
+        let mut input = std::io::BufReader::new(std::fs::File::open(file)?);
+        loop {
+            let n = input.read(&mut buffer)?;
+            if n == 0 {
+                break;
+            }
+            buffer[..n].hash(&mut hash);
+        }
+    }
+    Ok(hash.finish())
 }
 
 /// 从码表文件路径反推方案根目录（支持 `<schemes>/<id>/<file>` 与 `<schemes>/<id>/dicts/<id>/zi.dict.yaml`）。
@@ -197,13 +337,67 @@ fn scheme_root_dir<'a>(table: &'a std::path::Path, id: &str) -> Option<&'a std::
     table.parent()
 }
 
+/// 递归收集方案目录（跳过 `build/`）下的全部源文件。
+fn collect_source_files(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(cur) = stack.pop() {
+        for path in read_dir(&cur) {
+            if path.is_dir() {
+                if path.file_name().is_some_and(|n| n == "build") {
+                    continue;
+                }
+                stack.push(path);
+            } else if path.is_file() {
+                out.push(path);
+            }
+        }
+    }
+}
+
+fn read_dir(dir: &std::path::Path) -> impl Iterator<Item = PathBuf> + use<> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn loads_pinyin_simp_four_corner_and_caches_build_qj() {
-        let root = std::env::temp_dir().join(format!("yima-pinyin-simp-test-{}", std::process::id()));
+    fn preview_loads_custom_rime_table_without_building_cache() {
+        let root =
+            std::env::temp_dir().join(format!("yima-preview-readonly-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let scheme = root.join("schemes/pinyin_simp");
+        std::fs::create_dir_all(&scheme).unwrap();
+        std::fs::write(
+            scheme.join("pinyin_simp.dict.yaml"),
+            "---\nname: pinyin_simp\n...\n你\tni;rf\t100\n",
+        )
+        .unwrap();
+        let sources = AuxCodeSources {
+            user_dir: Some(root.clone()),
+            ..Default::default()
+        };
+        let cfg = AuxCodeConfig {
+            enabled: true,
+            scheme: "pinyin_simp".to_owned(),
+            ..Default::default()
+        };
+        let (name, table) = sources.load_for_preview(&cfg).unwrap();
+        assert_eq!(name, "pinyin_simp");
+        assert_eq!(table.codes_of("你"), ["rf"]);
+        assert!(!scheme.join("build").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn loads_pinyin_simp_and_caches_character_index() {
+        let root =
+            std::env::temp_dir().join(format!("yima-pinyin-simp-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let scheme_dir = root.join("schemes/pinyin_simp");
         let zi_dir = scheme_dir.join("dicts/pinyin_simp");
@@ -230,115 +424,45 @@ mod tests {
             scheme: "pinyin_simp".to_owned(),
             ..Default::default()
         };
+        let options = sources.options();
+        let (_, AuxSource::Scheme(scheme)) = &options[0] else {
+            panic!("expected scheme")
+        };
+        let cache = ManagedCache::new(&scheme_dir, &scheme.table, "aux", &scheme.label);
+        let content = character_index_fingerprint(scheme, &scheme_dir).unwrap();
+        let legacy_dir = scheme_dir.join("build/aux");
+        std::fs::create_dir_all(&legacy_dir).unwrap();
+        let imported =
+            yima_dictionary::import_character_aux_code_table(&scheme.table, &legacy_dir).unwrap();
+        let mut old_bytes = std::fs::read(imported.path).unwrap();
+        old_bytes[..8].copy_from_slice(&yima_format::MAGIC_LEGACY);
+        let legacy = legacy_dir.join(format!("han-v1-{content:016x}.qj"));
+        std::fs::write(&legacy, &old_bytes).unwrap();
+        let external = legacy_dir.join("unrelated.qj");
+        std::fs::write(&external, &old_bytes).unwrap();
         let tables = sources.load(&cfg);
         assert_eq!(tables.len(), 1);
-        assert!(scheme_dir.join("build/pinyin_simp.ym").is_file());
+        assert_eq!(cache.versions(Some(content)).len(), 1);
+        let new_bytes = std::fs::read(&cache.versions(Some(content))[0]).unwrap();
+        assert_eq!(&new_bytes[..8], &yima_format::MAGIC);
+        assert_eq!(&new_bytes[8..], &old_bytes[8..]);
+        assert!(!legacy.exists());
+        assert_eq!(std::fs::read(&external).unwrap(), old_bytes);
         // 单字精确匹配：爱 = iv，癌 = ou
         assert!(tables[0].code_with_prefix("爱", "iv").is_some());
         assert!(tables[0].code_with_prefix("癌", "iv").is_none());
         // 二字词自动按 AaBa 推导：阿(ui) + 爸(ae) = ua
         assert!(tables[0].code_with_prefix("阿爸", "ua").is_some());
 
+        // 损坏的同名索引由源重建；随后坏源不能覆盖上一版。
+        drop(tables);
+        let cached = cache.versions(None).into_iter().next().unwrap();
+        std::fs::write(&cached, b"damaged").unwrap();
+        assert!(sources.load(&cfg)[0].code_with_prefix("爱", "iv").is_some());
+        std::fs::write(zi_dir.join("zi.dict.yaml"), "invalid").unwrap();
+        assert!(sources.load(&cfg)[0].code_with_prefix("爱", "iv").is_some());
+        assert_eq!(std::fs::read(&external).unwrap(), old_bytes);
+
         let _ = std::fs::remove_dir_all(&root);
     }
-}
-
-/// 递归收集方案目录（跳过 `build/`）下的全部源文件。
-fn collect_source_files(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(cur) = stack.pop() {
-        for path in read_dir(&cur) {
-            if path.is_dir() {
-                if path.file_name().is_some_and(|n| n == "build") {
-                    continue;
-                }
-                stack.push(path);
-            } else if path.is_file() {
-                out.push(path);
-            }
-        }
-    }
-}
-
-/// 在 `build/` 中寻找不早于 `src_mtime` 的最新缓存（兼容 `<id>.ym/.qj` 与 `<id>-<stamp>.ym/.qj`）。
-fn find_fresh_cache(
-    build_dir: &std::path::Path,
-    id: &str,
-    src_mtime: Option<SystemTime>,
-) -> Option<PathBuf> {
-    let exact_ym = format!("{id}.ym");
-    let exact_qj = format!("{id}.qj");
-    let prefix = format!("{id}-");
-    let mut best: Option<(SystemTime, PathBuf)> = None;
-    for path in read_dir(build_dir) {
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        let matches = name == exact_ym
-            || name == exact_qj
-            || (name.starts_with(&prefix) && (name.ends_with(".ym") || name.ends_with(".qj")));
-        if !matches || !path.is_file() {
-            continue;
-        }
-        let Ok(built) = std::fs::metadata(&path).and_then(|m| m.modified()) else {
-            continue;
-        };
-        if src_mtime.is_some_and(|src| built < src) {
-            continue;
-        }
-        if best.as_ref().is_none_or(|(prev, _)| built > *prev) {
-            best = Some((built, path));
-        }
-    }
-    best.map(|(_, path)| path)
-}
-
-/// 尽力清理旧版 `<id>-*.ym/.qj` 孤儿缓存（被 mmap 锁住的静默跳过，下次启动自动清理）。
-fn cleanup_stale_caches(build_dir: &std::path::Path, id: &str, keep: &std::path::Path) {
-    let exact_ym = format!("{id}.ym");
-    let exact_qj = format!("{id}.qj");
-    let prefix = format!("{id}-");
-    for path in read_dir(build_dir) {
-        if path == keep {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        if name == exact_ym
-            || name == exact_qj
-            || (name.starts_with(&prefix) && (name.ends_with(".ym") || name.ends_with(".qj")))
-        {
-            let _ = std::fs::remove_file(&path);
-        }
-    }
-}
-
-/// 取方案目录（跳过 `build/`）下所有源文件的最新修改时间。
-fn latest_source_mtime(dir: &std::path::Path) -> Option<SystemTime> {
-    let mut latest: Option<SystemTime> = None;
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(cur) = stack.pop() {
-        for path in read_dir(&cur) {
-            if path.is_dir() {
-                if path.file_name().is_some_and(|n| n == "build") {
-                    continue;
-                }
-                stack.push(path);
-            } else if let Ok(meta) = std::fs::metadata(&path)
-                && let Ok(mtime) = meta.modified()
-            {
-                latest = Some(latest.map_or(mtime, |prev| prev.max(mtime)));
-            }
-        }
-    }
-    latest
-}
-
-fn read_dir(dir: &std::path::Path) -> impl Iterator<Item = PathBuf> + use<> {
-    std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
 }

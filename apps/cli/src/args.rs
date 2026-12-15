@@ -8,12 +8,9 @@ use yima_platform::ZhiyiTier;
 pub fn default_data_file(name: &str) -> PathBuf {
     let generated = PathBuf::from("data/generated").join(name);
     let packed = generated.with_extension("qj");
-    for candidate in [packed, generated] {
-        if candidate.is_file() {
-            return candidate;
-        }
-    }
-    PathBuf::from("assets/sample").join(name)
+    yima_platform::resources::find_compatible_file(&packed)
+        .or_else(|| generated.is_file().then_some(generated))
+        .unwrap_or_else(|| PathBuf::from("assets/sample").join(name))
 }
 
 fn parse_zhiyi_tier(value: &str) -> Result<ZhiyiTier, String> {

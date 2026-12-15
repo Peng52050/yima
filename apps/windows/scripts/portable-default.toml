@@ -1,0 +1,21 @@
+# yima 逸码输入法便携版默认配置（知意主题 + 高占比紧凑面板）
+
+[general]
+learning_language = "en"
+page_size = 9
+page_keys = "[]"
+appearance = "system"
+theme = "zhiyi"
+layout = "vertical"
+renderer = "yima"
+animations = true
+glass_backdrop = true
+glass_opacity = 72
+compact_panel = true
+preedit = "both"
+english_candidates = true
+english_in_chinese = true
+
+[status_bar]
+enabled = true
+size = 100

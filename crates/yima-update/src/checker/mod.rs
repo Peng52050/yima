@@ -10,7 +10,7 @@ pub use state::UpdateState;
 
 use yima_platform::{UpdateChannel, UpdateConfig};
 
-use crate::index::fetch_index;
+use crate::index::{cache, fetch_index};
 use crate::{Target, UpdateError, Version};
 
 /// 查成功后隔多久再查。
@@ -185,19 +185,39 @@ fn check_once(
     target: Target,
     channel: UpdateChannel,
 ) -> Result<UpdateState, UpdateError> {
-    let index = fetch_index(current)?;
+    let cache_path = state_path.with_extension("index.signed");
+    let (index, fresh) = match fetch_index(current) {
+        Ok((index, signed)) => {
+            if let Err(error) = cache::save(&cache_path, &signed) {
+                tracing::warn!(%error, "Could not save signed update index");
+            }
+            (index, true)
+        }
+        Err(UpdateError::Request(error)) if error.is_connect() || error.is_timeout() => {
+            let index =
+                cache::load(&cache_path).map_err(|_| UpdateError::Request(error.without_url()))?;
+            (index, false)
+        }
+        Err(UpdateError::Request(error)) => return Err(UpdateError::Request(error.without_url())),
+        Err(error) => return Err(error),
+    };
     let next = UpdateState {
-        checked_at: UpdateState::now(),
+        checked_at: if fresh {
+            UpdateState::now()
+        } else {
+            UpdateState::load(state_path).checked_at
+        },
         channel: Some(channel),
         available: index.newest(version, target, channel),
     };
     tracing::info!(
         channel = channel.key(),
         available = next.available.as_ref().map(|found| found.version.as_str()),
-        "检查更新完成"
+        fresh,
+        "Update check completed"
     );
-    if let Err(error) = next.save(state_path) {
-        tracing::warn!(%error, "检查更新的结果没写进文件");
+    if fresh && let Err(error) = next.save(state_path) {
+        tracing::warn!(%error, "Could not save update check result");
     }
     Ok(next)
 }

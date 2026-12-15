@@ -4,27 +4,56 @@
 //! 自动上屏发生在刚敲完一键、还没有可挪的高亮时，Core 直接按首选上屏。
 
 use super::Engine;
-use crate::candidate::CandidateKind;
+use super::ding_42_selection::Ding42Selection;
+use crate::candidate::{Candidate, CandidateKind};
 use crate::code_scheme::{CodeInputMode, CodeScheme, EmptyCodeAction};
 
 impl Engine {
-    /// 在当前形码方案的「42顶（AUBB）」与「3定（fixed_3）」之间即时热切换；
-    /// 仅在已挂载形码方案时生效，返回切换后的 `(mode_key, 提示文案)`。
+    /// 当前纯形码方案是否显式支持顶功切换。
+    pub fn supports_ding_toggle(&self) -> bool {
+        !self.phonetic
+            && self.code.as_ref().is_some_and(|scheme| {
+                scheme.toggle_ding_mode
+                    && scheme.key == "yima_yi"
+                    && scheme.ding_42
+                    && scheme.ding_rule.pattern == "AUBB"
+                    && !scheme.wubi_phrases
+                    && matches!(
+                        scheme.input_mode,
+                        CodeInputMode::DingSet | CodeInputMode::Fixed3
+                    )
+                    && scheme.ding_rule.category == crate::DingCategory::Hybrid
+                    && scheme.ding_rule.validate().is_ok()
+            })
+    }
+
+    /// 配对规则是否处于临时切换后的模式（未写入任何配置）。
+    pub fn ding_toggle_overridden(&self) -> bool {
+        self.code
+            .as_ref()
+            .is_some_and(|scheme| scheme.ding_previous_mode.is_some())
+    }
+
+    /// 会话内切换，不改写方案或用户配置；再次切换时恢复原来的模式与规则。
     pub fn toggle_ding_42_fixed3(&mut self) -> Option<(&'static str, &'static str)> {
+        if self.english_mode || !self.composition.is_empty() || !self.supports_ding_toggle() {
+            return None;
+        }
         let scheme = self.code.as_mut()?;
-        if scheme.input_mode == CodeInputMode::Fixed3 {
-            scheme.input_mode = CodeInputMode::DingSet;
-            if scheme.ding_rule.pattern.is_empty() || scheme.ding_rule.major_keys.is_empty() {
-                scheme.ding_rule = crate::BUILTIN_DING_PRESETS[1].to_rule();
-            } else {
-                scheme.ding_rule.category = crate::DingCategory::Hybrid;
-                scheme.ding_rule.pattern = "AUBB".to_owned();
-                scheme.ding_rule.unique_auto_commit_len = 3;
-            }
-            Some(("ding_set", "已切换：42顶（AUBB）"))
+        if let Some(previous) = scheme.ding_previous_mode.take() {
+            scheme.set_input_mode(previous);
         } else {
-            scheme.input_mode = CodeInputMode::Fixed3;
-            Some(("fixed_3", "已切换：3定（三码定长）"))
+            scheme.ding_previous_mode = Some(scheme.input_mode);
+            scheme.set_input_mode(if scheme.input_mode == CodeInputMode::Fixed3 {
+                CodeInputMode::DingSet
+            } else {
+                CodeInputMode::Fixed3
+            });
+        }
+        if scheme.input_mode == CodeInputMode::Fixed3 {
+            Some(("fixed_3", "奕码 · 三定（最长 3 码）"))
+        } else {
+            Some(("ding_set", "奕码 · 四二顶（四键顶前二）"))
         }
     }
 
@@ -35,10 +64,166 @@ impl Engine {
             && !self.expression_mode()
             && !self.question_mode()
             && !self.raw_mode()
-            && self
-                .code
-                .as_ref()
-                .is_some_and(|scheme| scheme.table.has_extra_key(c))
+            && self.code.as_ref().is_some_and(|scheme| {
+                // 易码分号词组必须由独立、已核验的词组表启用，切换或覆盖规则也不能开放通道。
+                !(c == ';' && matches!(scheme.key.as_str(), "yima_easy" | "yima_easy_fixed3"))
+                    && scheme.table.has_extra_key(c)
+            })
+    }
+
+    /// 标准逸码不占用无映射键，且可禁止空缓冲的小码起头。
+    pub fn standard_yima_passes_key(&self, c: char) -> bool {
+        let Some(scheme) = self.code.as_ref().filter(|scheme| scheme.standard_yima()) else {
+            return false;
+        };
+        if self.phonetic
+            || self.english_mode
+            || self.aux_code.is_some()
+            || self.raw_mode()
+            || self.expression_mode()
+            || self.question_mode()
+        {
+            return false;
+        }
+        let c = c.to_ascii_lowercase();
+        let rule = &scheme.ding_rule;
+        let minor = rule.minor_keys.contains(c);
+        // 不接管标点等其他命令键；码表已声明的扩展键属于形码路径。
+        (c.is_ascii_lowercase() || scheme.table.has_extra_key(c))
+            && ((!rule.major_keys.contains(c) && !minor)
+                || (minor && rule.forbid_minor_start && self.composition.is_empty()))
+    }
+
+    /// 标准逸码顶出只允许提交当前完整高亮词，不能取尚未打完的前缀候选。
+    pub fn code_accepts_highlighted_top(&self, candidate: &Candidate) -> bool {
+        !self.requires_exact_ding_top()
+            || (candidate.kind == CandidateKind::Code
+                && candidate
+                    .aux_code
+                    .as_deref()
+                    .is_none_or(|code| code == self.composition.scope())
+                && self
+                    .code_hits(self.composition.scope(), super::MAX_CANDIDATES)
+                    .iter()
+                    .any(|hit| hit.exact && self.traditional.convert(hit.text) == candidate.text))
+    }
+
+    pub fn requires_exact_ding_top(&self) -> bool {
+        !self.phonetic
+            && self.code_input().is_some_and(|scheme| {
+                scheme.standard_yima()
+                    || (scheme.key == "yima_yi"
+                        && scheme.ding_42
+                        && scheme.input_mode == CodeInputMode::Fixed3)
+            })
+    }
+
+    /// 第三个字母进缓冲前，记录壳确认是手动导航的二码选择。
+    /// 用户导航到的前缀或其他来源不会降级为默认自动选字。
+    pub fn protect_ding_42_selection(
+        &mut self,
+        third: char,
+        navigated: bool,
+        selected: Option<&Candidate>,
+    ) {
+        let Some(scheme) = self.code_input() else {
+            return;
+        };
+        let scope = self.composition.scope();
+        if self.phonetic
+            || !scheme.ding_42_active()
+            || scope.len() != 2
+            || !scope.bytes().all(|b| b.is_ascii_lowercase())
+            || !third.is_ascii_lowercase()
+        {
+            return;
+        }
+        self.ding_42_selection = navigated.then(|| {
+            let word = selected.and_then(|candidate| {
+                if candidate.kind != CandidateKind::Code
+                    || candidate
+                        .aux_code
+                        .as_deref()
+                        .is_some_and(|code| code != scope)
+                {
+                    return None;
+                }
+                let hits = self.code_hits(scope, super::MAX_CANDIDATES);
+                let mut matching = hits.iter().filter(|hit| {
+                    hit.exact && self.traditional.convert(hit.text) == candidate.text
+                });
+                let exact = matching.next()?;
+                // 简繁转换可能把两条不同词变成同一个显示文本，不能因此选错。
+                matching.next().is_none().then(|| exact.text.to_owned())
+            });
+            Ding42Selection {
+                scheme: scheme.key.clone(),
+                after_third: format!("{scope}{third}"),
+                word,
+            }
+        });
+    }
+
+    /// 基础 42 顶：第四个连续字母抵达时，提交前二并保留后二。
+    /// 用户明确导航至二码项时优先复核其身份，否则只接受精确唯一项。
+    /// 返回 Some 时已消费新键，壳不得再次 push。
+    pub fn commit_ding_42(&mut self, c: char) -> Option<String> {
+        self.commit_protected_ding_42(c, false)
+    }
+
+    pub fn commit_protected_ding_42(
+        &mut self,
+        c: char,
+        navigated_after_third: bool,
+    ) -> Option<String> {
+        let scheme = self.code_input()?;
+        let scope = self.composition.scope();
+        if self.phonetic
+            || !scheme.ding_42_active()
+            || !scheme.top
+            || scope.len() != 3
+            || !scope.bytes().all(|b| b.is_ascii_lowercase())
+            || !c.is_ascii_lowercase()
+        {
+            return None;
+        }
+        let prefix = &scope[..2];
+        if navigated_after_third {
+            return None;
+        }
+        let hits = self.code_hits(prefix, super::MAX_CANDIDATES);
+        let text = if let Some(saved) = &self.ding_42_selection {
+            if saved.scheme != scheme.key || saved.after_third != scope {
+                return None;
+            }
+            let word = saved.word.as_deref()?;
+            hits.iter().find(|hit| hit.exact && hit.text == word)?.text
+        } else {
+            if !self.shortcodes.lookup(prefix).is_empty() || self.has_custom_phrase_code(prefix) {
+                return None;
+            }
+            let mut exact = hits.iter().filter(|hit| hit.exact);
+            let first = exact.next()?;
+            if exact.next().is_some() {
+                return None;
+            }
+            first.text
+        };
+        let candidate = Candidate {
+            text: self.traditional.convert_remember(text),
+            kind: CandidateKind::Code,
+            syllables: Vec::new(),
+            reading: None,
+            translation: None,
+            aux_code: scheme.show_code.then(|| prefix.to_owned()),
+        };
+        let third = scope.as_bytes()[2] as char;
+        self.ding_42_selection = None;
+        self.composition.backspace();
+        let committed = self.commit(&candidate);
+        self.push(third);
+        self.push(c);
+        Some(committed)
     }
 
     /// 敲 `c` 之前要不要先顶字：方案开着顶字、编码已满码长且有候选、`c` 是合法编码键。
@@ -51,6 +236,24 @@ impl Engine {
             return false;
         }
         let scope = self.composition.scope();
+        if !self.phonetic && scheme.standard_yima() {
+            let c = c.to_ascii_lowercase();
+            return scheme.top
+                && scheme.standard_yima_end(scope)
+                && scheme.ding_rule.allows(0, c)
+                && !scheme.ding_rule.allows(scope.len(), c)
+                && self.code_hits(scope, 1).iter().any(|hit| hit.exact);
+        }
+        if !self.phonetic
+            && scheme.key == "yima_yi"
+            && scheme.ding_42
+            && scheme.input_mode == CodeInputMode::Fixed3
+        {
+            return scope.len() == 3 && self.code_hits(scope, 1).iter().any(|hit| hit.exact);
+        }
+        if !self.phonetic && scheme.ding_42_active() {
+            return false; // 已由 commit_ding_42 按前二分段，禁止用传统顶字逻辑提交整段。
+        }
         if self.code_hits(scope, 1).is_empty() {
             return false;
         }
@@ -74,7 +277,9 @@ impl Engine {
         if by_mode {
             return true;
         }
-        if scheme.ding_rule.no_conflict_top {
+        let transient_fixed3 =
+            scheme.input_mode == CodeInputMode::Fixed3 && scheme.ding_previous_mode.is_some();
+        if scheme.ding_rule.no_conflict_top && !transient_fixed3 {
             let hits = self.code_hits(scope, 2);
             if matches!(hits.as_slice(), [only] if only.exact)
                 && self.code_hits(&format!("{scope}{c}"), 1).is_empty()
@@ -90,22 +295,36 @@ impl Engine {
     /// 壳在每次把字母收进缓冲区之后调。同码的自定义短语排在它前面时不自动上屏，留给用户选。
     pub fn commit_unique_code(&mut self) -> Option<String> {
         let scheme = self.code.as_ref()?;
+        if !self.phonetic && scheme.ding_42_active() {
+            return None;
+        }
         let scope = self.composition.scope();
         let enabled = if self.phonetic {
             scheme.mixed_auto_commit
         } else {
-            scheme.auto_commit
-                || matches!(
-                    scheme.input_mode,
-                    CodeInputMode::Fixed3 | CodeInputMode::Fixed4
-                )
+            if scheme.key == "yima_yi" && scheme.ding_42 {
+                scheme.auto_commit && scheme.input_mode == CodeInputMode::Fixed3
+            } else {
+                scheme.auto_commit
+                    || matches!(
+                        scheme.input_mode,
+                        CodeInputMode::Fixed3 | CodeInputMode::Fixed4
+                    )
+            }
         };
-        let target_len = if !self.phonetic && scheme.ding_rule.unique_auto_commit_len > 0 {
+        let target_len = if !self.phonetic
+            && scheme.input_mode.fixed_len().is_none()
+            && scheme.ding_rule.unique_auto_commit_len > 0
+        {
             scheme.ding_rule.unique_auto_commit_len
         } else {
             scheme.effective_code_length()
         };
-        if !enabled || scope.len() != target_len {
+        let standard = !self.phonetic && scheme.standard_yima();
+        if !enabled
+            || (standard && !scheme.standard_yima_end(scope))
+            || (!standard && scope.len() != target_len)
+        {
             return None;
         }
         self.code_input()?;
@@ -114,11 +333,11 @@ impl Engine {
             return None;
         }
         // 走一遍完整查询：上屏要的是出 Core 的那份候选（繁体输出开着时是繁体）
-        let first = self
-            .query()
-            .ok()?
-            .candidates
-            .items
+        let candidates = self.query().ok()?.candidates.items;
+        if standard && candidates.len() != 1 {
+            return None;
+        }
+        let first = candidates
             .into_iter()
             .next()
             .filter(|candidate| candidate.kind == CandidateKind::Code)?;
@@ -166,7 +385,10 @@ impl Engine {
     /// 纯形码下以 `[reverse_lookup] pinyin_prefix`（缺省 `z`）引出的临时拼音反查：
     /// 对 `wubi_phrases` 方案或码表中不以该前缀起码的任意形码方案均生效（`zhao` → 查拼音 `hao` 并回显编码，#355）。
     pub(in crate::engine) fn wubi_temp_pinyin<'a>(&self, keys: &'a str) -> Option<&'a str> {
-        if !self.reverse_cfg.enabled || self.phonetic || self.english_mode || self.aux_code.is_some()
+        if !self.reverse_cfg.enabled
+            || self.phonetic
+            || self.english_mode
+            || self.aux_code.is_some()
         {
             return None;
         }

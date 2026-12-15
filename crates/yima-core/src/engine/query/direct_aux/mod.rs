@@ -4,6 +4,7 @@
 //! - 常规音节边：2 键无辅码（`ni`），代价 0；
 //! - 直接辅码边：2 键双拼 + 第 3 键作 1 位辅码（`nir` → `ni[r]`），带均衡代价 [`DIRECT_AUX_PENALTY`]，
 //!   避免正常 3 字双拼（`2+2+2`）被偶然的 2 字直接辅码（`3+3`）抢走；
+//! - 连续段末尾也可尝试 2 键双拼 + 2 键辅码，优先保留正常双拼；
 //! - 聚拢锁字边：4 键 + 聚拢键（如 `nirf/` → `ni[rf]`），显式锁定为「2 码双拼 + 2 码辅码」单字，代价 0；
 //! - 末尾残缺边：句末或 `'` 前落单的 1 键声母前缀（`r…`），带 [`TRAILING_PARTIAL_PENALTY`]，
 //!   使 3 键 `nir` 与 5 键 `nirhc` 等完整直接辅码自然压过末尾残缺切分，同时 4 键 `nihc` 仍稳选 `2+2`。
@@ -22,7 +23,7 @@ use crate::engine::{
 };
 use crate::parser::{Segmentation, Syllable};
 use crate::ranking;
-use crate::sentence::{self, SentenceWord};
+use crate::sentence::SentenceWord;
 use crate::{Candidate, CandidateKind, CandidateList, Engine, ParseError, Query, Timings};
 
 /// 未锁定的 3 键直接辅码边（2 键双拼 + 1 键辅码）的长度均衡代价：
@@ -152,21 +153,17 @@ impl Engine {
         let parse = start.elapsed();
         let lookup_start = Instant::now();
 
-        // 神经重打分：有多条直接辅码路径时保留重排能力
-        if paths.len() > 1 && self.reranks_paths() {
-            let floor = paths[0].conversion.score - self.neural_margin;
-            paths.retain(|p| p.conversion.score >= floor);
-            let mut conversions: Vec<sentence::Conversion> =
-                paths.iter().map(|p| p.conversion.clone()).collect();
-            let pinyin_keys: String = lead_edges.iter().map(|e| e.pinyin.as_str()).collect();
-            self.rescore_paths(&mut conversions, &pinyin_keys);
-            let mut reordered = Vec::with_capacity(conversions.len());
-            for conv in conversions {
-                if let Some(pos) = paths.iter().position(|p| p.conversion.text == conv.text) {
-                    reordered.push(paths.remove(pos));
-                }
-            }
-            paths = reordered;
+        // 有码时保留确定的音节/辅码路径，避免异步重排更换这段按键的解释。
+        if uses_aux || has_gather_lock {
+            let edge_map = self.fuzzy_edge_map(&direct_edges);
+            paths.retain(|path| {
+                let edges = resolve_path_edges(&direct_edges, path, edge_map.clone());
+                edges.len() == lead_edges.len()
+                    && edges
+                        .iter()
+                        .zip(&lead_edges)
+                        .all(|(a, b)| a.to == b.to && a.aux == b.aux)
+            });
         }
 
         let lead_end = paths[0].end;

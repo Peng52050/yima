@@ -245,8 +245,7 @@ mod tests {
         assert_eq!(texts(&engine)[0], "泥");
 
         // 重新加载后持久化生效
-        let mut reloaded =
-            Engine::new(Dictionary::parse(dict).unwrap()).with_sequence_file(path);
+        let mut reloaded = Engine::new(Dictionary::parse(dict).unwrap()).with_sequence_file(path);
         reloaded.push('n');
         reloaded.push('i');
         assert_eq!(texts(&reloaded)[0], "泥");

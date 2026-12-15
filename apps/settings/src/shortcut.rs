@@ -55,13 +55,14 @@ pub enum Shortcut {
     CommitMakeWord,
     /// 顶功 42顶 ↔ 3定 热切换快捷键（默认 `ctrl+shift+d`，空串禁用）。
     ToggleDingMode,
+    DeleteUserCodeWord,
     /// 临时开关超级 Tips 快捷键（默认 `ctrl+t`，空串禁用）。
     SuperTipsToggle,
 }
 
 impl Shortcut {
     #[cfg(test)]
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Translation,
         Self::TranslationSecond,
         Self::TranslateSelection,
@@ -88,6 +89,7 @@ impl Shortcut {
         Self::WordMakingKey,
         Self::CommitMakeWord,
         Self::ToggleDingMode,
+        Self::DeleteUserCodeWord,
         Self::SuperTipsToggle,
     ];
 
@@ -118,7 +120,8 @@ impl Shortcut {
             Self::SymbolGuideKey => "符号引导键",
             Self::WordMakingKey => "造词引导键",
             Self::CommitMakeWord => "显式造词",
-            Self::ToggleDingMode => "切换 42顶 / 3定",
+            Self::ToggleDingMode => "四二顶 ↹ 三定",
+            Self::DeleteUserCodeWord => tr("user_code_edit.title"),
             Self::SuperTipsToggle => "开关超级 Tips",
         }
     }
@@ -152,6 +155,7 @@ impl Shortcut {
             Self::WordMakingKey => ("general", "word_making_key"),
             Self::CommitMakeWord => ("shortcut", "commit_make_word"),
             Self::ToggleDingMode => ("shortcut", "toggle_ding_mode"),
+            Self::DeleteUserCodeWord => ("shortcut", "delete_user_code_word"),
             Self::SuperTipsToggle => ("super_tips", "toggle_shortcut"),
         }
     }
@@ -176,15 +180,14 @@ impl Shortcut {
             | Self::SwitchScheme
             | Self::CommitMakeWord
             | Self::ToggleDingMode
+            | Self::DeleteUserCodeWord
             | Self::SuperTipsToggle => tr("shortcut.prompt_combo"),
             Self::AuxCodeKey
             | Self::AuxCodeGatherKey
             | Self::SelectSecond
             | Self::SelectThird
             | Self::SymbolGuideKey
-            | Self::WordMakingKey => {
-                tr("shortcut.prompt_symbol")
-            }
+            | Self::WordMakingKey => tr("shortcut.prompt_symbol"),
             Self::CommitCandidate | Self::CommitRaw => tr("shortcut.prompt_commit"),
         }
     }
@@ -268,6 +271,10 @@ impl Shortcut {
                 .toggle_ding_mode
                 .map(combo_label)
                 .unwrap_or_else(|| tr("shortcuts.unset").to_owned()),
+            Self::DeleteUserCodeWord => shortcut
+                .delete_user_code_word
+                .map(combo_label)
+                .unwrap_or_else(|| tr("shortcuts.unset").to_owned()),
             Self::SuperTipsToggle => config
                 .super_tips
                 .toggle_shortcut
@@ -310,6 +317,7 @@ impl Shortcut {
             Self::SwitchScheme => config.shortcut.switch_scheme,
             Self::CommitMakeWord => config.shortcut.commit_make_word,
             Self::ToggleDingMode => config.shortcut.toggle_ding_mode,
+            Self::DeleteUserCodeWord => config.shortcut.delete_user_code_word,
             Self::SuperTipsToggle => config.super_tips.toggle_shortcut,
             _ => None,
         }
@@ -332,6 +340,7 @@ impl Shortcut {
             Self::WordMakingKey => config.general.word_making_key().is_some(),
             Self::CommitMakeWord => config.shortcut.commit_make_word.is_some(),
             Self::ToggleDingMode => config.shortcut.toggle_ding_mode.is_some(),
+            Self::DeleteUserCodeWord => config.shortcut.delete_user_code_word.is_some(),
             Self::SuperTipsToggle => config.super_tips.toggle_shortcut.is_some(),
             _ => false,
         }
@@ -365,11 +374,12 @@ impl Shortcut {
             Self::WordMakingKey => KeyBinding::WordMakingKey,
             Self::CommitMakeWord => KeyBinding::CommitMakeWord,
             Self::ToggleDingMode => KeyBinding::ToggleDingMode,
+            Self::DeleteUserCodeWord => KeyBinding::DeleteUserCodeWord,
             Self::SuperTipsToggle => KeyBinding::SuperTipsToggle,
         }
     }
 
-    fn check_conflicts(self, candidate: &Config) -> Result<(), String> {
+    pub(crate) fn check_conflicts(self, candidate: &Config) -> Result<(), String> {
         let target = self.binding();
         for conflict in validate_key_bindings(candidate, None) {
             let other = if conflict.primary == target {
@@ -410,6 +420,19 @@ impl Shortcut {
                     candidate.general.word_making_key = key.to_string();
                 }
                 self.check_conflicts(&candidate)?;
+                if self == Self::SymbolGuideKey
+                    && key == ';'
+                    && crate::system::paths::user_dir().is_some_and(|dir| {
+                        yima_core::symbol_shortcut_conflicts(
+                            &dir.join("schemes"),
+                            Some(key),
+                            candidate.general.word_making_key(),
+                        )
+                        .1
+                    })
+                {
+                    return Err(tr("input.symbol_semicolon_conflict").to_owned());
+                }
                 Ok(key.to_string())
             }
             Self::AuxCodeKey | Self::AuxCodeGatherKey => {
@@ -516,6 +539,7 @@ impl Shortcut {
             | Self::SwitchScheme
             | Self::CommitMakeWord
             | Self::ToggleDingMode
+            | Self::DeleteUserCodeWord
             | Self::SuperTipsToggle => {
                 let key = match &press.key {
                     KeyCode::Space => Some(' '),
@@ -546,6 +570,12 @@ impl Shortcut {
                     Self::SwitchScheme => candidate.shortcut.switch_scheme = Some(combo),
                     Self::CommitMakeWord => candidate.shortcut.commit_make_word = Some(combo),
                     Self::ToggleDingMode => candidate.shortcut.toggle_ding_mode = Some(combo),
+                    Self::DeleteUserCodeWord => {
+                        if !combo.valid_user_code_deletion() {
+                            return Err(tr("user_code_edit.need_combo").to_owned());
+                        }
+                        candidate.shortcut.delete_user_code_word = Some(combo);
+                    }
                     Self::SuperTipsToggle => candidate.super_tips.toggle_shortcut = Some(combo),
                     _ => {}
                 }
@@ -630,6 +660,7 @@ fn binding_title(binding: KeyBinding) -> &'static str {
         KeyBinding::WordMakingKey => Shortcut::WordMakingKey.title(),
         KeyBinding::CommitMakeWord => Shortcut::CommitMakeWord.title(),
         KeyBinding::ToggleDingMode => Shortcut::ToggleDingMode.title(),
+        KeyBinding::DeleteUserCodeWord => Shortcut::DeleteUserCodeWord.title(),
         KeyBinding::SuperTipsToggle => Shortcut::SuperTipsToggle.title(),
         KeyBinding::SwitchModeCtrlAltSpace => "中英切换快捷键",
         KeyBinding::PageKeys => "翻页键",
@@ -907,7 +938,14 @@ mod tests {
     fn quick_select_recorders_accept_symbols_and_check_conflicts() {
         bamboo_slip_i18n::pin_locale("zh-Hans");
         let mut config = Config::default();
-        // 辅码关着时 `;` 可直接录成选第 2 候选，`'` 可录成选第 3 候选
+        // 缺省分号被单字优先占用；清空该绑定后才允许录成次选键。
+        assert!(
+            Shortcut::SelectSecond
+                .accept(&press(";", Held::default()), &config)
+                .is_err()
+        );
+        config.general.single_char_delimiter.clear();
+        // 辅码关着时 `;` 可录成选第 2 候选，`'` 可录成选第 3 候选。
         assert_eq!(
             Shortcut::SelectSecond.accept(&press(";", Held::default()), &config),
             Ok(";".to_owned())

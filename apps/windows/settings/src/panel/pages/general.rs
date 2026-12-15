@@ -2,11 +2,11 @@
 
 use std::sync::LazyLock;
 
-use yima_platform::{EmojiCount, MAX_PAGE_SIZE, NumpadDigit, Scheme, ShiftLetter, SwitchKey};
 use windows_reactor::{
     Callback, CheckBox, ChildrenControl, ComboBox, ContentControl, NumberBox, Orientation,
     StackPanel, ToggleSwitch, View, ViewContext,
 };
+use yima_platform::{EmojiCount, MAX_PAGE_SIZE, NumpadDigit, Scheme, ShiftLetter, SwitchKey};
 
 use crate::panel::controls::{feedback, field, index_of, page, section};
 use crate::panel::{Message, Settings};

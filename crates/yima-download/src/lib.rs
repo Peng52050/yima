@@ -10,20 +10,22 @@
 use webpki_roots as _;
 
 pub mod dicts;
-pub mod webdav;
 mod downloads;
 mod error;
 mod fetch;
 mod http;
 mod install;
+mod install_lock;
 mod item;
 mod manifest;
 mod path;
+mod release_auth;
 mod remote_index;
 mod repo;
 mod shared;
 mod stage;
 mod target;
+pub mod webdav;
 
 pub use downloads::Downloads;
 pub use error::DownloadError;

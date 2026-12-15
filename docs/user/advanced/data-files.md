@@ -102,7 +102,7 @@ Windows 后台的启动、受控退出及 Rust panic 位置都写入现有 `serv
 
 ## 换用自己的本地整句模型
 
-本地整句模型含章·通变在 macOS 与 Windows 上从「设置 → 实验功能」下载到下面的目录，Linux 版随包附带。要换用自己训练的模型，把 `hanzhang-tongbian-small.qjm` 放进下面的目录，重启输入法后优先使用：
+本地整句模型含章·通变在 macOS 与 Windows 上从「设置 → 实验功能」下载到下面的目录，Linux 版随包附带。要换用自己训练的模型，把 `hanzhang-tongbian-small.ymm`（或旧版 `hanzhang-tongbian-small.qjm`）放进下面的目录，重启输入法后优先使用：
 
 - **macOS**：`~/Library/Application Support/Yima/downloads/models/hanzhang-tongbian/`
 - **Windows**：`%LOCALAPPDATA%\Yima\downloads\models\hanzhang-tongbian\`
@@ -110,4 +110,4 @@ Windows 后台的启动、受控退出及 Rust panic 位置都写入现有 `serv
 
 - 知意三档下载后在同一层的 `zhiyi-feather/`、`zhiyi-flash/`、`zhiyi-pumpkin/`（旧版 `zhiyi/` 与 Windows 旧版 `zhiyi-onnx/` 已弃用，升级新版后可删）。含章·知微已下线，`hanzhang-zhiwei/` 不再读取，可以删掉。
 - 逸码现已随包附带自训中文三元语言模型「含章·章句」（桌面端完整版、安卓端轻量版），开箱即用于整句转换与联想。以前放进 `%LOCALAPPDATA%\Yima\downloads\models\zhiyi-ngram\` 的知意词库模型（`zh.ngram`）不再读取，Windows 版启动时会自动删掉这个文件夹。
-- 直接导出的 `model.safetensors`、`config.json`、`vocab.json` 三个文件也能识别；同一文件夹里两种都有时优先用 `.qjm`。
+- 直接导出的 `model.safetensors`、`config.json`、`vocab.json` 三个文件也能识别；同一文件夹里有单文件模型时优先用单文件；`.ymm` 优先于旧版 `.qjm`。

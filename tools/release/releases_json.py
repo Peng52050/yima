@@ -26,7 +26,7 @@ CHANGELOG.md 的格式（一个版本一节，日期与发布渠道写在标题�
 
 渠道只能是 alpha / beta / rc / stable，是**更新渠道**：定期发的版本标 stable，中间放给测试者的版本标 alpha / beta / rc，
 版本号带对应的预发布后缀（`0.1.4-beta.1`）。api-json 是 `gh api repos/<repo>/releases --paginate` 的输出（数组）。
-只取 tag 形如 [平台-]v<版本> 的非草稿发布（平台前缀可选：macos- / windows- / linux- / android-，各平台壳版本号独立），安装包按文件名识别平台与架构，其他附件（SHA256SUMS、build-info.json、releases.json 本身）不列。
+只取 tag 形如 [平台-]v<版本> 的非草稿发布；签名前可加 --draft-tag 明确包含本次草稿（平台前缀可选：macos- / windows- / linux- / android-，各平台壳版本号独立），安装包按文件名识别平台与架构，其他附件（SHA256SUMS、build-info.json、releases.json 本身）不列。
 meta-dir 下每个 tag 一个目录，放那次发布的 SHA256SUMS（每个包的 sha256）与 build-info.json（提交哈希、构建时间、工具链），
 没有就对应字段留空。输出结构与官网 src/lib/releases.ts 的 Release / Asset 类型对应：
 
@@ -77,6 +77,7 @@ ASSET_KINDS = [
     (re.compile(r"^yima-.+-macos-arm64\.pkg$"), "macos", "Apple Silicon", "arm64"),
     (re.compile(r"^yima-.+-macos-x86_64\.pkg$"), "macos", "Intel", "x86_64"),
     (re.compile(r"^yima-.+-windows-x86_64-setup\.exe$"), "windows", "x64", "x86_64"),
+    (re.compile(r"^yima-.+-windows-x86_64-portable\.zip$"), "windows", "x64 portable", "x86_64"),
     (re.compile(r"^yima-.+-linux-x86_64\.AppImage$"), "linux", "x64 AppImage", "x86_64"),
     (re.compile(r"^yima-.+-linux-x86_64\.tar\.gz$"), "linux", "x64 tar.gz", "x86_64"),
     (re.compile(r"^yima-.+-android-arm64\.apk$"), "android", "arm64", "arm64"),
@@ -197,17 +198,25 @@ def read_meta(meta_dir: Path | None, tag: str) -> tuple[dict[str, str], dict]:
     return sums, info
 
 
-def build(changelog: dict[str, dict], api: list[dict], repo: str, meta_dir: Path | None) -> dict:
+def build(changelog: dict[str, dict], api: list[dict], repo: str, meta_dir: Path | None,
+          draft_tag: str | None = None) -> dict:
     releases = []
+    validated_draft = False
     for item in api:
-        if item.get("draft"):
+        tag = item.get("tag_name", "")
+        target = draft_tag is not None and tag == draft_tag
+        if target and (not item.get("draft") or validated_draft):
+            raise ValueError(f"{tag}: expected exactly one draft release")
+        if item.get("draft") and not target:
             continue
-        m = TAG.match(item.get("tag_name", ""))
+        m = TAG.match(tag)
         if not m:
             continue
         version = m.group(1)
         log = changelog.get(version)
         if log is None:
+            if target:
+                raise ValueError(f"{tag}: release notes must be finalized before signing")
             print(f"警告：CHANGELOG 里没有 {version}，更新日志留空", file=sys.stderr)
             log = {"date": item.get("published_at", "")[:10], "channel": "beta", "notes": [], "mirrors": []}
         sums, info = read_meta(meta_dir, item["tag_name"])
@@ -226,7 +235,21 @@ def build(changelog: dict[str, dict], api: list[dict], repo: str, meta_dir: Path
                 "size": asset.get("size", 0),
                 "sha256": sums.get(asset["name"], ""),
             })
+            if target:
+                expected = sums.get(asset["name"], "")
+                reported = asset.get("digest")
+                if asset["name"] in ranks or reported and reported != f"sha256:{expected}":
+                    raise ValueError(f"{tag}: inconsistent digest for {asset['name']}")
             ranks[asset["name"]] = kind[3]
+        if target:
+            if not re.fullmatch(r"[0-9a-fA-F]{40}", info.get("commit", "")):
+                raise ValueError(f"{tag}: missing or invalid build commit")
+            if not assets or any(
+                not re.fullmatch(r"[0-9a-fA-F]{64}", asset["sha256"]) or asset["size"] <= 0
+                for asset in assets
+            ):
+                raise ValueError(f"{tag}: draft assets have missing checksums or sizes")
+            validated_draft = True
         assets.sort(key=lambda a: (a["platform"], ranks[a["file"]]))
         releases.append({
             "version": version,
@@ -239,6 +262,8 @@ def build(changelog: dict[str, dict], api: list[dict], repo: str, meta_dir: Path
             "toolchain": info.get("toolchain", ""),
             "assets": assets,
         })
+    if draft_tag and not validated_draft:
+        raise ValueError(f"{draft_tag}: draft not found in authenticated release list")
     releases.sort(key=lambda r: semver_key(r["version"]), reverse=True)
     return {
         "schema_version": SCHEMA_VERSION,
@@ -255,6 +280,7 @@ def main() -> None:
     ap.add_argument("--repo", help="owner/name，写进输出")
     ap.add_argument("--api-json", type=Path, help="gh api repos/<repo>/releases --paginate 的输出")
     ap.add_argument("--meta-dir", type=Path, help="每个 tag 一个子目录，放 SHA256SUMS 与 build-info.json")
+    ap.add_argument("--draft-tag", help="签名时只纳入这一份草稿，并校验包摘要")
     ap.add_argument("--out", type=Path, help="releases.json 输出路径，缺省打印到 stdout")
     ap.add_argument("--notes-for", metavar="VERSION", help="只打印这个版本的更新日志（Markdown 列表）")
     ap.add_argument("--check", action="store_true", help="按写法约定检查全部版本（含未发布那节），有问题打警告")
@@ -286,7 +312,10 @@ def main() -> None:
     if not args.repo or not args.api_json:
         ap.error("生成 releases.json 需要 --repo 与 --api-json")
     api = load_api_pages(args.api_json.read_text(encoding="utf-8"))
-    result = build(changelog, api, args.repo, args.meta_dir)
+    try:
+        result = build(changelog, api, args.repo, args.meta_dir, args.draft_tag)
+    except ValueError as error:
+        ap.error(str(error))
     text = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
     if args.out:
         args.out.write_text(text, encoding="utf-8")

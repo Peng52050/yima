@@ -31,7 +31,7 @@ pub fn resource_root() -> Option<PathBuf> {
     yima_platform::resources::bundled_root()
 }
 pub fn existing(path: PathBuf) -> Option<PathBuf> {
-    path.is_file().then_some(path)
+    yima_platform::resources::find_compatible_file(&path)
 }
 pub fn generated(root: &Path, name: &str) -> Option<PathBuf> {
     existing(root.join("data/generated").join(name))

@@ -105,17 +105,14 @@ mod tests {
     use super::*;
 
     fn write(name: &str, body: &str) -> PathBuf {
-        let path =
-            std::env::temp_dir().join(format!("yima-english-{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("yima-english-{}-{name}", std::process::id()));
         std::fs::write(&path, body).unwrap();
         path
     }
 
     fn converted(tag: &str, inputs: &[PathBuf]) -> Vec<(String, String)> {
-        let out = std::env::temp_dir().join(format!(
-            "yima-english-{}-{tag}-out.tsv",
-            std::process::id()
-        ));
+        let out =
+            std::env::temp_dir().join(format!("yima-english-{}-{tag}-out.tsv", std::process::id()));
         convert(inputs, None, &out).unwrap();
         let text = std::fs::read_to_string(&out).unwrap();
         let rows: Vec<(String, String)> = text

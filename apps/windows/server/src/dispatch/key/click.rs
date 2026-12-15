@@ -46,7 +46,11 @@ impl Router {
         if self.focused.is_none() || self.translation.is_some() || !self.composing() {
             return;
         }
+        let highlight = self.highlight;
         self.page(step);
+        if self.highlight != highlight && !self.engine.in_aux() {
+            self.engine.clear_phrase_aux_focus();
+        }
         let shown = self.self_drawn_frame();
         self.reconcile_candidates(&shown);
     }

@@ -94,12 +94,10 @@ pub struct Router {
     /// 删候选后的屏幕提示，随下一帧下发、下一次按键清。
     notice: Option<String>,
 
+    user_code_undo: Option<yima_core::CodeWordUndo>,
+
     /// 用户从菜单发起、正在等待的模型译文生成；第三项是独立输入法指定的目标语言，中文候选为 `None`。
-    candidate_translation: Option<(
-        u64,
-        yima_core::Candidate,
-        Option<yima_core::Language>,
-    )>,
+    candidate_translation: Option<(u64, yima_core::Candidate, Option<yima_core::Language>)>,
 
     /// 当前高亮候选在布局里的下标（跨页）。
     highlight: usize,
@@ -156,8 +154,12 @@ pub struct Router {
     /// 聚焦会话最近报来的光标矩形；云联想异步到达时按它原地重摆候选窗口。
     last_rect: Option<ScreenRect>,
 
-    /// 上次真正显示的帧与位置：没变就不重画（组字期间的空转 Poll 很多）。
+    /// Hook 没有应用内预编辑宿主。
+    hook_without_inline_host: bool,
+
+    /// 上次提交给窗口的帧与位置；鼠标只认可此帧的生成号。
     last_shown: Option<(Frame, Mode, ScreenRect, Option<KeyHintView>)>,
+    candidate_display_generation: u64,
 
     /// 符号面板当前分类的格子；面板没开时为 `None`。
     panel: Option<PanelGrid>,
@@ -224,6 +226,7 @@ impl Router {
             pending_caret: None,
             sentence: None,
             notice: None,
+            user_code_undo: None,
             candidate_translation: None,
             highlight: 0,
             grid: None,
@@ -243,7 +246,9 @@ impl Router {
             ime_active: false,
             ime_activity_seq: 0,
             last_rect: None,
+            hook_without_inline_host: false,
             last_shown: None,
+            candidate_display_generation: 0,
             panel: None,
             last_panel: None,
             trace: None,
@@ -261,15 +266,9 @@ impl Router {
         }
     }
 
-    /// 临时无管理员 `--hook-mode` 下无行内组合串宿主，自动将 `Embedded`/`Blind` 降级为 `Window`。
-    pub fn downgrade_preedit_for_hook_mode(&mut self) {
-        if self.config.preedit.shows_lead_inline() {
-            tracing::info!(
-                from = ?self.config.preedit,
-                "hook mode lacks inline composition host; falling back to Window preedit"
-            );
-            self.config.preedit = yima_platform::PreeditMode::Window;
-        }
+    /// Hook 不提供行内宿主；保留界面设置，内嵌模式在候选窗保留首选，盲打始终不显示。
+    pub fn set_hook_without_inline_host(&mut self) {
+        self.hook_without_inline_host = true;
     }
 
     /// 展开动态宏（日期、时间、重复上屏等）并记录最近一次上屏结果。
@@ -277,8 +276,13 @@ impl Router {
         if raw.is_empty() {
             return None;
         }
-        let expanded = macros::expand_macros(&raw, self.last_committed.as_deref());
-        if !expanded.is_empty() && !macros::is_repeat_macro(&raw) {
+        let remembered = if self.is_private() {
+            None
+        } else {
+            self.last_committed.as_deref()
+        };
+        let expanded = macros::expand_macros(&raw, remembered);
+        if !self.is_private() && !expanded.is_empty() && !macros::is_repeat_macro(&raw) {
             self.last_committed = Some(expanded.clone());
         }
         (!expanded.is_empty()).then_some(expanded)
@@ -321,7 +325,8 @@ impl Router {
             zhuyin: self.config.zhuyin,
             commit_make_word: self.config.commit_make_word,
             toggle_tips: self.config.super_tips.toggle_shortcut,
-            toggle_ding_mode: self.config.toggle_ding_mode,
+            toggle_ding_mode: self.ding_toggle_shortcut(),
+            delete_user_code_word: self.config.delete_user_code_word,
         }
     }
 
@@ -345,16 +350,21 @@ impl Router {
         self.vietnamese_words = words;
     }
 
-    pub fn set_vietnamese_glossary(
-        &mut self,
-        glossary: Option<yima_translate::LayeredTranslator>,
-    ) {
+    pub fn set_vietnamese_glossary(&mut self, glossary: Option<yima_translate::LayeredTranslator>) {
         self.vietnamese_glossary = glossary;
     }
 
     /// 直接碰 Engine：测试里改模式键这类启动时才设的开关。
     pub fn engine_mut(&mut self) -> &mut Engine {
         &mut self.engine
+    }
+
+    /// 只给明确支持顶功切换的当前方案下发快捷键。
+    pub fn ding_toggle_shortcut(&self) -> Option<yima_platform::KeyCombo> {
+        self.engine
+            .supports_ding_toggle()
+            .then_some(self.config.toggle_ding_mode)
+            .flatten()
     }
 
     /// 只读访问当前路由配置（供 `--hook-mode` 钩子线程同步快捷键）。

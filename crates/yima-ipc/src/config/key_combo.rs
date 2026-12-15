@@ -121,6 +121,18 @@ impl KeyCombo {
         key: 't',
     };
 
+    /// 删除不能由普通输入键触发；设置和宿主读取手改文件共用此限制。
+    pub fn valid_user_code_deletion(self) -> bool {
+        self.key.is_ascii_alphabetic()
+            && (self.modifiers.control || self.modifiers.option || self.modifiers.command)
+    }
+
+    /// Windows 默认精确删除当前个人形码词。
+    pub const DELETE_USER_CODE_WORD_DEFAULT: Self = Self {
+        modifiers: Modifiers::SHIFT_CONTROL,
+        key: 's',
+    };
+
     /// 顶功 42顶 ↔ 3定 热切换快捷键（默认 `ctrl+shift+d`）。
     pub const TOGGLE_DING_MODE_DEFAULT: Self = Self {
         modifiers: Modifiers {

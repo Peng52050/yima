@@ -111,6 +111,13 @@ def resource_files(root, resources, sample):
                 files[resources / source.relative_to(root)] = source
     if not sample:
         product_data(root, resources, files)
+        for scheme in ('yima', 'yima_yi', 'yima_easy', 'yima_easy_fixed3'):
+            names = ('scheme.toml', 'table.tsv', 'table-fixed3.tsv') if scheme == 'yima_yi' else ('scheme.toml', 'table.tsv')
+            for name in names:
+                source = root / 'data/schemes' / scheme / name
+                if not source.is_file():
+                    raise SystemExit(f'缺内置单字码表：{source}')
+                files[resources / 'data/generated/schemes' / scheme / name] = source
     return files
 
 

@@ -26,8 +26,7 @@ use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
 use objc2_foundation::{NSProcessInfo, NSRect, NSString};
 use yima_core::{
     Candidate, CandidateKind, Cell, CloudWord, EmojiTable, Engine, FuzzyRules, Language, ModeKeys,
-    NoGlossFiller, NoInputLogger, NoPredictor, NoTranslator, Prediction, Sense, TelexComposer,
-    Translation, Translator,
+    NoInputLogger, NoTranslator, Prediction, Sense, TelexComposer, Translation, Translator,
 };
 use yima_dictionary::{Dictionary, WordList};
 use yima_learning::{FrequencyLearner, InputLog, PanelUsage, UsageStats, VocabularyBook};
@@ -40,9 +39,7 @@ use yima_platform::{
     LayoutMode, LocalModelConfig, LogLevel, Modifiers, PAGE_KEY_OPTIONS, PageKeys, PreeditMode,
     QuickSelectKeys, Scheme, ShortcutConfig, UpdateChannel,
 };
-use yima_predict::{
-    API_USAGE_FILE, CloudGlossFiller, CloudPredictor, ConnectionTest, PredictConfig, PredictError,
-};
+use yima_predict::{API_USAGE_FILE, ConnectionTest, PredictConfig, PredictError};
 use yima_translate::{
     DOWNLOADED_DIR, Glossary, LayeredTranslator, LevelTable, PersonalGlossary, downloaded_glossary,
 };

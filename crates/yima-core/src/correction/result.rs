@@ -25,6 +25,7 @@ impl Correction {
     /// `consumed` 是上屏消耗掉的纠正后字母数：没吃到编辑处的上屏不算接受了纠正。
     pub fn typo_pair(&self, consumed: usize) -> Option<(String, String)> {
         let at = match self.edit {
+            Edit::WholeRule { .. } => return None,
             Edit::Substitute { index, .. }
             | Edit::Insert { index }
             | Edit::Transpose { index, .. } => index,
@@ -56,6 +57,12 @@ impl Correction {
     /// `nihooma` → `ni'h` + ~~o~~ + `ao'ma`。
     pub fn marked_segments(&self) -> Vec<MarkedSegment> {
         let display = self.segmentation.spelled();
+        if matches!(self.edit, Edit::WholeRule { .. }) {
+            return vec![
+                MarkedSegment::new(self.original.clone(), MarkedKind::Corrected),
+                MarkedSegment::new(display, MarkedKind::Typed),
+            ];
+        }
         let Some((at, struck)) = self.edit.struck() else {
             return vec![MarkedSegment::new(display, MarkedKind::Typed)];
         };

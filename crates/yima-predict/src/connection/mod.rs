@@ -5,3 +5,6 @@ mod test;
 
 pub use report::ConnectionReport;
 pub use test::ConnectionTest;
+
+#[cfg(test)]
+mod tests;

@@ -1,7 +1,7 @@
 //! 配置热加载记的状态。
 
 use std::path::PathBuf;
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::{Arc, atomic::AtomicBool, mpsc};
 use std::time::{Instant, SystemTime};
 
 use yima_core::Language;
@@ -31,16 +31,15 @@ pub struct DataDirs {
     pub bundled_schemes: Option<PathBuf>,
 }
 
-type SymbolFiles = [Option<(Option<SystemTime>, u64)>; 2];
+type SymbolFiles = Option<yima_core::SymbolFileSnapshot>;
 
 impl DataDirs {
     /// 符号表在 schemes 根下，辅码扫描只遍历各方案子目录。
     pub(super) fn symbol_snapshot(&self) -> SymbolFiles {
-        [yima_core::SYMBOLS_BIN_FILE, "symbols.yaml"].map(|name| {
-            let path = self.user.as_ref()?.root().join("schemes").join(name);
-            let meta = std::fs::metadata(path).ok()?;
-            Some((meta.modified().ok(), meta.len()))
-        })
+        let user = self.user.as_ref()?;
+        Some(yima_core::symbol_file_snapshot(
+            &user.root().join("schemes"),
+        ))
     }
 
     /// 辅码码表从哪几处找。
@@ -82,7 +81,12 @@ impl DataDirs {
     pub(super) fn code_word_snapshot(&self) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
         self.user
             .as_ref()
-            .map(|user| code_schemes::words_snapshot(&code_schemes::user_words_dir(&user.custom())))
+            .map(|user| {
+                let root = user.custom();
+                let mut files = code_schemes::words_snapshot(&code_schemes::user_words_dir(&root));
+                files.extend(code_schemes::single_table_snapshot(&root));
+                files
+            })
             .unwrap_or_default()
     }
 
@@ -122,7 +126,14 @@ pub(crate) struct ConfigReload {
 
     pub(super) symbol_files: SymbolFiles,
 
+    /// A single read of the symbol files is allowed in flight.
+    pub(super) symbol_probe: Option<mpsc::Receiver<SymbolFiles>>,
+
     /// 上次看到的形码词库快照：变了就按当前配置重装形码方案。
+    pub(super) shortcode_scope: String,
+
+    pub(super) shortcode_stamp: Option<yima_core::ShortcodeStamp>,
+
     pub(super) code_word_files: Vec<(PathBuf, Option<SystemTime>, u64)>,
 
     /// 上次看到的 mtime。
@@ -159,6 +170,10 @@ pub(crate) struct ConfigReload {
 
     /// 当前是否挂载了方案级 `dicts` 附加词库：切换方案或配置改动时用于还原基础附加词库。
     pub(in crate::dispatch) scheme_dicts_active: bool,
+    pub(in crate::dispatch) scheme_dict_sources: Vec<PathBuf>,
+    pub(in crate::dispatch) scheme_dict_snapshot: Option<Vec<Option<u64>>>,
+    pub(in crate::dispatch) scheme_dict_scan: Option<std::sync::mpsc::Receiver<Vec<Option<u64>>>>,
+    pub(super) last_scheme_dict_scan: Instant,
 }
 
 impl ConfigReload {

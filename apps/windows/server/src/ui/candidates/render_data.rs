@@ -25,6 +25,8 @@ pub(crate) struct RenderData {
 
     /// 高亮行下标（页内）。
     pub(super) highlight: usize,
+    pub(super) phrase_aux_index: Option<usize>,
+    pub(super) phrase_aux_prefix_scalars: usize,
 
     /// 页码，只有多页时有。
     pub(super) footer: Option<String>,
@@ -74,6 +76,8 @@ impl RenderData {
             cursor: 0,
             rows: Vec::new(),
             highlight: usize::MAX,
+            phrase_aux_index: None,
+            phrase_aux_prefix_scalars: 0,
             footer: None,
             pages_around: (false, false),
             sentence: None,
@@ -126,8 +130,7 @@ impl RenderData {
                     reranked,
                 );
                 let mut diff = frame.differs.get(i).cloned().unwrap_or_default();
-                let prefix_shift = if !marker.trim().is_empty()
-                    && frame.marker_position == "prefix"
+                let prefix_shift = if !marker.trim().is_empty() && frame.marker_position == "prefix"
                 {
                     marker.trim().len() + 1
                 } else {
@@ -151,14 +154,38 @@ impl RenderData {
             })
             .collect();
         self.highlight = frame.highlight;
-        self.footer =
-            (frame.page_count > 1).then(|| format!("{}/{}", frame.page + 1, frame.page_count));
-        self.pages_around = (frame.page > 0, frame.page + 1 < frame.page_count);
-        self.sentence = frame.sentence.clone();
-        self.notice = frame
-            .notice
-            .clone()
-            .or_else(|| frame.tip.as_ref().map(|t| format!("💡 {t}")));
+        self.phrase_aux_index = frame
+            .phrase_aux_index
+            .filter(|_| frame.windows_candidate_window_visible());
+        self.phrase_aux_prefix_scalars = if frame.marker_position == "prefix" {
+            frame
+                .markers
+                .get(frame.highlight)
+                .map(|raw| row::decode_marker(raw).0.trim())
+                .filter(|marker| !marker.is_empty())
+                .map_or(0, |marker| marker.chars().count() + 1)
+        } else {
+            0
+        };
+        self.footer = (frame.windows_candidate_chrome() && frame.page_count > 1)
+            .then(|| format!("{}/{}", frame.page + 1, frame.page_count));
+        self.pages_around = if frame.windows_candidate_chrome() {
+            (frame.page > 0, frame.page + 1 < frame.page_count)
+        } else {
+            (false, false)
+        };
+        self.sentence = frame
+            .windows_candidate_chrome()
+            .then(|| frame.sentence.clone())
+            .flatten();
+        self.notice = if frame.windows_candidate_chrome() {
+            frame
+                .notice
+                .clone()
+                .or_else(|| frame.tip.as_ref().map(|t| format!("💡 {t}")))
+        } else {
+            None
+        };
     }
 
     /// 渲染器要的帧。提示（删了什么词）在渲染器里画在拼音行右侧，与 macOS 一致。
@@ -273,7 +300,37 @@ mod tests {
         let mut data = super::RenderData::empty(theme);
         data.set(&f, Mode::default());
         let rendered = data.render_frame();
-        assert_eq!(rendered.rows[0].annotation, vec![("✦".to_owned(), Tone::Faint)]);
+        assert_eq!(
+            rendered.rows[0].annotation,
+            vec![("✦".to_owned(), Tone::Faint)]
+        );
         assert!(rendered.rows[1].annotation.is_empty());
+    }
+    #[test]
+    fn embedded_hides_pagination_and_other_chrome_without_renaming_candidates() {
+        use std::rc::Rc;
+        use yima_core::{Candidate, CandidateKind};
+        use yima_render::Mode;
+        let mut f = frame(PreeditMode::Embedded);
+        f.page = 1;
+        f.page_count = 3;
+        f.notice = Some("tip".into());
+        f.sentence = Some("sentence".into());
+        f.candidates.items.push(Candidate {
+            text: "泥".into(),
+            kind: CandidateKind::Chinese,
+            syllables: Vec::new(),
+            reading: None,
+            translation: None,
+            aux_code: None,
+        });
+        let theme = Rc::new(super::super::theme::Theme::new(96, false));
+        let mut data = super::RenderData::empty(theme);
+        data.set(&f, Mode::default());
+        let rendered = data.render_frame();
+        assert_eq!(rendered.rows.len(), 1);
+        assert!(rendered.preedit.is_none());
+        assert!(rendered.footer.is_none() && !rendered.previous_page && !rendered.next_page);
+        assert!(rendered.status.is_none() && rendered.sentence.is_none());
     }
 }

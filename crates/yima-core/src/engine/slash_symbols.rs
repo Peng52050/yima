@@ -42,23 +42,10 @@ impl Default for SymbolGuide {
 
 impl SymbolGuide {
     pub(super) fn load_dir(schemes_dir: &Path) -> Self {
-        let bin = schemes_dir.join(SYMBOLS_BIN_FILE);
-        if let Some(guide) = Self::load_bin(&bin) {
-            return guide;
-        }
-        let yaml = schemes_dir.join("symbols.yaml");
-        if matches!(bin.try_exists(), Ok(false)) && matches!(yaml.try_exists(), Ok(false)) {
-            return Self::parse(BASIC_SYMBOLS);
-        }
-        Self::load(&yaml)
+        super::symbol_files::load_dir(schemes_dir)
     }
 
-    pub(super) fn load_bin(path: &Path) -> Option<Self> {
-        const MAX_SYMBOLS_BIN_BYTES: u64 = 16 * 1024 * 1024;
-        if std::fs::metadata(path).ok()?.len() > MAX_SYMBOLS_BIN_BYTES {
-            return None;
-        }
-        let bytes = std::fs::read(path).ok()?;
+    pub(super) fn decode_bin(bytes: &[u8]) -> Option<Self> {
         if bytes.len() < 12 || &bytes[..8] != SYMBOLS_BIN_MAGIC {
             return None;
         }
@@ -75,7 +62,9 @@ impl SymbolGuide {
             if pos + klen + 2 > bytes.len() {
                 return None;
             }
-            let key = std::str::from_utf8(&bytes[pos..pos + klen]).ok()?.to_owned();
+            let key = std::str::from_utf8(&bytes[pos..pos + klen])
+                .ok()?
+                .to_owned();
             pos += klen;
             let vcount = u16::from_le_bytes(bytes[pos..pos + 2].try_into().ok()?) as usize;
             pos += 2;
@@ -92,10 +81,23 @@ impl SymbolGuide {
                 if pos + vlen > bytes.len() {
                     return None;
                 }
-                vals.push(std::str::from_utf8(&bytes[pos..pos + vlen]).ok()?.to_owned());
+                vals.push(
+                    std::str::from_utf8(&bytes[pos..pos + vlen])
+                        .ok()?
+                        .to_owned(),
+                );
                 pos += vlen;
             }
-            entries.insert(key, vals);
+            if key.is_empty()
+                || vals.is_empty()
+                || vals.iter().any(String::is_empty)
+                || entries.insert(key, vals).is_some()
+            {
+                return None;
+            }
+        }
+        if pos != bytes.len() || entries.is_empty() {
+            return None;
         }
         Some(Self {
             entries,
@@ -103,24 +105,23 @@ impl SymbolGuide {
         })
     }
 
-    pub(super) fn save_bin(&self, dst: &Path) -> std::io::Result<usize> {
+    pub(super) fn encode_bin(&self) -> std::io::Result<Vec<u8>> {
         let mut buf = Vec::with_capacity(4096);
         buf.extend_from_slice(SYMBOLS_BIN_MAGIC);
         buf.extend_from_slice(&(self.entries.len() as u32).to_le_bytes());
         for (key, vals) in &self.entries {
-            let klen = key.floor_char_boundary(key.len().min(u16::MAX as usize));
-            buf.extend_from_slice(&(klen as u16).to_le_bytes());
-            buf.extend_from_slice(&key.as_bytes()[..klen]);
-            let vcount = vals.len().min(u16::MAX as usize) as u16;
+            let klen = u16::try_from(key.len()).map_err(|_| oversized_entry())?;
+            buf.extend_from_slice(&klen.to_le_bytes());
+            buf.extend_from_slice(key.as_bytes());
+            let vcount = u16::try_from(vals.len()).map_err(|_| oversized_entry())?;
             buf.extend_from_slice(&vcount.to_le_bytes());
-            for v in vals.iter().take(vcount as usize) {
-                let vlen = v.floor_char_boundary(v.len().min(u16::MAX as usize));
-                buf.extend_from_slice(&(vlen as u16).to_le_bytes());
-                buf.extend_from_slice(&v.as_bytes()[..vlen]);
+            for v in vals {
+                let vlen = u16::try_from(v.len()).map_err(|_| oversized_entry())?;
+                buf.extend_from_slice(&vlen.to_le_bytes());
+                buf.extend_from_slice(v.as_bytes());
             }
         }
-        crate::storage::write_atomic(dst, |w| std::io::Write::write_all(w, &buf))?;
-        Ok(self.entries.len())
+        Ok(buf)
     }
 
     pub(super) fn load(path: &Path) -> Self {
@@ -146,14 +147,17 @@ impl SymbolGuide {
                     if !code.is_empty() {
                         let val = rhs.trim();
                         let mut items = Vec::new();
-                        if let Some(inner) = val.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                        if let Some(inner) = val.strip_prefix('[').and_then(|s| s.strip_suffix(']'))
+                        {
                             for part in inner.split(',') {
                                 let sym = part.trim().trim_matches(|c| c == '\'' || c == '"');
                                 if !sym.is_empty() {
                                     items.push(sym.to_owned());
                                 }
                             }
-                        } else if let Some(obj) = val.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+                        } else if let Some(obj) =
+                            val.strip_prefix('{').and_then(|s| s.strip_suffix('}'))
+                        {
                             // 兼容万象超级符号库成对包裹与提交模板：`{ pair: ['（', '）'] }` / `{ commit: '…' }`
                             if let Some((_, pair_rhs)) = obj.split_once("pair:")
                                 && let Some(inner) = pair_rhs
@@ -179,7 +183,7 @@ impl SymbolGuide {
                                     items.push(sym.to_owned());
                                 }
                             }
-                        } else {
+                        } else if !val.starts_with(['[', '{']) {
                             let sym = val.trim_matches(|c| c == '\'' || c == '"');
                             if !sym.is_empty() {
                                 items.push(sym.to_owned());
@@ -213,6 +217,18 @@ impl SymbolGuide {
             entries,
             trigger: Some('/'),
         }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(super) fn builtin() -> Self {
+        Self::parse(BASIC_SYMBOLS)
     }
 
     pub(super) fn set_trigger(&mut self, trigger: Option<char>) {
@@ -359,6 +375,13 @@ impl SemicolonPhrases {
     }
 }
 
+fn oversized_entry() -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        "symbol table entry too large",
+    )
+}
+
 fn make_candidate(text: &str, code: Option<String>) -> Candidate {
     Candidate {
         text: text.to_owned(),
@@ -438,19 +461,6 @@ pub(super) fn query_runv(keys: &str) -> Option<Vec<Candidate>> {
     Some(items)
 }
 
-/// 将用户选择的符号表文件（`.yaml` / `.yml` / `.txt`）编译为二进制文件写入 `dst`（通常为 `user/schemes/symbols.ymsym`），返回导入条目数。
-pub fn compile_symbols_to_bin(src: &Path, dst: &Path) -> std::io::Result<usize> {
-    let text = std::fs::read_to_string(src)?;
-    let guide = SymbolGuide::parse(&text);
-    if guide.entries.is_empty() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "未在文件中解析到有效符号条目（支持 Rime symbols.yaml 或制表符分隔文本）",
-        ));
-    }
-    guide.save_bin(dst)
-}
-
 impl Engine {
     /// 载入 `user/schemes/pinyin_phrase.txt` 中的 `;` 引导词库。
     pub fn with_semicolon_phrases(mut self, path: &Path) -> Self {
@@ -508,12 +518,7 @@ impl Engine {
         self.has_symbol_guide() && self.symbol_guide.is_active(self.composition.scope())
     }
 
-    pub(super) fn query_symbol_guide(
-        &self,
-        keys: &str,
-        rest: String,
-        start: Instant,
-    ) -> Query {
+    pub(super) fn query_symbol_guide(&self, keys: &str, rest: String, start: Instant) -> Query {
         let items = self.symbol_guide.lookup(keys);
         self.build_shortcut_query(keys, rest, items, start)
     }
@@ -561,6 +566,20 @@ impl Engine {
         start: Instant,
     ) -> Query {
         self.build_shortcut_query(keys, rest, items, start)
+    }
+
+    pub(super) fn query_rime_punctuation_choices(
+        &self,
+        keys: &str,
+        rest: String,
+        start: Instant,
+    ) -> Option<Query> {
+        let items = self
+            .rime_choices()?
+            .iter()
+            .map(|text| make_candidate(text, None))
+            .collect();
+        Some(self.build_shortcut_query(keys, rest, items, start))
     }
 
     fn build_shortcut_query(

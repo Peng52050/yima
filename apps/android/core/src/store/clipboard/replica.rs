@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
 use yima_clipboard_sync::record::content_id;
 use yima_clipboard_sync::{Record, RecordKind, Replica, Stamp, SyncError};
 use yima_learning::{ClipboardEntry, ClipboardHistory, MAX_CLIPBOARD_TEXT_CHARS};
-use serde::{Deserialize, Serialize};
 
 use super::LOCK;
 

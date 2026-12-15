@@ -344,8 +344,7 @@ impl Host {
             panel: None,
             keyboard,
             reversed: false,
-            keep_annotation_line: self.engine.learning_language()
-                != yima_core::Language::Chinese,
+            keep_annotation_line: self.engine.learning_language() != yima_core::Language::Chinese,
         };
         self.window.show(frame, self.anchor);
     }

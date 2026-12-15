@@ -29,7 +29,7 @@ impl Engine {
         hits
     }
 
-    /// 形码方案（五笔）的候选：编码打全的词排在同前缀的更长编码词前面，其余按词频与上下文。
+    /// 纯形码候选：编码打全的词排在同前缀的更长编码词前面，组内保持码表顺序。
     ///
     /// 拼音那一套在这里都不成立：编码不需要切分，没有简拼与模糊音，一处编辑的拼写纠错更不适用，
     /// 整句转换、中英混输与神经重排也没有可以展开的东西。反过来，译词标注、生词记录、输入日志、
@@ -112,13 +112,19 @@ impl Engine {
 
         let start = Instant::now();
         let log_total = (table.total_frequency() as f64).max(1.0).ln();
-        let hits = self.code_hits(keys, MAX_CANDIDATES);
-        let single_letter_order = (keys.len() == 1).then(|| {
+        let mut hits = self.code_hits(keys, MAX_CANDIDATES);
+        let fixed_order = self.uses_shape_only();
+        let single_letter_order = (!fixed_order && keys.len() == 1).then(|| {
             hits.iter()
                 .filter(|hit| hit.exact)
                 .map(|hit| hit.text.to_owned())
                 .collect::<Vec<_>>()
         });
+        if fixed_order {
+            // 基表先于个人表。同组保持各表查找顺序，不让学习或语言模型改动按键上屏。
+            hits.sort_by_key(|hit| !hit.exact);
+            hits.truncate(MAX_CANDIDATES);
+        }
         let mut scored: Vec<Scored<'_>> = hits
             .into_iter()
             .map(|hit| Scored {
@@ -127,7 +133,11 @@ impl Engine {
                 full_last: true,
                 coverage: keys.len(),
                 abbreviated: 0,
-                weight: self.learner.weight(hit.text),
+                weight: if fixed_order {
+                    0
+                } else {
+                    self.learner.weight(hit.text)
+                },
                 penalty: 0.0,
                 tone_cost: 0,
                 split: false,
@@ -137,25 +147,27 @@ impl Engine {
 
         // 同一段编码下选过的词优先，再按上下文得分（上一个上屏的词）；词频只在模型不认识时兜底
         let start = Instant::now();
-        let letters = choice_key(keys, keys.len());
-        ranking::rank(&mut scored, MAX_CANDIDATES, |item| {
-            let choice = letters
-                .get(..item.coverage)
-                .map_or(0, |input| self.learner.choice_weight(input, item.hit.text));
-            let log_prob = sentence::transition_log_prob(
-                &*self.language_model,
-                self.personal(),
-                self.chain.context(),
-                item.hit.text,
-                sentence::fallback_log_prob(
+        if !fixed_order {
+            let letters = choice_key(keys, keys.len());
+            ranking::rank(&mut scored, MAX_CANDIDATES, |item| {
+                let choice = letters
+                    .get(..item.coverage)
+                    .map_or(0, |input| self.learner.choice_weight(input, item.hit.text));
+                let log_prob = sentence::transition_log_prob(
+                    &*self.language_model,
+                    self.personal(),
+                    self.chain.context(),
                     item.hit.text,
-                    item.hit.frequency,
-                    item.hit.secondary,
-                    log_total,
-                ),
-            );
-            (choice, log_prob)
-        });
+                    sentence::fallback_log_prob(
+                        item.hit.text,
+                        item.hit.frequency,
+                        item.hit.secondary,
+                        log_total,
+                    ),
+                );
+                (choice, log_prob)
+            });
+        }
         // 一级简码的码表顺序优先于个人选择与上下文排序。
         if let Some(order) = single_letter_order {
             let mut first_level = Vec::with_capacity(order.len());

@@ -21,6 +21,7 @@ mod error;
 mod gloss;
 mod prompt;
 mod reply;
+mod services;
 mod suspension;
 mod usage;
 mod worker;
@@ -34,3 +35,5 @@ pub use gloss::CloudGlossFiller;
 pub use usage::{
     API_USAGE_FILE, API_USAGE_HOURLY_FILE, ApiUsageHour, ApiUsageHours, ApiUsageStats,
 };
+
+pub use services::CloudServices;

@@ -265,8 +265,7 @@ fn english_glossary() -> Option<Glossary> {
         .or_else(|| {
             paths::mac_resources()
                 .into_iter()
-                .map(|dir| dir.join("glossary-zh.qj"))
-                .find(|path| path.is_file())
+                .find_map(|dir| yima_format::find_compatible_file(&dir.join("glossary-zh.qj")))
         })
         .or_else(|| paths::bundled("data/generated/glossary-zh.qj"))?;
     Glossary::from_path(Language::Chinese, &path)

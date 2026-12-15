@@ -4,6 +4,7 @@
 //! 内部全用像素：主题里的点数进来先乘缩放倍数。
 
 mod build;
+mod cue;
 mod decorations;
 mod hit;
 mod keyboard;
@@ -28,6 +29,7 @@ use crate::theme::file::MaterialAppearance;
 
 use build::Builder;
 
+pub use cue::CharacterCue;
 pub use hit::{HitRegion, HitTarget, PanelHit, PreeditHit};
 pub use menu::MenuStyle;
 pub use rendered::Rendered;
@@ -152,6 +154,18 @@ impl Renderer {
         self.render_at(frame, layout, theme, scale, Instant::now())
     }
 
+    /// 同 [`Self::render`]，并可按可见候选和字符位置叠加不依赖颜色的单字标记。
+    pub fn render_with_character_cue(
+        &mut self,
+        frame: &Frame,
+        layout: Layout,
+        theme: &Theme,
+        scale: f32,
+        cue: Option<CharacterCue>,
+    ) -> Result<Rendered, RenderError> {
+        self.render_candidate_at(frame, layout, theme, scale, Instant::now(), cue)
+    }
+
     /// 同 [`Self::render`]，时间由调用方给（测试用固定时刻）。
     pub fn render_at(
         &mut self,
@@ -160,6 +174,18 @@ impl Renderer {
         theme: &Theme,
         scale: f32,
         now: Instant,
+    ) -> Result<Rendered, RenderError> {
+        self.render_candidate_at(frame, layout, theme, scale, now, None)
+    }
+
+    fn render_candidate_at(
+        &mut self,
+        frame: &Frame,
+        layout: Layout,
+        theme: &Theme,
+        scale: f32,
+        now: Instant,
+        cue: Option<CharacterCue>,
     ) -> Result<Rendered, RenderError> {
         self.follow_locale(&frame.mode.locale);
         self.text().use_families(theme.families());
@@ -180,6 +206,8 @@ impl Renderer {
             sense_nodes: Vec::new(),
             action_nodes: Vec::new(),
             preedit_node: None,
+            cue_target: cue.and_then(|cue| cue::CueTarget::from_frame(frame, cue)),
+            cue_glyph: None,
             material_root: material.map(|spec| spec.tint.clone()),
             material_corner: theme.corner_radius().or(self.material_corner),
             root_radius: 0.0,
@@ -194,7 +222,13 @@ impl Renderer {
             actions: builder.action_nodes,
         };
         let preedit_node = builder.preedit_node;
-        let content = scene.layout(root, self.stage.text())?;
+        let cue_glyph = builder.cue_glyph;
+        let mut content = scene.layout(root, self.stage.text())?;
+        if let Some(cue) = cue_glyph
+            && cue.append(&mut scene, root, scale)?
+        {
+            content = scene.layout(root, self.stage.text())?;
+        }
         self.hits = hit_regions(&scene, root, &nodes, scale)?;
         self.preedit = match preedit_node {
             Some((node, edges)) => {

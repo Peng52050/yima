@@ -151,6 +151,15 @@ impl Settings {
                 .commit_make_word
                 .map_or_else(String::new, |combo| combo.key_string()),
         );
+        if cfg!(windows) {
+            self.write(
+                "shortcut",
+                "delete_user_code_word",
+                defaults
+                    .delete_user_code_word
+                    .map_or_else(String::new, |combo| combo.key_string()),
+            );
+        }
         let super_tips_defaults = SuperTipsConfig::default();
         self.write(
             "super_tips",
@@ -162,8 +171,16 @@ impl Settings {
         self.write("super_tips", "commit_key", super_tips_defaults.commit_key);
         self.reset_field(FieldId::SuperTipsCommitKey);
         let general_defaults = GeneralConfig::default();
-        self.write("general", "symbol_guide_key", general_defaults.symbol_guide_key);
-        self.write("general", "word_making_key", general_defaults.word_making_key);
+        self.write(
+            "general",
+            "symbol_guide_key",
+            general_defaults.symbol_guide_key,
+        );
+        self.write(
+            "general",
+            "word_making_key",
+            general_defaults.word_making_key,
+        );
         self.recording = None;
     }
 }

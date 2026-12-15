@@ -29,12 +29,21 @@ pub(crate) struct SelectionSession {
     /// 读到非空选区就置「翻译评审进行中」。
     shared: Rc<Shared>,
 
+    /// 编辑回调不能把旧焦点的选区交给新焦点。
+    focus_epoch: u64,
+
     /// 请求标识，回给 Server 对上是哪一次 `RequestSelection`。
     request: u64,
 }
 
 impl ITfEditSession_Impl for SelectionSession_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
+        if !self
+            .shared
+            .privacy_context_current(&self.context, self.focus_epoch)
+        {
+            return Ok(());
+        }
         let (text, rect) = read_selection(&self.context, ec);
         let has_text = !text.trim().is_empty();
         // 发成功再置本地评审态，免得卡在无窗口的评审里。
@@ -62,6 +71,7 @@ pub(crate) fn request_selection(
     let session = SelectionSession {
         context: context.clone(),
         engine,
+        focus_epoch: shared.focus_epoch(),
         shared,
         request,
     };
@@ -73,6 +83,9 @@ fn read_selection(context: &ITfContext, ec: u32) -> (String, ScreenRect) {
     let Some(range) = selection_range(context, ec) else {
         return (String::new(), mouse_screen_rect());
     };
+    if super::surrounding::private_input(context, ec, &range) {
+        return (String::new(), mouse_screen_rect());
+    }
     let rect = anchor_rect(context, ec, &range);
     (range_text(&range, ec), rect)
 }

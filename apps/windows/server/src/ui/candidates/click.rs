@@ -24,6 +24,9 @@ struct Clicks {
     /// 最近一次贴的位图里的点击区域（内容区像素）。
     hits: Vec<HitRegion>,
 
+    /// 这组命中区域由哪一帧生成。
+    generation: u64,
+
     /// 内容区左上角的屏幕坐标（物理像素）。
     origin: (i32, i32),
 
@@ -41,6 +44,7 @@ pub(super) fn install(on_click: CandidateClicks) {
         *clicks.borrow_mut() = Some(Clicks {
             on_click,
             hits: Vec::new(),
+            generation: 0,
             origin: (0, 0),
             wheel: 0,
         });
@@ -48,17 +52,18 @@ pub(super) fn install(on_click: CandidateClicks) {
 }
 
 /// 每次贴位图后换上新的点击区域；GDI 画法与收起时传空。
-pub(super) fn set_hits(hits: Vec<HitRegion>, origin: (i32, i32)) {
+pub(super) fn set_hits(hits: Vec<HitRegion>, origin: (i32, i32), generation: u64) {
     CLICKS.with(|clicks| {
         if let Some(clicks) = clicks.borrow_mut().as_mut() {
             clicks.hits = hits;
+            clicks.generation = generation;
             clicks.origin = origin;
         }
     });
 }
 
 /// 屏幕上这一点落在哪个目标上。
-fn target_at(x: i32, y: i32) -> Option<HitTarget> {
+fn target_at(x: i32, y: i32) -> Option<(u64, HitTarget)> {
     CLICKS.with(|clicks| {
         let clicks = clicks.borrow();
         let clicks = clicks.as_ref()?;
@@ -67,7 +72,7 @@ fn target_at(x: i32, y: i32) -> Option<HitTarget> {
             .hits
             .iter()
             .find(|region| region.contains(x, y))
-            .map(|region| region.target)
+            .map(|region| (clicks.generation, region.target))
     })
 }
 
@@ -92,11 +97,11 @@ pub(super) fn button_down() {
     if unsafe { GetCursorPos(&mut point) }.is_err() {
         return;
     }
-    let Some(target) = target_at(point.x, point.y) else {
+    let Some((generation, target)) = target_at(point.x, point.y) else {
         return;
     };
     tracing::debug!(?target, "点击候选窗口");
-    send(CandidateMouse::Click(target));
+    send(CandidateMouse::DisplayedClick { generation, target });
 }
 
 /// `WM_RBUTTONUP`：右键在候选或译词上就要菜单。
@@ -105,7 +110,7 @@ pub(super) fn right_button_up() {
     if unsafe { GetCursorPos(&mut point) }.is_err() {
         return;
     }
-    let offset = match target_at(point.x, point.y) {
+    let offset = match target_at(point.x, point.y).map(|(_, target)| target) {
         Some(
             HitTarget::Candidate(offset)
             | HitTarget::Translation {

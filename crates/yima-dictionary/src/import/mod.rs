@@ -19,7 +19,9 @@ use yima_format::{Container, Kind, Metadata, qjz};
 use crate::dictionary::Dictionary;
 use crate::error::DictionaryError;
 
-pub use code_words::{code_words_scheme, import_code_words};
+pub use code_words::{
+    CodeWordsDiagnostics, code_words_scheme, import_code_words, import_code_words_with_diagnostics,
+};
 pub use format::is_code_table;
 pub use imported::Imported;
 // `dict-convert wubi` 也读 Rime `.dict.yaml`（形码码表的第二列是编码，转换方式一样），共用这一个解析器
@@ -161,7 +163,8 @@ fn normalize_pinyin_tsv(text: &str) -> String {
 }
 
 fn has_pinyin_tone_mark(s: &str) -> bool {
-    s.chars().any(|c| !c.is_ascii() && strip_tone_char(c).is_some())
+    s.chars()
+        .any(|c| !c.is_ascii() && strip_tone_char(c).is_some())
 }
 
 fn strip_tone_char(c: char) -> Option<char> {

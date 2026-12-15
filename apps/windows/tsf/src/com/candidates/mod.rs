@@ -252,7 +252,7 @@ impl CandidateWindow {
 
     /// 按光标矩形摆位并显示这一帧；空帧收起。
     pub(crate) fn show(&self, frame: &Frame, anchor: RECT) {
-        if frame.is_empty() {
+        if !frame.windows_candidate_window_visible() {
             self.hide();
             return;
         }

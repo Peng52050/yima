@@ -46,7 +46,7 @@ mod menu;
 type EmbeddedFiles = &'static [(&'static str, &'static [u8])];
 
 /// 内置主题：id、源文件与图片，按设置界面列出的顺序；第一个是缺省主题。
-const BUILTINS: [(&str, &str, EmbeddedFiles); 13] = [
+const BUILTINS: [(&str, &str, EmbeddedFiles); 15] = [
     (
         "zhiyi",
         include_str!("../../themes/zhiyi/theme.json"),
@@ -61,11 +61,7 @@ const BUILTINS: [(&str, &str, EmbeddedFiles); 13] = [
             ),
         ],
     ),
-    (
-        "yima",
-        include_str!("../../themes/yima/theme.json"),
-        &[],
-    ),
+    ("yima", include_str!("../../themes/yima/theme.json"), &[]),
     (
         "system-blue",
         include_str!("../../themes/system-blue/theme.json"),
@@ -79,6 +75,16 @@ const BUILTINS: [(&str, &str, EmbeddedFiles); 13] = [
     (
         "sujian",
         include_str!("../../themes/sujian/theme.json"),
+        &[],
+    ),
+    (
+        "high-contrast-light",
+        include_str!("../../themes/high-contrast-light/theme.json"),
+        &[],
+    ),
+    (
+        "high-contrast-dark",
+        include_str!("../../themes/high-contrast-dark/theme.json"),
         &[],
     ),
     ("glass", include_str!("../../themes/glass/theme.json"), &[]),
@@ -590,6 +596,24 @@ impl Theme {
     /// 随主题带的字体文件（已检查在主题目录里）。
     pub fn font_files(&self) -> &[PathBuf] {
         self.assets().fonts()
+    }
+
+    /// 主题归档导入时的严格校验；手动放入的主题仍可按原规则回退缺失资源。
+    pub fn import_problems(&self) -> Vec<String> {
+        let mut problems = validate::problems(&self.file);
+        problems.extend_from_slice(self.assets().problems());
+        for font in self.font_files() {
+            if !bamboo_slip::FontLibrary::is_drawable_file(font) {
+                let name = font.file_name().map_or_else(
+                    || font.display().to_string(),
+                    |name| name.to_string_lossy().into_owned(),
+                );
+                problems.push(format!("font {name}: invalid or unsupported font"));
+            }
+        }
+        problems.sort_unstable();
+        problems.dedup();
+        problems
     }
 
     fn assets(&self) -> &Assets {

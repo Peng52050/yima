@@ -264,9 +264,9 @@ mod tests {
         key(&mut edit, KeyCode::ArrowLeft, Modifiers::default());
         key(&mut edit, KeyCode::ArrowLeft, Modifiers::default());
         key(&mut edit, KeyCode::Backspace, Modifiers::default());
-        assert_eq!(edit.text(), "青ab");
+        assert_eq!(edit.text(), "逸ab");
         key(&mut edit, KeyCode::Delete, Modifiers::default());
-        assert_eq!(edit.text(), "青b");
+        assert_eq!(edit.text(), "逸b");
     }
 
     #[test]

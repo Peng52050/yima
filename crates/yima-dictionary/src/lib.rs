@@ -21,6 +21,7 @@
 #![forbid(unsafe_code)]
 
 mod aux_code_table;
+mod code_boundaries;
 mod code_table;
 mod dictionary;
 mod error;
@@ -33,7 +34,9 @@ mod word_list;
 pub use aux_code_table::{
     AuxCodeLookup, AuxCodeTable, AuxCodeTableImport, AuxCodeTableImportReport, AuxCodeTableInfo,
     WordRules as AuxWordRules, aux_code_table_info, import_aux_code_table,
+    import_character_aux_code_table,
 };
+pub use code_boundaries::{CodeBoundaries, check_code_boundaries};
 pub use code_table::CodeTable;
 pub use dictionary::Dictionary;
 pub use error::DictionaryError;

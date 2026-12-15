@@ -1,7 +1,7 @@
 //! `index.json` 本身：清单格式版本与各个模型。
 
-use yima_download::DownloadError;
 use serde::Deserialize;
+use yima_download::DownloadError;
 
 use super::ModelEntry;
 

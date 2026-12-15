@@ -5,13 +5,47 @@ use yima_platform::code_schemes::WUBI86;
 
 use super::Settings;
 
-#[cfg(not(windows))]
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_args};
 use crate::jobs::download::notify;
 use crate::jobs::import::{CodeTarget, Report};
 use crate::library::{Kind, Library};
 
 impl Settings {
+    pub(super) fn preview_dictionary_removal(&mut self, kind: Kind, stem: &str, downloaded: bool) {
+        self.dictionary_removal = None;
+        match crate::library::removal::Removal::find(kind, stem, downloaded) {
+            Ok(preview) => self.dictionary_removal = Some(preview),
+            Err(error) => self.notice = Some(("dict-removal", error)),
+        }
+    }
+
+    pub(super) fn learned_word_locations(&self) -> String {
+        let Some(dirs) = crate::system::paths::user_dirs() else {
+            return tr("common.no_data_dir").to_owned();
+        };
+        let root = dirs.learning();
+        [
+            "user-words.tsv",
+            "user-code-words.tsv",
+            "user_words.dict.yaml",
+        ]
+        .iter()
+        .map(|name| {
+            let path = root.join(name);
+            let count = crate::library::removal::learned_record_count(&path).map_or_else(
+                |_| tr("library.count_unknown").to_owned(),
+                |n| n.to_string(),
+            );
+            let path = path.display();
+            tr_args(
+                "library.learned_file",
+                &[("path", &path), ("count", &count)],
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+    }
+
     /// 导入的形码词库记给哪套方案：现在选的形码方案，没开形码就是 86 五笔。
     pub(super) fn code_target(&self) -> CodeTarget {
         let id = self

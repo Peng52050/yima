@@ -1,9 +1,7 @@
 //! `Learner` trait 的实现：Engine 上屏 / 撤销 / 删候选时调进来的记账。
 
 use super::decay::Decay;
-use super::{
-    FrequencyLearner, MAX_CHOICE_ENTRIES, MAX_DEMOTION, PROFILE_NGRAM_FILES, RAW_MARK,
-};
+use super::{FrequencyLearner, MAX_CHOICE_ENTRIES, MAX_DEMOTION, PROFILE_NGRAM_FILES, RAW_MARK};
 use foldhash::HashMap;
 use yima_core::sentence::{Context, UserNgram};
 use yima_core::{AppProfile, Candidate, Forgotten, Learner};
@@ -53,6 +51,16 @@ fn lookup_choice(choices: &HashMap<String, HashMap<String, u32>>, key: &str, tex
 impl Learner for FrequencyLearner {
     fn set_app_profile(&mut self, profile: AppProfile) {
         self.active_profile = profile;
+        self.tick();
+    }
+
+    fn set_scene_global_fallback(&mut self, enabled: bool) -> bool {
+        let previous = self.scene_global_fallback;
+        if enabled {
+            self.load_pooled_ngram();
+        }
+        self.scene_global_fallback = enabled && self.pooled_ngram_loaded;
+        previous != self.scene_global_fallback
     }
 
     fn record(&mut self, candidate: &Candidate) {
@@ -124,24 +132,26 @@ impl Learner for FrequencyLearner {
     }
 
     fn unrecord_transition(&mut self, context: Context<'_>, word: &str, times: u32) {
-        self.ngram.unrecord(context, word, times);
-        self.ngram_dirty = true;
-        if let Some(idx) = self.active_profile.bucket_index() {
-            self.profile_ngrams[idx].unrecord(context, word, times);
-            self.profile_ngram_dirty[idx] = true;
+        self.tick();
+        if self.scene_global_fallback {
+            self.ngram.unrecord(context, word, times);
+            self.ngram_dirty = true;
         }
+        let idx = self.scene_index();
+        self.profile_ngram_dirty[idx] |=
+            self.profile_ngrams[idx].change(context, word, -f64::from(times));
     }
 
     fn forget_pair(&mut self, previous: &str, word: &str) -> bool {
-        let mut removed = self.ngram.forget_pair(previous, word) > 0;
-        self.ngram_dirty |= removed;
-        for idx in 0..self.profile_ngrams.len() {
-            if self.profile_ngrams[idx].forget_pair(previous, word) > 0 {
-                self.profile_ngram_dirty[idx] = true;
-                removed = true;
-            }
+        let idx = self.scene_index();
+        let local = self.profile_ngrams[idx].forget_pair(previous, word);
+        self.profile_ngram_dirty[idx] |= local;
+        if !self.scene_global_fallback {
+            return local;
         }
-        removed
+        let global = self.ngram.forget_pair(previous, word) > 0;
+        self.ngram_dirty |= global;
+        local || global
     }
 
     fn raw_count(&self, input: &str) -> u32 {
@@ -173,6 +183,32 @@ impl Learner for FrequencyLearner {
         self.code_words.table(scheme)
     }
 
+    fn remove_user_code_word_exact(
+        &mut self,
+        scheme: &str,
+        text: &str,
+        code: &str,
+    ) -> std::io::Result<Option<Box<dyn std::any::Any + Send>>> {
+        let Some(target) = self.code_word_deletion(scheme, text, code) else {
+            return Ok(None);
+        };
+        self.apply_code_word_edit(&target)
+            .map(|receipt| receipt.map(|edit| Box::new(edit) as Box<dyn std::any::Any + Send>))
+            .map_err(std::io::Error::other)
+    }
+
+    fn restore_user_code_word_exact(
+        &mut self,
+        receipt: &(dyn std::any::Any + Send),
+    ) -> std::io::Result<bool> {
+        let Some(receipt) = receipt.downcast_ref::<super::CodeWordEdit>() else {
+            return Ok(false);
+        };
+        self.apply_code_word_edit(receipt)
+            .map(|result| result.is_none())
+            .map_err(std::io::Error::other)
+    }
+
     fn learn_english(&mut self, word: &str) {
         if word.is_empty() {
             return;
@@ -200,22 +236,20 @@ impl Learner for FrequencyLearner {
         if word.is_empty() || times == 0 {
             return;
         }
-        self.ngram.record_times(context, word, times);
-        self.ngram_dirty = true;
-        if let Some(idx) = self.active_profile.bucket_index() {
-            self.profile_ngrams[idx].record_times(context, word, times);
-            self.profile_ngram_dirty[idx] = true;
+        self.tick();
+        if self.scene_global_fallback {
+            self.ngram.record_times(context, word, times);
+            self.ngram_dirty = true;
         }
-        tracing::debug!(?context, profile = self.active_profile.key(), word, times, "记录词转移");
+        let idx = self.scene_index();
+        self.profile_ngram_dirty[idx] |=
+            self.profile_ngrams[idx].change(context, word, f64::from(times));
     }
 
     fn user_ngram(&self) -> Option<&UserNgram> {
-        if let Some(idx) = self.active_profile.bucket_index()
-            && !self.profile_ngrams[idx].is_empty()
-        {
-            return Some(&self.profile_ngrams[idx]);
-        }
-        (!self.ngram.is_empty()).then_some(&self.ngram)
+        self.profile_ngrams[self.scene_index()].model().or_else(|| {
+            (self.scene_global_fallback && !self.ngram.is_empty()).then_some(&self.ngram)
+        })
     }
 
     fn record_typo(&mut self, typed: &str, intended: &str) {
@@ -288,7 +322,12 @@ impl Learner for FrequencyLearner {
         for input in emptied {
             self.choices.remove(&input);
         }
-        if self.ngram.forget_word(text) > 0 {
+        let idx = self.scene_index();
+        if self.profile_ngrams[idx].forget_word(text) {
+            forgotten.learning = true;
+            self.profile_ngram_dirty[idx] = true;
+        }
+        if self.scene_global_fallback && self.ngram.forget_word(text) > 0 {
             forgotten.learning = true;
             self.ngram_dirty = true;
         }
@@ -392,7 +431,7 @@ impl Learner for FrequencyLearner {
             if self.profile_ngram_dirty[idx] {
                 let p = path.with_file_name(file);
                 let data = self.profile_ngrams[idx].to_tsv();
-                match yima_core::storage::write_atomic(&p, |f| {
+                match yima_core::storage::write_atomic_private_strict(&p, |f| {
                     std::io::Write::write_all(f, data.as_bytes())
                 }) {
                     Ok(()) => {

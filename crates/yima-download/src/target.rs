@@ -19,12 +19,17 @@ pub struct Target {
 impl Target {
     /// 下载用的临时目录，放在装到的目录旁边（同一个盘，装的时候改名就行）；点开头，扫词库的不会看见。
     ///
-    /// 名字只取标签的哈希：标签来自远端清单，直接拼进路径时 `../..` 会把工作目录指到下载目录外面
-    /// （`run` 一进来就 `remove_dir_all`）。哈希是稳定的，同一个标签每次落到同一个目录。
+    /// 同标签装到不同目录时不共用分片；标签也不会直接进入路径。
     pub(crate) fn work_dir(&self, downloads: &Path) -> PathBuf {
+        let destination = self.install.target(downloads);
+        let name = destination
+            .file_name()
+            .and_then(|part| part.to_str())
+            .unwrap_or("");
+        let key = format!("{}\0{}", name.to_ascii_lowercase(), self.tag);
         self.install
             .parent(downloads)
-            .join(format!(".download-{:016x}", short_hash(&self.tag)))
+            .join(format!(".download-{:016x}", short_hash(&key)))
     }
 }
 

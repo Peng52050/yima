@@ -18,6 +18,8 @@ impl Engine {
     pub fn set_aux_codes(&mut self, tables: Vec<Arc<dyn AuxCodeLookup>>) {
         self.aux_codes = tables;
         self.aux_code = None;
+        self.phrase_aux = None;
+        self.cancel_rescoring();
         self.forget_span_cache();
     }
 
@@ -28,11 +30,15 @@ impl Engine {
     /// 换辅码触发键（配置项 `[general] aux_code_key`）。非法的键（含当前翻页键 `page_keys`，
     /// 配置项 `[general] page_keys`）退回缺省 `;`。
     pub fn set_aux_code_key(&mut self, key: char, page_keys: (char, char)) {
-        self.aux_code_key = if is_valid_aux_code_key(key, page_keys) {
+        let next = if is_valid_aux_code_key(key, page_keys) {
             key
         } else {
             DEFAULT_AUX_CODE_KEY
         };
+        if self.aux_code_key != next {
+            self.clear_aux();
+            self.aux_code_key = next;
+        }
     }
 
     /// 换辅码输入模式（配置项 `[general] aux_code_mode`，缺省引导键模式）。
@@ -40,6 +46,8 @@ impl Engine {
         if self.aux_mode != mode {
             self.aux_mode = mode;
             self.aux_code = None;
+            self.phrase_aux = None;
+            self.cancel_rescoring();
             self.forget_span_cache();
         }
     }
@@ -57,6 +65,7 @@ impl Engine {
         };
         if self.aux_gather_key != next {
             self.aux_gather_key = next;
+            self.cancel_rescoring();
             self.forget_span_cache();
         }
     }
@@ -77,7 +86,9 @@ impl Engine {
             self.aux_enabled = enabled;
             if !enabled {
                 self.aux_code = None;
+                self.phrase_aux = None;
             }
+            self.cancel_rescoring();
             self.forget_span_cache();
         }
     }

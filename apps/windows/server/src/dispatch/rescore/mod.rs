@@ -91,9 +91,19 @@ impl Router {
             .set_choice_tier(self.applied_model.zhiyi_tier.resolve(on_battery, low_power));
     }
 
+    /// 纯形码不加载模型；切换回支持模型的方案时按设置恢复。
+    pub(super) fn sync_scheme_local_model(&mut self) {
+        if self.engine.uses_shape_only() {
+            self.unload_local_model();
+        } else if self.applied_model.enabled {
+            self.load_local_model();
+        }
+    }
+
     /// 在后台线程加载选的模型；没有模型文件就什么都不做。
     fn load_local_model(&mut self) {
-        if self.model_loader.is_some()
+        if self.engine.uses_shape_only()
+            || self.model_loader.is_some()
             || self.engine.has_sentence_scorer()
             || self.engine.has_choice_model()
         {
@@ -154,12 +164,13 @@ impl Router {
     /// 组句结束：什么都不等了；应用前文也作废（下一段组句 DLL 会再送）。
     pub(super) fn stop_rescoring(&mut self) {
         self.rescore.stop();
+        self.engine.cancel_rescoring();
         self.apply_choice_tier();
         self.surrounding_before.clear();
         self.engine.set_rescoring_context(None);
     }
 
-    /// 按 `[model] max_context_chars` 裁剪传给本地模型的前文（云联想仍保留完整 `surrounding_before`）。
+    /// 按 `[model] max_context_chars` 裁剪传给本地模型的前文（不传给云联想）。
     fn rescoring_context_for(&self, text: &str) -> Option<String> {
         let limit = self.applied_model.max_context_chars;
         if limit == 0 {
@@ -184,8 +195,6 @@ impl Router {
             // 查一次只为按新前文重新记下要打分的文本，候选顺序此刻不变
             let _ = self.engine.query();
             self.schedule_rescoring();
-            // 云联想也在等这份前文：带着新上下文重发，作废在飞的空上下文请求（worker 端有防抖）
-            self.refresh_prediction();
         }
     }
 
@@ -227,8 +236,15 @@ impl Router {
 
     /// 防抖 / 停顿到点就发请求；在等结果就收一次，收到了重查并重画当前页。
     fn advance_rescoring(&mut self) {
-        if self.engine.composition().is_empty() || self.translation.is_some() {
+        if self.engine.composition().is_empty()
+            || self.translation.is_some()
+            || self.engine.is_private()
+            || self.engine.uses_shape_only()
+            || self.navigated
+            || self.highlight >= self.config.page_size
+        {
             self.rescore.stop();
+            self.engine.cancel_rescoring();
             self.apply_choice_tier();
             return;
         }

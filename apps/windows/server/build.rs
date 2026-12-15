@@ -34,7 +34,12 @@ fn embed_icon() {
     println!("cargo:rerun-if-changed={ICON}");
     println!("cargo:rerun-if-changed=../scripts/embed_ico_coff.rs");
     let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
-    if target_env != "gnu" && winresource::WindowsResource::new().set_icon(ICON).compile().is_ok() {
+    if target_env != "gnu"
+        && winresource::WindowsResource::new()
+            .set_icon(ICON)
+            .compile()
+            .is_ok()
+    {
         return;
     }
     if let Err(error) = coff_icon::embed_ico_fallback(std::path::Path::new(ICON)) {

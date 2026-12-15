@@ -1,3 +1,5 @@
+mod aged_ngram;
+mod code_word_edit;
 mod code_words;
 mod decay;
 mod demotions;
@@ -5,6 +7,8 @@ mod learner_impl;
 #[cfg(test)]
 mod phrase_tests;
 mod tables;
+
+pub use code_word_edit::CodeWordEdit;
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -31,10 +35,17 @@ const USER_WORD_FREQUENCY: u32 = 100;
 
 /// 个人 n-gram 文件名，与词频文件同目录：`前词\t后词\t次数`，句首用 `<s>`。
 const USER_NGRAM_FILE: &str = "user-ngram.tsv";
-const PROFILE_NGRAM_FILES: [&str; 3] = [
+const LEGACY_PROFILE_NGRAM_FILES: [&str; 3] = [
     "user-ngram-dev.tsv",
     "user-ngram-chat.tsv",
     "user-ngram-doc.tsv",
+];
+
+const PROFILE_NGRAM_FILES: [&str; 4] = [
+    "user-ngram-dev-v2.tsv",
+    "user-ngram-chat-v2.tsv",
+    "user-ngram-doc-v2.tsv",
+    "user-ngram-general-v2.tsv",
 ];
 
 /// 按输入串记的选择文件名，与词频文件同目录：`输入串\t词\t次数`。
@@ -104,14 +115,20 @@ pub struct FrequencyLearner {
     /// 个人 n-gram 自上次保存后是否有变化。
     ngram_dirty: bool,
 
+    /// 严格隔离时不读取旧全局合并表，开启回退才懒加载。
+    pooled_ngram_loaded: bool,
+
     /// 当前前台宿主画像（`General` / `Dev` / `Chat` / `Doc`）。
     active_profile: AppProfile,
 
-    /// 按 `Dev`/`Chat`/`Doc` 宿主画像分桶的个人 n-gram（启动时按 30 天半衰期指数衰减）。
-    profile_ngrams: [UserNgram; 3],
+    /// 按 Dev、Chat、Doc、General 隔离的带日期个人 n-gram。
+    profile_ngrams: [aged_ngram::AgedNgram; 4],
+
+    /// 明确开启才回退旧的合并全局表。
+    scene_global_fallback: bool,
 
     /// 对应宿主分桶是否需要落盘。
-    profile_ngram_dirty: [bool; 3],
+    profile_ngram_dirty: [bool; 4],
 
     /// 输入串 → (词 → 在这个输入串下被选的次数)。读音键与字面键混在同一张表（见 [`yima_core::Learner::record_choice`]）。
     choices: HashMap<String, HashMap<String, u32>>,
@@ -155,13 +172,11 @@ impl Default for FrequencyLearner {
             words_dirty: false,
             ngram: UserNgram::default(),
             ngram_dirty: false,
+            pooled_ngram_loaded: false,
             active_profile: AppProfile::General,
-            profile_ngrams: [
-                UserNgram::default(),
-                UserNgram::default(),
-                UserNgram::default(),
-            ],
-            profile_ngram_dirty: [false; 3],
+            profile_ngrams: std::array::from_fn(|_| aged_ngram::AgedNgram::default()),
+            scene_global_fallback: false,
+            profile_ngram_dirty: [false; 4],
             choices: HashMap::default(),
             choices_dirty: false,
             english: BTreeMap::default(),
@@ -217,7 +232,41 @@ impl FrequencyLearner {
 
     /// 刷新缓存的「今天」。写路径开头调；读路径（`weight` 等，一键要查几万次）用缓存值，不查时钟。
     fn tick(&mut self) {
-        self.today.set(decay::today());
+        self.refresh_scene_day(decay::today());
+    }
+
+    fn refresh_scene_day(&mut self, day: u64) {
+        self.today.set(day);
+        for (index, profile) in self.profile_ngrams.iter_mut().enumerate() {
+            self.profile_ngram_dirty[index] |= profile.refresh(day);
+        }
+    }
+
+    fn scene_index(&self) -> usize {
+        self.active_profile.bucket_index().unwrap_or(3)
+    }
+
+    fn load_pooled_ngram(&mut self) {
+        if self.pooled_ngram_loaded {
+            return;
+        }
+        let Some(path) = self.path.as_deref().map(Self::ngram_path) else {
+            self.pooled_ngram_loaded = true;
+            return;
+        };
+        match read_text_lossy(&path) {
+            Ok(source) => {
+                if let Some(source) = source {
+                    let (mut ngram, skipped) = UserNgram::parse_lenient(&source);
+                    let elapsed = self.today.get().saturating_sub(decay::mtime_day(&path));
+                    ngram.apply_time_decay(elapsed, decay::NGRAM_HALF_LIFE_DAYS);
+                    self.ngram = ngram;
+                    note_skipped(&path, skipped.len());
+                }
+                self.pooled_ngram_loaded = true;
+            }
+            Err(error) => tracing::warn!(%error, "could not read the legacy pooled user n-gram"),
+        }
     }
 
     /// 一条带衰减计数的有效次数。
@@ -258,24 +307,27 @@ impl FrequencyLearner {
             note_skipped(&words_path, skipped);
         }
         let today = learner.today.get();
-        let ngram_path = Self::ngram_path(&path);
-        if let Some(source) = read_text_lossy(&ngram_path)? {
-            let (mut ngram, skipped) = UserNgram::parse_lenient(&source);
-            let elapsed = today.saturating_sub(decay::mtime_day(&ngram_path));
-            ngram.apply_time_decay(elapsed, decay::NGRAM_HALF_LIFE_DAYS);
-            learner.ngram = ngram;
-            note_skipped(&ngram_path, skipped.len());
-        }
         for (idx, file) in PROFILE_NGRAM_FILES.iter().enumerate() {
             let profile_path = path.with_file_name(file);
             if let Some(source) = read_text_lossy(&profile_path)? {
-                let (mut ngram, skipped) = UserNgram::parse_lenient(&source);
-                let elapsed = today.saturating_sub(decay::mtime_day(&profile_path));
-                ngram.apply_time_decay(elapsed, decay::NGRAM_HALF_LIFE_DAYS);
-                learner.profile_ngrams[idx] = ngram;
-                note_skipped(&profile_path, skipped.len());
+                let (model, skipped) = aged_ngram::AgedNgram::parse(&source, today, None);
+                learner.profile_ngrams[idx] = model;
+                note_skipped(&profile_path, skipped);
+            } else if let Some(file) = LEGACY_PROFILE_NGRAM_FILES.get(idx) {
+                let legacy = path.with_file_name(file);
+                if let Some(source) = read_text_lossy(&legacy)? {
+                    let (model, skipped) = aged_ngram::AgedNgram::parse(
+                        &source,
+                        today,
+                        Some(decay::mtime_day(&legacy)),
+                    );
+                    learner.profile_ngrams[idx] = model;
+                    learner.profile_ngram_dirty[idx] = true;
+                    note_skipped(&legacy, skipped);
+                }
             }
         }
+        learner.refresh_scene_day(today);
         let choices_path = Self::choices_path(&path);
         if let Some(source) = read_text_lossy(&choices_path)? {
             let skipped = learner.load_choices(&source);
@@ -320,9 +372,13 @@ impl FrequencyLearner {
             Self::words_path(frequency_path),
             frequency_path.with_file_name("user-code-words.tsv"),
             Self::ngram_path(frequency_path),
+            frequency_path.with_file_name(LEGACY_PROFILE_NGRAM_FILES[0]),
+            frequency_path.with_file_name(LEGACY_PROFILE_NGRAM_FILES[1]),
+            frequency_path.with_file_name(LEGACY_PROFILE_NGRAM_FILES[2]),
             frequency_path.with_file_name(PROFILE_NGRAM_FILES[0]),
             frequency_path.with_file_name(PROFILE_NGRAM_FILES[1]),
             frequency_path.with_file_name(PROFILE_NGRAM_FILES[2]),
+            frequency_path.with_file_name(PROFILE_NGRAM_FILES[3]),
             Self::choices_path(frequency_path),
             Self::english_path(frequency_path),
             Self::english_days_path(frequency_path),
@@ -388,6 +444,7 @@ impl FrequencyLearner {
             || self.words_dirty
             || self.english_dirty
             || self.ngram_dirty
+            || self.profile_ngram_dirty.iter().any(|&dirty| dirty)
             || self.choices_dirty
             || self.typos_dirty
             || self.demoted_dirty

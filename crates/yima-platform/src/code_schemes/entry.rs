@@ -19,6 +19,9 @@ pub struct CodeSchemeEntry {
     pub meta: SchemeMeta,
 
     pub table: PathBuf,
+    pub fixed3_table: Option<PathBuf>,
+    pub(crate) table_override: Option<PathBuf>,
+    pub(crate) fixed3_override: Option<PathBuf>,
 
     /// 用户导入的、给这套方案的形码词库（见 [`super::list_words`]），载入时并进码表。
     pub words: Vec<PathBuf>,
@@ -48,6 +51,10 @@ pub struct CodeSchemeEntry {
     /// 定长 / 顶功输入模式。
     pub input_mode: CodeInputMode,
 
+    pub toggle_ding_mode: bool,
+
+    pub ding_42: bool,
+
     /// 《顶功·集萃》大小码规则。
     pub ding_rule: DingRule,
 
@@ -70,25 +77,67 @@ impl CodeSchemeEntry {
         if let Some(mode) = rules.input_mode() {
             self.input_mode = mode;
         }
-        let custom_ding = rules.ding_rule();
-        if rules.ding_major_keys.is_some()
-            || rules.ding_minor_keys.is_some()
-            || rules.ding_pattern.is_some()
-        {
-            self.ding_rule = custom_ding;
-        }
+        self.ding_rule = rules.apply_ding_rule(self.ding_rule);
         if let Some(action) = rules.empty_action_value() {
             self.empty_action = action;
         }
         self
     }
 
+    pub(crate) fn validate_ding(&self) -> Result<(), DictionaryError> {
+        if self.input_mode == CodeInputMode::DingSet {
+            self.ding_rule
+                .validate()
+                .map_err(DictionaryError::InvalidDingRule)?;
+        }
+        Ok(())
+    }
+
+    fn audit_standard_yima(&self, table: &CodeTable, path: &std::path::Path) {
+        if self.id != "yima"
+            || self.input_mode != CodeInputMode::DingSet
+            || self.ding_rule.category != yima_core::DingCategory::TwoKey
+            || self.ding_rule.pattern != "AUB*"
+        {
+            return;
+        }
+        let mut total = 0;
+        for (line, code) in table.codes_with_lines() {
+            if code
+                .chars()
+                .enumerate()
+                .any(|(position, key)| !self.ding_rule.allows(position, key))
+            {
+                total += 1;
+                if total <= 8 {
+                    tracing::warn!(file = %path.display(), line, code, "code does not match standard Yima template");
+                }
+            }
+        }
+        if total > 8 {
+            tracing::warn!(file = %path.display(), total, "more codes do not match standard Yima template");
+        }
+    }
+
     /// 读码表并上用户的形码词库，装成 Core 的方案。词库坏了只记日志、跳过：一本词库不能拖垮整套方案。
     pub fn load(&self) -> Result<CodeScheme, DictionaryError> {
-        let mut table = CodeTable::from_path(&self.table)?;
+        self.validate_ding()?;
+        let mut table = self.load_main_table(super::SingleTable::Primary, &self.table)?;
+        self.audit_standard_yima(&table, &self.table);
+        let mut fixed3 = self
+            .fixed3_table
+            .as_deref()
+            .map(|path| self.load_main_table(super::SingleTable::Fixed3, path))
+            .transpose()?;
         for path in &self.words {
             match CodeTable::from_path(path) {
-                Ok(words) => table.merge(words),
+                Ok(words) => {
+                    self.audit_standard_yima(&words, path);
+                    if let Some(alternate) = &mut fixed3 {
+                        alternate.merge(words.clone());
+                    }
+                    table.merge(words);
+                }
                 Err(error) => {
                     tracing::warn!(file = %path.display(), %error, "failed to read code words dictionary, skipped");
                 }
@@ -101,7 +150,12 @@ impl CodeSchemeEntry {
         scheme.mixed_top = self.mixed_top;
         scheme.show_code = self.show_code;
         scheme.clear_on_empty = self.clear_on_empty;
-        scheme.input_mode = self.input_mode;
+        if let Some(table) = fixed3 {
+            scheme.set_fixed3_table(table);
+        }
+        scheme.set_input_mode(self.input_mode);
+        scheme.toggle_ding_mode = self.toggle_ding_mode;
+        scheme.ding_42 = self.ding_42;
         scheme.ding_rule = self.ding_rule.clone();
         scheme.empty_action = self.empty_action;
         scheme.wubi_phrases = self.phrase_rule == "wubi86";
@@ -109,6 +163,22 @@ impl CodeSchemeEntry {
             scheme.code_length = length;
         }
         Ok(scheme)
+    }
+
+    fn load_main_table(
+        &self,
+        variant: super::SingleTable,
+        factory: &std::path::Path,
+    ) -> Result<CodeTable, DictionaryError> {
+        if let Some(path) = variant.override_path(self) {
+            match variant.read_replacement(&self.id, path) {
+                Ok((_, table)) => return Ok(table),
+                Err(error) => {
+                    tracing::warn!(%error, path = %path.display(), "invalid single-code override; fallback to shipped table")
+                }
+            }
+        }
+        CodeTable::from_path(factory)
     }
 
     /// 输入日志里的方案键：86 五笔沿用老日志的 `wubi`，其余就是方案 id。

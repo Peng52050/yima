@@ -44,8 +44,26 @@ impl Engine {
 
     /// 换掉全部附加词库（导入、移除、开关之后）。格子缓存随之作废。
     pub fn set_extra_dictionaries(&mut self, dictionaries: Vec<Dictionary>) {
+        self.set_extra_dictionaries_with_scheme_tail(dictionaries, 0);
+    }
+
+    /// 最后 `scheme_count` 项是当前绑定的方案词库，按优先级高于通用附加词库。
+    pub fn set_extra_dictionaries_with_scheme_tail(
+        &mut self,
+        dictionaries: Vec<Dictionary>,
+        scheme_count: usize,
+    ) {
+        self.scheme_dictionary_count = scheme_count.min(dictionaries.len());
         self.extra_dictionaries = dictionaries;
         self.forget_span_cache();
+        self.invalidate_choice_snapshot();
+    }
+
+    /// 重读通用附加词库，保留仍在使用的方案词库。
+    pub fn replace_base_extra_dictionaries(&mut self, mut dictionaries: Vec<Dictionary>) {
+        let start = self.extra_dictionaries.len() - self.scheme_dictionary_count;
+        dictionaries.extend(self.extra_dictionaries.drain(start..));
+        self.set_extra_dictionaries_with_scheme_tail(dictionaries, self.scheme_dictionary_count);
     }
 
     pub fn extra_dictionaries(&self) -> &[Dictionary] {

@@ -49,7 +49,7 @@ pub(crate) fn apply(
     shared: &Rc<Shared>,
     engine: &SharedClient,
     context: &ITfContext,
-    ec: u32,
+    (ec, epoch): (u32, u64),
     commit: Option<&str>,
     preedit: &str,
     caret: Option<CaretEdit>,
@@ -88,7 +88,9 @@ pub(crate) fn apply(
     }
     // 一段组句里只问一次输入框状态。行内模式看组句刚起；`preedit = window` 模式应用里根本没有组句，
     // 得另用一个标记，否则每敲一键都要重读一遍光标前文、重报一次私密状态。
-    let report_input = !shared.has_composition() && !shared.context_reported();
+    let report_input = shared.privacy_context_current(context, epoch)
+        && !shared.has_composition()
+        && !shared.context_reported();
     if report_input {
         shared.set_context_reported(true);
     }
@@ -104,7 +106,9 @@ pub(crate) fn apply(
         super::log::log(&format!("inline preedit failed, candidates go on: {error}"));
     }
     shared.set_preedit(preedit);
-    if let Some(InputContext { private, before }) = input {
+    if let Some(InputContext { private, before }) = input
+        && shared.privacy_context_current(context, epoch)
+    {
         shared.set_private(private);
         report_privacy(engine, private);
         if let Some(before) = before {

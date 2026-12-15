@@ -86,18 +86,16 @@ impl TipsTable {
     }
 
     pub fn save_bin(&self, dst: &Path) -> Result<(), String> {
-        let count = u32::try_from(self.entries.len())
-            .map_err(|_| "Tips 条目数量超出上限".to_owned())?;
+        let count =
+            u32::try_from(self.entries.len()).map_err(|_| "Tips 条目数量超出上限".to_owned())?;
         let mut buf = Vec::with_capacity(12 + self.entries.len() * 32);
         buf.extend_from_slice(TIPS_BIN_MAGIC);
         buf.extend_from_slice(&count.to_le_bytes());
         for (k, v) in &self.entries {
             let kb = k.as_bytes();
             let vb = v.as_bytes();
-            let klen = u16::try_from(kb.len())
-                .map_err(|_| format!("Tips 键过长：{k}"))?;
-            let vlen = u16::try_from(vb.len())
-                .map_err(|_| format!("Tips 值过长（键 {k}）"))?;
+            let klen = u16::try_from(kb.len()).map_err(|_| format!("Tips 键过长：{k}"))?;
+            let vlen = u16::try_from(vb.len()).map_err(|_| format!("Tips 值过长（键 {k}）"))?;
             buf.extend_from_slice(&klen.to_le_bytes());
             buf.extend_from_slice(kb);
             buf.extend_from_slice(&vlen.to_le_bytes());
@@ -136,14 +134,18 @@ impl TipsTable {
             if pos + klen + 2 > bytes.len() {
                 return None;
             }
-            let key = std::str::from_utf8(&bytes[pos..pos + klen]).ok()?.to_owned();
+            let key = std::str::from_utf8(&bytes[pos..pos + klen])
+                .ok()?
+                .to_owned();
             pos += klen;
             let vlen = u16::from_le_bytes(bytes[pos..pos + 2].try_into().ok()?) as usize;
             pos += 2;
             if pos + vlen > bytes.len() {
                 return None;
             }
-            let val = std::str::from_utf8(&bytes[pos..pos + vlen]).ok()?.to_owned();
+            let val = std::str::from_utf8(&bytes[pos..pos + vlen])
+                .ok()?
+                .to_owned();
             pos += vlen;
             entries.insert(key, val);
         }
@@ -154,8 +156,7 @@ impl TipsTable {
 fn unquote(s: &str) -> &str {
     let s = s.trim();
     if s.len() >= 2
-        && ((s.starts_with('"') && s.ends_with('"'))
-            || (s.starts_with('\'') && s.ends_with('\'')))
+        && ((s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')))
     {
         &s[1..s.len() - 1]
     } else {
@@ -238,7 +239,8 @@ rq: \"今天：{日期}\"
         assert_eq!(table.lookup("你好"), Some("👋 Hi"));
         assert_eq!(table.lookup("help"), Some("帮助文档 | 第二行"));
 
-        let temp = std::env::temp_dir().join(format!("yima_tips_test_{}.ymtip", std::process::id()));
+        let temp =
+            std::env::temp_dir().join(format!("yima_tips_test_{}.ymtip", std::process::id()));
         table.save_bin(&temp).unwrap();
         let loaded = TipsTable::load_bin(&temp).unwrap();
         assert_eq!(loaded.lookup("sj"), Some("{时间}"));

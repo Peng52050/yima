@@ -19,6 +19,8 @@ Custom double pinyin and shape-based schemes work on macOS, Windows and Linux. A
 
 Linux checks schemes and tables once a second. Personal schemes override bundled schemes with the same identifier. Effective scheme changes cancel uncommitted input; unrelated settings do not. Invalid configuration keeps the last valid settings; missing or unreadable code tables fall back to pinyin.
 
+On Windows, cycling schemes with the shortcut keeps the current scheme and composition if the next main table is damaged or empty, or if the setting cannot be saved. On success, the old candidate menu closes so you can type with the new scheme.
+
 ## Custom double pinyin schemes
 
 In `scheme.toml`, write:
@@ -133,3 +135,8 @@ table = "table.tsv"    # Optional, defaults to table.tsv; can also be .dict.yaml
 - Without `[words]`, it behaves like an imported code table and only knows the words written in it.
 
 Schemes are listed together with imported code tables in the 码表 (Code tables) group and only take effect once you choose them under 辅码方案 (Auxiliary code scheme); delete the folder when you no longer need it. If you change a scheme's files, the input method rereads them automatically within a second or two.
+
+## Compiled scheme files
+
+Text-based custom schemes can generate `.ym` caches under `build`. The binary filename matches the scheme's display name, or its folder name if it has no display name. Look in the scheme-named folder under `build` and sort its version folders by date. Separate folders distinguish schemes and dictionaries that share a name.
+Each source normally keeps its current cache and one previous usable version. Files still in use may remain temporarily. Leave the files in `build` alone; cache cleanup does not change the original scheme or dictionary files.

@@ -1,0 +1,5 @@
+{
+  "extends": "high-contrast-light",
+  "schema": 1,
+  "meta": { "id": "high-contrast-dark", "name": "高对比·深色", "appearance": "dark", "author": "逸码", "license": "GPL-3.0-or-later" }
+}

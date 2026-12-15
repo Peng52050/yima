@@ -474,11 +474,13 @@ impl Renderer {
             .material
             .as_ref()
             .filter(|_| self.material_support);
-        let root_radius = m.px(match (theme.corner_radius(), material, self.material_corner) {
-            (Some(r), _, _) => r,
-            (None, Some(_), Some(corner)) => corner,
-            _ => spec.radius,
-        });
+        let root_radius = m.px(
+            match (theme.corner_radius(), material, self.material_corner) {
+                (Some(r), _, _) => r,
+                (None, Some(_), Some(corner)) => corner,
+                _ => spec.radius,
+            },
+        );
         let root_visual = match material {
             Some(mat) => Visual::Box(BoxPaint {
                 fill: mat

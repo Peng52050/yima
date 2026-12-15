@@ -1,5 +1,5 @@
 //! 「外观」页的 `.qjt` / `.zip` 主题包导入：从标准 ZIP 归档安全解出主题文件、校验 `theme.json` 与主题 id 后
-//! 原子装入用户主题目录（`<数据目录>/themes/<id>/`），并立刻切到新主题。
+//! 原子装入用户主题目录（`<数据目录>/themes/<id>/`），在主题卡片预览并由用户应用。
 
 mod archive;
 mod error;
@@ -37,6 +37,8 @@ static STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
 pub(super) struct ImportedTheme {
     pub id: String,
 
+    changed_ids: Vec<String>,
+
     /// `meta.name`，导入成功的提示里显示。
     pub name: String,
 }
@@ -56,13 +58,15 @@ impl Settings {
         else {
             return;
         };
-        match import_theme_archive(&source, &themes_dir) {
+        let current = self.config.general.theme_id().to_owned();
+        match import_theme_archive_with_active(&source, &themes_dir, Some(&current)) {
             Ok(imported) => {
                 tracing::info!(id = imported.id, "theme imported");
                 self.themes = ThemeLibrary::load(Some(&themes_dir));
-                self.previews.borrow_mut().clear_theme(&imported.id);
-                self.migrate_legacy_font();
-                self.write("general", "theme", imported.id.clone());
+                let mut previews = self.previews.borrow_mut();
+                for id in &imported.changed_ids {
+                    previews.clear_theme(id);
+                }
                 self.notice = Some((
                     SLOT,
                     tr_args("appearance.theme_imported", &[("name", &imported.name)]),
@@ -81,13 +85,22 @@ impl Settings {
 
 /// 校验并解压一个主题包（单主题 `.qjt`/`.zip` 或多主题合集 `.zip`）到 `themes_dir/<id>/`。
 /// 同 id 的用户主题整个换掉（旧文件不残留）。
+#[cfg(test)]
 fn import_theme_archive(archive: &Path, themes_dir: &Path) -> Result<ImportedTheme, ImportError> {
+    import_theme_archive_with_active(archive, themes_dir, None)
+}
+
+fn import_theme_archive_with_active(
+    archive: &Path,
+    themes_dir: &Path,
+    active: Option<&str>,
+) -> Result<ImportedTheme, ImportError> {
     let bytes = read_bounded(archive, MAX_ARCHIVE_BYTES)?;
     let (mut zip, entries) = open(&bytes)?;
     let layout = match resolve_layout(&entries) {
         Ok(layout) => layout,
         Err(single_err) => {
-            if let Some(pack) = import_multi_theme_pack(&mut zip, &entries, themes_dir)? {
+            if let Some(pack) = import_multi_theme_pack(&mut zip, &entries, themes_dir, active)? {
                 return Ok(pack);
             }
             return Err(single_err);
@@ -137,11 +150,29 @@ fn import_theme_archive(archive: &Path, themes_dir: &Path) -> Result<ImportedThe
         return Err(ImportError::Id(theme.id().to_owned()));
     }
 
+    validate_import(&theme, active)?;
     let id = theme.id().to_owned();
     let name = theme.name().to_owned();
     install_dir(staging.path(), &themes_dir.join(&id), &nonce)?;
     staging.disarm();
-    Ok(ImportedTheme { id, name })
+    Ok(ImportedTheme {
+        changed_ids: vec![id.clone()],
+        id,
+        name,
+    })
+}
+
+fn validate_import(theme: &Theme, active: Option<&str>) -> Result<(), ImportError> {
+    if active == Some(theme.id()) {
+        return Err(ImportError::Active(theme.id().to_owned()));
+    }
+    let problems = theme.import_problems();
+    if !problems.is_empty() {
+        return Err(ImportError::ThemeJson(
+            problems.into_iter().take(3).collect::<Vec<_>>().join("; "),
+        ));
+    }
+    Ok(())
 }
 
 /// 换上新主题目录：已有同名用户主题时先挪到临时备份，换不上就挪回去。
@@ -164,6 +195,7 @@ fn import_multi_theme_pack(
     zip: &mut self::archive::Archive<'_>,
     entries: &[self::archive::ZipEntry],
     themes_dir: &Path,
+    active: Option<&str>,
 ) -> Result<Option<ImportedTheme>, ImportError> {
     use std::collections::BTreeMap;
     let mut groups: BTreeMap<String, Vec<(&self::archive::ZipEntry, std::path::PathBuf)>> =
@@ -194,8 +226,7 @@ fn import_multi_theme_pack(
         return Ok(None);
     }
     fs::create_dir_all(themes_dir).map_err(ImportError::Write)?;
-    let mut count = 0usize;
-    let mut first_id = String::new();
+    let mut prepared = Vec::new();
     let mut remaining = MAX_UNCOMPRESSED_BYTES.saturating_mul(8);
     for (id, files) in valid_groups {
         let nonce = format!(
@@ -213,15 +244,29 @@ fn import_multi_theme_pack(
             }
             fs::write(&target, content).map_err(ImportError::Write)?;
         }
+        let theme = if staging.path().join("theme.json").is_file() {
+            Theme::from_dir(staging.path(), false)
+        } else {
+            Theme::from_skin_toml_dir(staging.path(), &id, false)
+        }
+        .map_err(|error| ImportError::ThemeJson(error.to_string()))?;
+        if theme.id() != id {
+            return Err(ImportError::Id(theme.id().to_owned()));
+        }
+        validate_import(&theme, active)?;
+        prepared.push((id, staging, nonce));
+    }
+    let first_id = prepared[0].0.clone();
+    let count = prepared.len();
+    let mut changed_ids = Vec::with_capacity(count);
+    for (id, staging, nonce) in prepared {
         install_dir(staging.path(), &themes_dir.join(&id), &nonce)?;
         staging.disarm();
-        if first_id.is_empty() {
-            first_id = id;
-        }
-        count += 1;
+        changed_ids.push(id);
     }
     Ok(Some(ImportedTheme {
         id: first_id,
-        name: format!("主题包（共 {count} 套）"),
+        changed_ids,
+        name: tr_args("appearance.theme_pack_name", &[("count", &count)]),
     }))
 }

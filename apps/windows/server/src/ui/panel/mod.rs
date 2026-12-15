@@ -25,8 +25,8 @@ use yima_core::GRID_ROWS;
 use yima_render::{FontLibrary, HitRegion, HitTarget, PanelHit, Renderer, Theme, system_fonts};
 
 use super::candidates::{place, resolve_dark};
-use super::layered::backdrop::{self, Backdrop};
 use super::layered;
+use super::layered::backdrop::{self, Backdrop};
 use super::monitor;
 use super::painter::SharedPainter;
 use super::window_class::WindowClass;
@@ -147,10 +147,13 @@ impl PanelWindow {
             .unwrap_or(96);
         let dark = resolve_dark(frame.appearance);
         let theme = self.theme().with_dark(dark);
-        let (glass_enabled, opacity, allowed) = self.painter.borrow().as_ref().map_or(
-            (true, yima_platform::DEFAULT_GLASS_OPACITY, true),
-            |p| (p.glass_backdrop, p.glass_opacity, p.material_allowed()),
-        );
+        let (glass_enabled, opacity, allowed) = self
+            .painter
+            .borrow()
+            .as_ref()
+            .map_or((true, yima_platform::DEFAULT_GLASS_OPACITY, true), |p| {
+                (p.glass_backdrop, p.glass_opacity, p.material_allowed())
+            });
         let material_support = self.backdrop.supported() && glass_enabled && allowed;
         let rendered = {
             let mut renderer = self.renderer.borrow_mut();

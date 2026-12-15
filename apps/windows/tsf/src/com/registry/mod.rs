@@ -17,9 +17,7 @@ use windows::Win32::UI::TextServices::{
 use windows::core::{GUID, Result};
 use windows_registry::CLASSES_ROOT;
 
-use crate::com::{
-    CLSID_YIMA, CLSID_YIMA_STR, GUID_PROFILE, LANGID_ZH_CN, SERVICE_DESCRIPTION,
-};
+use crate::com::{CLSID_YIMA, CLSID_YIMA_STR, GUID_PROFILE, LANGID_ZH_CN, SERVICE_DESCRIPTION};
 
 /// 除「键盘类 TIP」外还要声明沉浸式 / 系统托盘等能力，否则 Win10/11 的输入切换器会把它过滤掉（表现为「装上又消失」）。
 const CATEGORIES: &[GUID] = &[
@@ -91,8 +89,7 @@ fn unregister_profile() -> Result<()> {
             CoCreateInstance::<_, ITfCategoryMgr>(&CLSID_TF_CategoryMgr, None, CLSCTX_INPROC_SERVER)
         } {
             for catid in CATEGORIES {
-                let _ =
-                    unsafe { category.UnregisterCategory(&CLSID_YIMA, catid, &CLSID_YIMA) };
+                let _ = unsafe { category.UnregisterCategory(&CLSID_YIMA, catid, &CLSID_YIMA) };
             }
         }
         if let Ok(profiles) = unsafe {
@@ -103,8 +100,7 @@ fn unregister_profile() -> Result<()> {
             )
         } {
             unsafe {
-                let _ =
-                    profiles.RemoveLanguageProfile(&CLSID_YIMA, LANGID_ZH_CN, &GUID_PROFILE);
+                let _ = profiles.RemoveLanguageProfile(&CLSID_YIMA, LANGID_ZH_CN, &GUID_PROFILE);
                 let _ = profiles.Unregister(&CLSID_YIMA);
             }
         }

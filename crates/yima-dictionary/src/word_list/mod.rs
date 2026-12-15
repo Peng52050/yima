@@ -9,7 +9,8 @@
 
 mod entry;
 
-use std::collections::HashSet;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashSet};
 use std::path::Path;
 
 use yima_format::{Container, Kind, Metadata, Table, Text, Writer};
@@ -245,27 +246,61 @@ impl WordList {
         self.find(code).map(|entry| entry.frequency)
     }
 
-    /// 以 `prefix` 开头（不含正好相等的）的词里词频最高的 `limit` 个，按词频降序。
-    pub fn complete(&self, prefix: &str, limit: usize) -> Vec<&str> {
-        if prefix.is_empty() || limit == 0 {
-            return Vec::new();
+    /// 是否有以 `prefix` 开头且不等于它的词；只定位首条，不生成候选或排序。
+    pub fn has_completion(&self, prefix: &str) -> bool {
+        !self.completion_tail(prefix).is_empty()
+    }
+
+    /// 定位首条补全；其后的切片还包含其他前缀的词。
+    fn completion_tail(&self, prefix: &str) -> &[Entry] {
+        if prefix.is_empty() {
+            return &[];
         }
         let start = self
             .entries
-            .partition_point(|entry| self.code(entry) < prefix);
-        let mut hits: Vec<&Entry> = self.entries[start..]
-            .iter()
-            .take_while(|entry| self.code(entry).starts_with(prefix))
-            .filter(|entry| self.code(entry) != prefix)
-            .collect();
-        hits.sort_by(|a, b| {
-            b.frequency
-                .cmp(&a.frequency)
-                .then_with(|| self.code(a).cmp(self.code(b)))
-        });
-        hits.into_iter()
-            .take(limit)
-            .map(|entry| self.word(entry))
+            .partition_point(|entry| self.code(entry) <= prefix);
+        let tail = &self.entries[start..];
+        if tail
+            .first()
+            .is_some_and(|entry| self.code(entry).starts_with(prefix))
+        {
+            tail
+        } else {
+            &[]
+        }
+    }
+
+    /// 以 `prefix` 开头（不含正好相等的）的词里词频最高的 `limit` 个，按词频降序。
+    pub fn complete(&self, prefix: &str, limit: usize) -> Vec<&str> {
+        if limit == 0 {
+            return Vec::new();
+        }
+        let tail = self.completion_tail(prefix);
+        // 排序表中，同一前缀的条目必定相邻。
+        let end = tail.partition_point(|entry| self.code(entry).starts_with(prefix));
+        let entries = &tail[..end];
+        let limit = limit.min(entries.len());
+        if limit == 0 {
+            return Vec::new();
+        }
+        // 同频按条目下标（即编码字节序）排名。只保留所需候选，堆顶是当前最差的一条。
+        let mut best = BinaryHeap::from(
+            entries[..limit]
+                .iter()
+                .enumerate()
+                .map(|(index, entry)| (Reverse(entry.frequency), index))
+                .collect::<Vec<_>>(),
+        );
+        for (index, entry) in entries.iter().enumerate().skip(limit) {
+            let rank = (Reverse(entry.frequency), index);
+            let mut worst = best.peek_mut().expect("positive completion limit");
+            if rank < *worst {
+                *worst = rank;
+            }
+        }
+        best.into_sorted_vec()
+            .into_iter()
+            .map(|(_, index)| self.word(&entries[index]))
             .collect()
     }
 
@@ -329,6 +364,38 @@ mod tests {
         );
         assert!(list.complete("zzz", 3).is_empty());
         assert!(list.complete("", 3).is_empty());
+    }
+
+    #[test]
+    fn bounded_completion_matches_full_sort_and_presence() {
+        let mut source = String::new();
+        for index in (0..257).rev() {
+            // 打乱码序与词频，保留许多同频项和一个不能算补全的精确词。
+            source.push_str(&format!(
+                "Word{index}\tcon{index:03}\t{}\n",
+                (index * 13 + 7) % 37
+            ));
+        }
+        source.push_str("Exact\tcon\t9999\nSolo\tsolo\n越南語\ttiếng việt\t20\n");
+        let list = WordList::parse(&source).unwrap();
+        for prefix in ["", "c", "con", "con0", "con256", "solo", "v", "tiếng", "zz"] {
+            let mut ranked: Vec<_> = list
+                .entries()
+                .filter(|(code, _, _)| {
+                    !prefix.is_empty() && *code != prefix && code.starts_with(prefix)
+                })
+                .collect();
+            ranked.sort_by_key(|(code, _, freq)| (Reverse(*freq), *code));
+            assert_eq!(list.has_completion(prefix), !ranked.is_empty(), "{prefix}");
+            for limit in [0, 1, 2, 3, 9, 257, usize::MAX] {
+                let expected = ranked
+                    .iter()
+                    .take(limit)
+                    .map(|(_, word, _)| *word)
+                    .collect::<Vec<_>>();
+                assert_eq!(list.complete(prefix, limit), expected, "{prefix} / {limit}");
+            }
+        }
     }
 
     #[test]

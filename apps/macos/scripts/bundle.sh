@@ -114,6 +114,12 @@ if [[ "$SAMPLE_DATA" == 0 ]]; then
     mkdir -p "$(dirname "$APP/Contents/Resources/$installed")"
     cp "data/generated/$installed" "$APP/Contents/Resources/$installed"
   done < <(grep -v '^#' tools/release/dicts.lock)
+  for scheme in yima yima_easy yima_easy_fixed3 yima_yi; do
+    dir="$APP/Contents/Resources/schemes/$scheme"
+    mkdir -p "$dir"
+    cp "data/schemes/$scheme/scheme.toml" "data/schemes/$scheme/table.tsv" "$dir/"
+    if [[ "$scheme" == yima_yi ]]; then cp "data/schemes/$scheme/table-fixed3.tsv" "$dir/"; fi
+  done
   # 笔画码表派生自 CNS11643 筆順資料，许可要求随数据带上原文
   cp assets/stroke/LICENSE-CNS11643.txt "$APP/Contents/Resources/codes/"
   # 本地整句模型不随包：缺省不用模型，含章·通变与知意都在设置的「实验功能」里下载到用户目录 models/

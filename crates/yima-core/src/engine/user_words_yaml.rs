@@ -105,7 +105,10 @@ fn take_prefix(s: &str, count: usize) -> Option<String> {
 
 /// 2 码/通用词辅码：2 字 `1+1`、3 字 `1+1+1`、4+ 字 `1+1+1+末1`
 fn compose_phrase2_aux(aux: &[Option<String>]) -> Option<String> {
-    let slices: Vec<&str> = aux.iter().map(|a| a.as_deref()).collect::<Option<Vec<_>>>()?;
+    let slices: Vec<&str> = aux
+        .iter()
+        .map(|a| a.as_deref())
+        .collect::<Option<Vec<_>>>()?;
     match slices.as_slice() {
         [a, b] => Some(format!("{}{}", take_prefix(a, 1)?, take_prefix(b, 1)?)),
         [a, b, c] => Some(format!(
@@ -127,7 +130,10 @@ fn compose_phrase2_aux(aux: &[Option<String>]) -> Option<String> {
 
 /// 4 码词辅码：2 字 `2+2`、3 字 `1+1+2`、4+ 字 `1+1+1+末1`
 fn compose_phrase4_aux(aux: &[Option<String>]) -> Option<String> {
-    let slices: Vec<&str> = aux.iter().map(|a| a.as_deref()).collect::<Option<Vec<_>>>()?;
+    let slices: Vec<&str> = aux
+        .iter()
+        .map(|a| a.as_deref())
+        .collect::<Option<Vec<_>>>()?;
     match slices.as_slice() {
         [a, b] => Some(format!("{}{}", take_prefix(a, 2)?, take_prefix(b, 2)?)),
         [a, b, c] => Some(format!(
@@ -261,10 +267,7 @@ pub(crate) fn remove_user_word_yaml(path: &Path, word: &str) -> std::io::Result<
     for line in existing.lines() {
         let trimmed = line.trim();
         let is_match = !trimmed.starts_with('#')
-            && trimmed
-                .split('\t')
-                .next()
-                .is_some_and(|w| w.trim() == word);
+            && trimmed.split('\t').next().is_some_and(|w| w.trim() == word);
         if is_match {
             changed = true;
             continue;

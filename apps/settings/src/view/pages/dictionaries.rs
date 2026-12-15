@@ -81,6 +81,31 @@ pub fn dictionaries(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Re
         tr("dictionaries.section_imported"),
     )?);
     out.push(group(ui, theme, &rows)?);
+    out.extend(dictionary_management(ui, page)?);
+
+    out.push(section_title(
+        ui,
+        theme,
+        tr("dictionaries.scheme_dictionaries"),
+    )?);
+    let open_schemes = Button::new(tr("dictionaries.scheme_open")).build(
+        ui,
+        theme,
+        "dictionary-open-schemes",
+        Message::OpenSchemesDir,
+    )?;
+    let scheme_help = SettingRow::new(tr("dictionaries.scheme_setup"))
+        .detail(tr("dictionaries.scheme_help"))
+        .stacked()
+        .control(open_schemes)
+        .build(ui, theme)?;
+    out.push(group(ui, theme, &[scheme_help])?);
+    if !library.scheme_dictionaries.is_empty() {
+        out.push(scheme_dictionaries(ui, page)?);
+    }
+    if let Some(("scheme_dict", text)) = &page.settings.notice {
+        out.push(paragraph(ui, theme, text, None)?);
+    }
 
     // 屏蔽词：导入的词库带进来一堆用不上的词时，把词挡掉（含它的整条都不出）
     out.push(section_title(
@@ -102,6 +127,132 @@ pub fn dictionaries(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Re
         out.extend(both_shelves(ui, page)?);
     }
     Ok(out)
+}
+
+/// Moving an imported dictionary is independent of its disable switch or learned words.
+fn dictionary_management(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderError> {
+    let theme = &page.theme;
+    let mut out = Vec::new();
+    let count_text = |words: Option<usize>| {
+        words.map_or_else(|| tr("library.count_unknown").to_owned(), |n| n.to_string())
+    };
+    if let Some(preview) = &page.settings.dictionary_removal {
+        let path = preview.path.display();
+        let backup = preview.backup_root.display();
+        let count = count_text(preview.words());
+        let detail = tr_args(
+            "library.remove_preview",
+            &[("path", &path), ("backup", &backup), ("count", &count)],
+        );
+        let confirm = Button::new(tr("library.remove_confirm")).build(
+            ui,
+            theme,
+            "dictionary-remove-confirm",
+            Message::ConfirmDictRemoval,
+        )?;
+        let cancel = Button::new(tr("library.remove_cancel")).build(
+            ui,
+            theme,
+            "dictionary-remove-cancel",
+            Message::CancelDictRemoval,
+        )?;
+        let heading = paragraph(ui, theme, &detail, None)?;
+        let buttons = toolbar(ui, theme, &[confirm, cancel])?;
+        out.push(group(ui, theme, &[heading, buttons])?);
+    }
+    if let Some(removed) = &page.settings.removed_dictionary {
+        let path = removed.backup.display();
+        let count = count_text(removed.words());
+        let detail = tr_args(
+            "library.remove_backup",
+            &[("path", &path), ("count", &count)],
+        );
+        let restore = Button::new(tr("library.restore_dictionary")).build(
+            ui,
+            theme,
+            "dictionary-restore",
+            Message::RestoreRemovedDictionary,
+        )?;
+        out.push(
+            SettingRow::new(tr("library.restore_dictionary"))
+                .detail(&detail)
+                .stacked()
+                .control(restore)
+                .build(ui, theme)?,
+        );
+    }
+    if let Some(("dict-removal", notice)) = &page.settings.notice {
+        out.push(paragraph(ui, theme, notice, None)?);
+    }
+    out.push(section_title(ui, theme, tr("library.learned_words"))?);
+    let preview = Button::new(tr("library.inspect_learned")).build(
+        ui,
+        theme,
+        "inspect-learned-words",
+        Message::InspectLearnedWords,
+    )?;
+    let row = SettingRow::new(tr("library.inspect_learned"))
+        .detail(tr("library.learned_words_info"))
+        .stacked()
+        .control(preview)
+        .build(ui, theme)?;
+    let mut rows = vec![row];
+    if let Some(("learned-words", notice)) = &page.settings.notice {
+        rows.push(paragraph(ui, theme, notice, None)?);
+    }
+    out.push(group(ui, theme, &rows)?);
+    Ok(out)
+}
+
+fn scheme_dictionaries(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId, RenderError> {
+    use bamboo_slip::Branch;
+    use yima_platform::scheme_dict_cache::CacheState;
+
+    let theme = &page.theme;
+    let mut rows = Vec::new();
+    for (source, status) in &page.settings.library.scheme_dictionaries {
+        let key = ui.key(("scheme-dict", &source.scheme_dir, &source.source));
+        let open = page.expand_all || page.settings.expanded.contains(&key);
+        let head = SettingRow::new(source.name()).build(ui, theme)?;
+        let children = if open {
+            ui.region(key, |ui| {
+                let origin = tr_args(
+                    "dictionaries.cache_origin",
+                    &[("name", &source.scheme_name)],
+                );
+                let path = source.source.display().to_string();
+                let state = tr(match status {
+                    CacheState::Direct => "dictionaries.cache_direct",
+                    CacheState::Ready => "dictionaries.cache_ready",
+                    CacheState::Missing => "dictionaries.cache_missing",
+                    CacheState::Previous => "dictionaries.cache_previous",
+                    CacheState::Invalid => "dictionaries.cache_invalid",
+                });
+                let status = format!("{path} · {state}");
+                let mut detail = SettingRow::new(&origin).detail(&status).stacked();
+                if !source.is_precompiled() {
+                    let rebuild = Button::new(tr("dictionaries.cache_rebuild"))
+                        .disabled(page.settings.scheme_dict_rebuild.is_some())
+                        .build(
+                            ui,
+                            theme,
+                            "rebuild-scheme-dictionary",
+                            Message::RebuildSchemeDictionary(source.clone()),
+                        )?;
+                    detail = detail.control(rebuild);
+                }
+                Ok::<Vec<NodeId>, RenderError>(vec![detail.build(ui, theme)?])
+            })?
+        } else {
+            Vec::new()
+        };
+        rows.push(Branch {
+            head,
+            children,
+            expander: Some((key, open)),
+        });
+    }
+    crate::view::parts::branch::nested(ui, page, rows)
 }
 
 /// 下载、删除出错时的一句。

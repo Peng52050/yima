@@ -73,6 +73,17 @@ powershell -ExecutionPolicy Bypass -File apps\windows\installer\build.ps1
 
 也可手动：`iscc /DAppVersion=0.1.0 apps\windows\installer\yima.iss`。
 
+## 资源扩展名迁移预演（不是发布包）
+
+先按 [离线预检](../../../tools/release/asset-migration.md) 从现有锁定缓存生成 Windows 专用候选目录，再在隔离编译机上用：
+
+```powershell
+powershell -NoProfile -File apps\windows\installer\build.ps1 -ReviewMigratedRoot C:\scratch\yima-migration-windows
+# 缓存不在当前仓库 target\release-data 时，可附加 -ReviewCache C:\scratch\release-data
+```
+
+预演读取 12 个已校验的 `.ym/.ymm` 文件，编译前及封包前都会重新校验。不能与 `-Sign` 或 `-SkipBuild` 合用。产物只进 `target/installer/migration-review/`，名称以 `MIGRATION-UNSIGNED` 结尾，不走正式发布文件匹配；未传参数时仍走原安装流程。预演不执行旧资源清理，请只在可恢复的 Windows 测试虚拟机中验证安装、退出、升级及回退，不覆盖日用系统。预演不是最小 Windows 验收包，也不替代签名。
+
 ## 注意
 
 - **Inno 版本**：开发机与 CI 统一用 Inno Setup **7.1.0**（CI 从 jrsoftware/issrc 的 GitHub Release 钉死下载）。它自带简体中文翻译；

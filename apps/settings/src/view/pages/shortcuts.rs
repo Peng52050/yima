@@ -395,11 +395,20 @@ pub fn shortcuts(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rende
             Some("将暂存的词与当前高亮候选合词入库（默认 Shift + Space，可清除禁用）"),
             false,
         )?));
+        if cfg!(windows) {
+            rows.push(Branch::leaf(recorder(
+                ui,
+                page,
+                Shortcut::DeleteUserCodeWord,
+                Some(tr("user_code_edit.shortcut_info")),
+                false,
+            )?));
+        }
         rows.push(Branch::leaf(recorder(
             ui,
             page,
             Shortcut::ToggleDingMode,
-            Some("形码/顶功方案下在 42顶（AUBB）与 3定（三码定长）间即时切换（默认 Ctrl + Shift + D，可清除禁用）"),
+            Some("仅奕码纯形码空闲时在四二顶（四键顶前二）与三定（最长 3 码）间切换；默认 Ctrl + Shift + D，可清除禁用"),
             false,
         )?));
         rows.push(Branch::leaf(recorder(

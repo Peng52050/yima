@@ -41,7 +41,8 @@ impl Engine {
     pub(super) fn stored_text(&self, candidate: &Candidate) -> String {
         // 短语候选显示的是换过时间变量的文字，存的是带 `{year}` 这类变量的原文：按位置找回原文，取消置顶才认得
         if let CandidateKind::Custom(position) = candidate.kind
-            && let Some(phrase) = self.scope_phrases().get(position.wrapping_sub(1))
+            && let Some(index) = position.checked_sub(1)
+            && let Some(phrase) = self.scope_phrases().nth(index)
         {
             return phrase.text.clone();
         }

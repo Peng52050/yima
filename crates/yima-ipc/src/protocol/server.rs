@@ -62,6 +62,8 @@ pub struct InputSettings {
     pub toggle_tips: Option<KeyCombo>,
     #[serde(default)]
     pub toggle_ding_mode: Option<KeyCombo>,
+    #[serde(default)]
+    pub delete_user_code_word: Option<KeyCombo>,
 }
 
 fn english_candidates_default() -> bool {
@@ -99,6 +101,7 @@ impl Default for InputSettings {
             commit_make_word: None,
             toggle_tips: None,
             toggle_ding_mode: None,
+            delete_user_code_word: None,
         }
     }
 }

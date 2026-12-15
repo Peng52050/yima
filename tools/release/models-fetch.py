@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""随包模型从模型仓库（yima/yima-models）取：按 tools/release/models.lock 下载分块、拼回压缩包核对 SHA-256，解出模型文件放到锁文件写的位置。
+"""随包模型从模型仓库（Peng52050/yima-models）取：按 tools/release/models.lock 下载分块、拼回压缩包核对 SHA-256，解出模型文件放到锁文件写的位置。
 
     tools/release/models-fetch.py                       # 下载 + 核对 + 解开全部平台模型；缓存里已有且核对得上的不重下
     tools/release/models-fetch.py --verify              # 不联网，只核对缓存的压缩包与解开的文件
@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import sys
 import tarfile
 from pathlib import Path
 
-from mirror import download, fetch_bytes, sha256
+from mirror import download, fetch_bytes, release_hosts, sha256
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 LOCK = ROOT / "tools/release/models.lock"
@@ -26,6 +27,8 @@ CACHE = ROOT / "target/release-data/models"
 RELEASE_HOSTS = (
     "https://gitee.com/yima/yima-models/releases/download",
     "https://github.com/Peng52050/yima-models/releases/download",
+    # 只接受与 models.lock 完全一致的原始压缩包。
+    "https://github.com/qingjian-team/qingjian-models/releases/download",
 )
 
 
@@ -66,23 +69,53 @@ def unpacked_matches(packed: Path, installed: Path) -> bool:
                 return True
 
 
+def checked_parts(manifest: dict, tag: str, expected: str) -> list[dict]:
+    """拒绝不属于这一已锁版本、路径不合法或声明大小异常的分片。"""
+    archive = manifest.get("archive", {})
+    parts = manifest.get("parts")
+    if (manifest.get("tag") != tag or archive.get("sha256") != expected
+            or not isinstance(parts, list) or not 1 <= len(parts) <= 128):
+        raise ValueError(f"{tag}: manifest does not match models.lock")
+    size = archive.get("bytes")
+    if type(size) is not int or not 0 < size <= 8 * (1 << 30):
+        raise ValueError(f"{tag}: invalid archive size")
+    names = set()
+    current = 0
+    for part in parts:
+        name = part.get("name")
+        length = part.get("bytes")
+        digest = part.get("sha256")
+        if (not isinstance(name, str) or not re.fullmatch(re.escape(tag) + r"\.tar\.gz\.part[1-9][0-9]*", name)
+                or name in names or type(length) is not int or not 0 < length <= size
+                or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            raise ValueError(f"{tag}: invalid or duplicate manifest part")
+        names.add(name)
+        current += length
+    if current != size:
+        raise ValueError(f"{tag}: archive and part sizes differ")
+    return parts
+
+
 def download_archive(tag: str, expected: str, target: Path) -> None:
-    """分块逐个按 manifest.json 核对，拼好再按锁文件核对整个压缩包。"""
-    manifest = json.loads(fetch_bytes([f"{host}/{tag}/manifest.json" for host in RELEASE_HOSTS]))
-    if manifest["archive"]["sha256"] != expected:
-        sys.exit(f"{tag}: manifest.json archive SHA-256 differs from models.lock")
+    """核对分片与原始整包，再换入缓存；失败不破坏已有版本。"""
+    bases = release_hosts("YIMA_MODELS_RELEASE_BASE", RELEASE_HOSTS)
+    manifest = json.loads(fetch_bytes([f"{host}/{tag}/manifest.json" for host in bases]))
+    parts = checked_parts(manifest, tag, expected)
     partial = target.with_name(target.name + ".part")
-    with partial.open("wb") as joined:
-        for part in manifest["parts"]:
-            piece = target.with_name(part["name"])
-            download([f"{host}/{tag}/{part['name']}" for host in RELEASE_HOSTS], part["sha256"], piece)
-            with piece.open("rb") as file:
-                shutil.copyfileobj(file, joined, 1 << 20)
-            piece.unlink()
-    if sha256(partial) != expected:
-        partial.unlink()
-        sys.exit(f"{tag}: joined archive SHA-256 differs from models.lock")
-    partial.replace(target)
+    try:
+        with partial.open("wb") as joined:
+            for part in parts:
+                name = part["name"]
+                piece = target.with_name(name)
+                download([f"{host}/{tag}/{name}" for host in bases], part["sha256"], piece, part["bytes"])
+                with piece.open("rb") as file:
+                    shutil.copyfileobj(file, joined, 1 << 20)
+                piece.unlink()
+        if sha256(partial) != expected:
+            raise ValueError(f"{tag}: joined archive SHA-256 differs from models.lock")
+        partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def fetch(verify_only: bool, platform: str | None) -> None:
@@ -124,7 +157,10 @@ def main(args: list[str]) -> int:
     parser.add_argument("--verify", action="store_true", help="不联网，只核对缓存与解开的文件")
     parser.add_argument("--platform", choices=("macos", "windows", "linux", "android"), help="只处理该平台随包的模型")
     parsed = parser.parse_args(args)
-    fetch(verify_only=parsed.verify, platform=parsed.platform)
+    try:
+        fetch(verify_only=parsed.verify, platform=parsed.platform)
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        sys.exit(f"模型清单校验失败: {error}")
     return 0
 
 

@@ -4,8 +4,8 @@ use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::HDC;
 
 use super::gdi::{
-    cloud_prefix_width, draw_clipped, draw_text, draw_word, estimated_ems, fill_round_rect,
-    line_height, measure, small_offset, tone_color, truncate,
+    cloud_prefix_width, code_width, draw_clipped, draw_text, draw_word, estimated_ems,
+    fill_round_rect, line_height, measure, small_offset, tone_color, truncate,
 };
 use crate::com::candidates::paint::theme::Theme;
 use crate::com::candidates::paint::view::{HitRegion, HitTarget, View};
@@ -191,6 +191,20 @@ pub(super) fn matrix_cells(hdc: HDC, theme: &Theme, view: &View) -> MatrixCells 
             let limit = fixed
                 .as_ref()
                 .map_or(MAX_CELL_EMS * em as f32, |widths| widths[column] as f32);
+            if let Some(excerpt) = row.phrase_aux_excerpt() {
+                // 普通截尾可能将目标字或右括号剪掉。先量整词，不够才画带省略标记的局部。
+                let overhead = cloud + code_width(hdc, theme, row);
+                let whole_width = measure(hdc, theme.text_font, &row.text).cx + overhead;
+                let (shown, truncated, width) = if whole_width as f32 <= limit {
+                    (row.text.clone(), false, whole_width)
+                } else {
+                    let width = measure(hdc, theme.text_font, &excerpt).cx + overhead;
+                    (excerpt, true, width)
+                };
+                // 用户配置得很窄时，只有目标所在列加宽到放得下标记。
+                text_widths[column] = text_widths[column].max(width);
+                return (shown, truncated);
+            }
             if fixed.is_some() && estimated_ems(&row.text) * em as f32 + cloud as f32 <= limit {
                 return (row.text.clone(), false);
             }
@@ -215,5 +229,50 @@ pub(super) fn matrix_cells(hdc: HDC, theme: &Theme, view: &View) -> MatrixCells 
             .map(|width| index_width + index_gap + width)
             .collect(),
         row_height,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
+    use yima_ipc::protocol::Frame;
+    use yima_ipc::{Candidate, CandidateKind, CandidateList, LayoutMode};
+
+    #[test]
+    fn a_narrow_matrix_keeps_the_target_and_both_brackets() {
+        let make_candidate = |text: &str| Candidate {
+            text: text.to_owned(),
+            kind: CandidateKind::Chinese,
+            syllables: Vec::new(),
+            reading: None,
+            translation: None,
+            aux_code: None,
+        };
+        let mut frame = Frame {
+            layout: LayoutMode::Horizontal,
+            columns: 2,
+            column_ems: vec![0.75; 2],
+            candidates: CandidateList {
+                items: vec![make_candidate("甲乙丙𠀀丁戊"), make_candidate("己庚")],
+            },
+            highlight: 0,
+            ..Frame::default()
+        };
+        let theme = Theme::new(96, false, 16, 12, None);
+        let hdc = unsafe { GetDC(None) };
+        let mut view = View::default();
+        view.set(&frame);
+        let ordinary = matrix_cells(hdc, &theme, &view);
+        frame.phrase_aux_index = Some(3);
+        view.set(&frame);
+        let marked = matrix_cells(hdc, &theme, &view);
+        unsafe { ReleaseDC(None, hdc) };
+
+        assert_eq!(marked.texts[0], ("…〔𠀀〕…".to_owned(), true));
+        assert_eq!(marked.texts[1], ordinary.texts[1]);
+        assert!(marked.column_widths[0] > ordinary.column_widths[0]);
+        assert_eq!(marked.column_widths[1], ordinary.column_widths[1]);
+        assert_eq!(frame.candidates.items[0].text, "甲乙丙𠀀丁戊");
     }
 }

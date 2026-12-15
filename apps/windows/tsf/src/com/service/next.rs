@@ -1,6 +1,17 @@
 //! 按键转发给 Server 之后要做的事：Server 交互在引擎借用里做完，放掉借用再按这个枚举走编辑会话。
 
-use yima_ipc::protocol::CaretEdit;
+use yima_ipc::protocol::{CaretEdit, KeyEvent};
+
+/// 仅允许同一焦点和同一按键消费预检结果一次。
+pub(super) struct Pending {
+    pub event: KeyEvent,
+
+    pub epoch: u64,
+
+    pub message_time: i32,
+
+    pub next: Next,
+}
 
 /// 一次按键转发给 Server 后、放掉引擎借用要做的事。
 pub(super) enum Next {

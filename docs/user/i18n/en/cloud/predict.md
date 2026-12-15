@@ -8,19 +8,19 @@ AI services must be turned on first; see [AI services](index.md). It takes effec
 
 ## AI candidate words
 
-Pause briefly while typing pinyin (300 milliseconds by default) and the words AI suggests are added to the **last** two slots of the first page of candidates (adjustable from 0 to 4 on the 云服务 (Cloud services) page). They're marked with a cloud, number keys pick them as usual, and picking one uses up the whole stretch of pinyin.
+With automatic suggestions on, pause briefly while typing pinyin (300 milliseconds by default) and the words AI suggests are added to the **last** two slots of the first page of candidates (adjustable from 0 to 4 on the 云服务 (Cloud services) page). They're marked with a cloud, number keys pick them as usual, and picking one uses up the whole stretch of pinyin.
 
 - The local candidates in front stay where they are, and `Space` still commits the local first candidate.
 - If nothing comes back, there's no result or the request times out, the display doesn't change; no space is reserved and no placeholder is drawn.
 - AI words you pick are remembered (by the reading you typed), so next time they're offered without going online.
 - AI can correct typos: `zhgdoima` also gives 这个东西吗.
-- When you type only initials (abbreviated pinyin, such as `fhyq`), no words are suggested, only a sentence completion: words guessed from initials are mostly not real words.
+- When you type only initials (abbreviated pinyin, such as `fhyq`), no words are suggested, and sentence completion is available only on demand: words guessed from initials are mostly not real words.
 - After you move the highlight or change page, AI words that arrive late aren't inserted, so the slot you're choosing from doesn't move.
 
 ## Sentence completion
 
-The same request also returns one sentence: a complete phrasing that starts with what you've typed (`suoyiwoxiangq` → 所以我想去吃饭), shown with a cloud to the right of the pinyin (on Linux, in the hint line below the candidate panel).
-`Tab` accepts it; typing more replaces it. When the app provides the text before the cursor, the completion continues from it.
+Press the AI prediction shortcut to request one sentence using only the current composition: a complete phrasing that starts with what you've typed (`suoyiwoxiangq` → 所以我想去吃饭), shown with a cloud to the right of the pinyin (on Linux, in the hint line below the candidate panel).
+`Tab` accepts it; typing more dismisses it. No surrounding application text is sent.
 
 ## On-demand suggestions
 

@@ -1,8 +1,8 @@
 //! 帧里的一个候选。
 use std::ops::Range;
 
-use yima_core::{Candidate, CandidateKind};
 use serde::Serialize;
+use yima_core::{Candidate, CandidateKind};
 
 use super::sense::FrameSense;
 

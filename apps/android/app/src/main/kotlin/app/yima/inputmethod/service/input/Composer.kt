@@ -592,13 +592,6 @@ class Composer(private val engine: Engine, private val host: Host) {
 
     private fun apply(frame: Frame) {
         val connection = host.connection ?: return
-        // 一段组句开头：组合文字放进去之前读光标前后文，给云联想
-        val surrounding = if (engine.predicting && preedit.isEmpty() && frame.preedit.isNotEmpty()) {
-            (connection.getTextBeforeCursor(SURROUNDING_BEFORE, 0)?.toString().orEmpty()) to
-                (connection.getTextAfterCursor(SURROUNDING_AFTER, 0)?.toString().orEmpty())
-        } else {
-            null
-        }
         val hadComposing = composing
         if (hadComposing || composingLost || frame.replace > 0 || frame.commit.isNotEmpty() || frame.preedit.isNotEmpty()) {
             connection.beginBatchEdit()
@@ -629,7 +622,6 @@ class Composer(private val engine: Engine, private val host: Host) {
         host.showSideItems(pinyinChoices)
         host.showComposition(frame.preedit, frame.candidates)
         if (frame.notice.isNotEmpty()) host.showNotice(frame.notice)
-        surrounding?.let { (before, after) -> engine.setSurrounding(before, after) }
         handler.removeCallbacks(pollPrediction)
         if (engine.predicting && composing) handler.postDelayed(pollPrediction, PREDICTION_POLL_MS)
     }
@@ -729,8 +721,6 @@ class Composer(private val engine: Engine, private val host: Host) {
         const val DOUBLE_TAP_MS = 350L
 
         /** 云联想给的光标前后文：Engine 会按观察窗口再裁（前 64、后 32）。 */
-        const val SURROUNDING_BEFORE = 64
-        const val SURROUNDING_AFTER = 32
 
         /** 组句中取云联想结果的间隔。 */
         const val PREDICTION_POLL_MS = 150L

@@ -29,7 +29,7 @@ pub(crate) struct InputContext {
 pub(crate) fn input_context(context: &ITfContext, ec: u32) -> InputContext {
     let Some(range) = selection_start(context, ec) else {
         return InputContext {
-            private: false,
+            private: true,
             before: None,
         };
     };
@@ -89,12 +89,11 @@ const SECRET_SCOPES: [InputScope; 5] = [
     IS_ALPHANUMERIC_PIN,
 ];
 
-/// 输入框声明了私密类输入范围（`GUID_PROP_INPUTSCOPE` 里含 [`SECRET_SCOPES`] 之一）。拿不到属性按不私密。
-fn private_input(context: &ITfContext, ec: u32, range: &ITfRange) -> bool {
+/// 宿主没有明确提供输入范围也按私密，不读取上下文。
+pub(super) fn private_input(context: &ITfContext, ec: u32, range: &ITfRange) -> bool {
     match input_scopes(context, ec, range) {
-        Ok(scopes) => scopes.iter().any(|scope| SECRET_SCOPES.contains(scope)),
-        // 不支持输入范围属性的应用（如记事本）GetValue 会失败，按不私密
-        Err(_) => false,
+        Ok(scopes) => scopes.is_empty() || scopes.iter().any(|scope| SECRET_SCOPES.contains(scope)),
+        Err(_) => true,
     }
 }
 

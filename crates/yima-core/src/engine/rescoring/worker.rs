@@ -1,4 +1,5 @@
-use std::cell::Cell;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 
@@ -49,13 +50,15 @@ pub(crate) struct RescoreWorker {
     handle: Option<JoinHandle<()>>,
 
     /// 最近一次请求的序号；0 是还没请求过。
-    latest: Cell<u64>,
+    latest: Arc<AtomicU64>,
 }
 
 impl RescoreWorker {
     pub fn spawn(scorer: Box<dyn SentenceScorer>, wake: WakeSlot) -> Self {
         let (jobs, job_rx) = channel::<Job>();
         let (result_tx, results) = channel::<Scored>();
+        let latest = Arc::new(AtomicU64::new(0));
+        let valid = Arc::clone(&latest);
         let handle = std::thread::Builder::new()
             .name("yima-rescore".to_owned())
             .spawn(move || {
@@ -63,6 +66,9 @@ impl RescoreWorker {
                     // 攒了好几条只算最后一条
                     while let Ok(newer) = job_rx.try_recv() {
                         job = newer;
+                    }
+                    if job.serial != valid.load(Ordering::Relaxed) {
+                        continue;
                     }
                     let texts: Vec<&str> = job.texts.iter().map(String::as_str).collect();
                     let started = std::time::Instant::now();
@@ -74,6 +80,9 @@ impl RescoreWorker {
                         ms = started.elapsed().as_millis(),
                         "neural rescoring done"
                     );
+                    if job.serial != valid.load(Ordering::Relaxed) {
+                        continue;
+                    }
                     let generated = job.generate.map(|(context, keys, mode)| {
                         let started = std::time::Instant::now();
                         let texts = scorer.generate_scored(
@@ -92,6 +101,9 @@ impl RescoreWorker {
                         );
                         (context, keys, mode, texts)
                     });
+                    if job.serial != valid.load(Ordering::Relaxed) {
+                        continue;
+                    }
                     let mode_scored = job.mode_texts.map(|(context, keys, mode, texts)| {
                         let in_beam = |text: &String| {
                             generated.as_ref().is_some_and(|(c, k, m, items)| {
@@ -136,13 +148,17 @@ impl RescoreWorker {
             jobs,
             results,
             handle,
-            latest: Cell::new(0),
+            latest,
         }
     }
 
     /// 最近一次请求的序号。
+    pub fn invalidate(&self) {
+        self.latest.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub fn latest(&self) -> u64 {
-        self.latest.get()
+        self.latest.load(Ordering::Relaxed)
     }
 
     pub fn is_alive(&self) -> bool {
@@ -157,8 +173,7 @@ impl RescoreWorker {
         generate: Option<(String, String, GenerationMode)>,
         mode_texts: Option<ModeRequest>,
     ) {
-        let serial = self.latest.get() + 1;
-        self.latest.set(serial);
+        let serial = self.latest.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
         if self
             .jobs
             .send(Job {
@@ -183,6 +198,7 @@ impl RescoreWorker {
 
 impl Drop for RescoreWorker {
     fn drop(&mut self) {
+        self.invalidate();
         // 关掉任务通道线程就会退出；不等它（模型可能正算到一半）
         let _ = self.handle.take();
     }

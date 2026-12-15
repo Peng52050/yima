@@ -1,28 +1,29 @@
 #!/usr/bin/env python3
-"""
-Yima-Micro-24M (RoPE + GQA + SwiGLU + RMSNorm) Qwen 蒸馏与 Q8 .ymm 导出脚本
-
-用法示例（需具备 PyTorch + transformers + GPU 环境）：
-    python tools/distill/distill_yima_micro.py \
-        --teacher Qwen/Qwen2.5-1.5B \
-        --corpus data/corpus.txt \
-        --out-dir out/yima-micro-24m \
-        --steps 20000
-
-导出产物：
-    - out/yima-micro-24m/config.json         (arch = "micro_qwen", RoPE + GQA 6:2)
-    - out/yima-micro-24m/yima-micro-24m-q8.ymm (YIMA 双魔数容器 + 对称 Int8 Q8 权重)
-"""
+"""MicroQwen 架构实验。只能产生测试夹具，不导出正式模型。"""
 
 from __future__ import annotations
 
 import argparse
 import json
-import math
 import struct
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Iterator
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Create an untrained MicroQwen test fixture")
+    parser.add_argument("--fixture-only", action="store_true",
+                        help="Explicitly opt in to a seeded, non-installable fixture")
+    parser.add_argument("--out-dir", type=Path, required=True, help="A new fixture directory")
+    args = parser.parse_args()
+    if not args.fixture_only:
+        parser.error("production export and teacher distillation are not implemented")
+    if args.out_dir.exists():
+        parser.error("fixture directory already exists")
+    return args
+
+
+# 在导入 PyTorch 之前拒绝旧的“正式蒸馏”或无意运行。
+_ARGS = parse_args() if __name__ == "__main__" else None
 
 import torch
 import torch.nn as nn
@@ -146,16 +147,16 @@ def quantize_rowwise_int8(tensor: torch.Tensor) -> tuple[bytes, bytes]:
     return q.numpy().tobytes(), scale.squeeze(-1).to(torch.float32).numpy().tobytes()
 
 
-def export_ymm_q8(model: YimaMicroQwen, out_dir: Path) -> Path:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    cfg_path = out_dir / "config.json"
+def export_fixture_q8(model: YimaMicroQwen, out_dir: Path) -> Path:
+    out_dir.mkdir(parents=True, exist_ok=False)
+    cfg_path = out_dir / "fixture-config.json"
     cfg_path.write_text(json.dumps(asdict(model.cfg), indent=2, ensure_ascii=False), encoding="utf-8")
 
-    ymm_path = out_dir / "yima-micro-24m-q8.ymm"
+    ymm_path = out_dir / "micro-q8.fixture"
     state = model.state_dict()
     with ymm_path.open("wb") as f:
-        # YIMA 8-byte magic + version(u32) + tensor_count(u32)
-        f.write(b"YIMA\x00\x00\x00\x00")
+        # 测试专用标识，不能被生产容器读取。
+        f.write(b"YIMATEST")
         f.write(struct.pack("<II", 2, len(state)))
         for name, param in state.items():
             name_b = name.encode("utf-8")
@@ -172,56 +173,19 @@ def export_ymm_q8(model: YimaMicroQwen, out_dir: Path) -> Path:
     return ymm_path
 
 
-def iter_batches(corpus: Path, seq_len: int, batch_size: int) -> Iterator[torch.Tensor]:
-    # 轻量演示批生成器：正式训练请替换为与 Yima 字表一致的分词器
-    raw = corpus.read_bytes()
-    ids = torch.tensor(list(raw), dtype=torch.long) % 16384
-    n = (len(ids) - 1) // (seq_len * batch_size)
-    for i in range(max(1, n)):
-        chunk = ids[i * seq_len * batch_size : (i + 1) * seq_len * batch_size + 1]
-        if len(chunk) < seq_len * batch_size + 1:
-            break
-        yield chunk[:-1].view(batch_size, seq_len), chunk[1:].view(batch_size, seq_len)
-
-
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Distill Qwen into Yima-Micro-24M Q8 .ymm")
-    parser.add_argument("--teacher", default="Qwen/Qwen2.5-3B", help="Teacher HF model id (e.g. Qwen/Qwen2.5-3B or Qwen/Qwen3-4B)")
-    parser.add_argument("--corpus", type=Path, help="UTF-8 training corpus text file")
-    parser.add_argument("--out-dir", type=Path, default=Path("out/yima-micro-24m"))
-    parser.add_argument("--steps", type=int, default=1000)
-    parser.add_argument("--lr", type=float, default=3e-4)
-    parser.add_argument("--temperature", type=float, default=2.0)
-    parser.add_argument("--alpha", type=float, default=0.5, help="KL distillation loss weight")
-    parser.add_argument("--export-only", action="store_true", help="Skip training and export initialized Q8 .ymm")
-    args = parser.parse_args()
-
-    cfg = MicroQwenConfig()
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    student = YimaMicroQwen(cfg).to(device)
-    param_m = sum(p.numel() for p in student.parameters()) / 1e6
-    print(f"[Yima-Micro] params={param_m:.2f}M, device={device}, arch={cfg.arch}")
-
-    if not args.export_only and args.corpus and args.corpus.is_file():
-        opt = torch.optim.AdamW(student.parameters(), lr=args.lr, weight_decay=0.01)
-        student.train()
-        step = 0
-        for x, y in iter_batches(args.corpus, min(128, cfg.context), 8):
-            x, y = x.to(device), y.to(device)
-            logits = student(x)
-            loss = F.cross_entropy(logits.view(-1, cfg.vocab_size), y.view(-1))
-            opt.zero_grad()
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(student.parameters(), 1.0)
-            opt.step()
-            step += 1
-            if step % 100 == 0 or step >= args.steps:
-                print(f"step={step}/{args.steps} loss={loss.item():.4f} ppl={math.exp(min(loss.item(), 20)):.2f}")
-            if step >= args.steps:
-                break
-
-    ymm_path = export_ymm_q8(student, args.out_dir)
-    print(f"[Yima-Micro] exported: {ymm_path} ({ymm_path.stat().st_size / (1024 * 1024):.2f} MB)")
+    args = _ARGS if _ARGS is not None else parse_args()
+    torch.manual_seed(0)
+    cfg = MicroQwenConfig(vocab_size=32, n_layer=1, n_embd=24, n_head=3,
+                          n_kv_head=1, context=16, intermediate_size=32)
+    student = YimaMicroQwen(cfg).eval()
+    with torch.no_grad():
+        ids = torch.tensor([[1, 2, 3]])
+        output = student(ids).tolist()
+    path = export_fixture_q8(student, args.out_dir)
+    (args.out_dir / "fixture-vector.json").write_text(
+        json.dumps({"input": ids.tolist(), "logits": output}, allow_nan=False), encoding="utf-8")
+    print(f"Untrained test fixture, not an installable or distilled model: {path}")
 
 
 if __name__ == "__main__":

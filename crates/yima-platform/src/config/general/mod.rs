@@ -1,5 +1,5 @@
-use yima_core::{ShuangpinScheme, TraditionalVariant};
 use serde::{Deserialize, Serialize};
+use yima_core::{ShuangpinScheme, TraditionalVariant};
 
 use super::scheme::Scheme;
 use super::{
@@ -131,6 +131,15 @@ pub struct GeneralConfig {
     /// 敲的拼音照原样读得通时纠正只当备选，不排第一。关掉后只按敲的原样（与模糊音）读，学过的敲错也不再用。
     pub spelling_correction: bool,
 
+    /// 全拼简拼扩展：允许多音节首码补全；关闭时保留普通全拼。
+    pub super_abbreviation: bool,
+
+    /// 全拼中 u/v（ü）的额外互认，不改变标准拼写。
+    pub uv_equivalence: bool,
+
+    /// 全拼额外接受 uen/uei/iou 等指定容错写法。
+    pub tolerant_spelling: bool,
+
     /// 零声母简写：全拼下零声母音节可以用韵头的单韵母代表（`aquan` → 安全、`e'liao` → 饵料）。
     /// 缺省关，关着时切分与不带这个功能完全一致 —— 简拼本来就有歧义，要不要多这一条让用户自己定。
     pub zero_initial_abbreviation: bool,
@@ -224,6 +233,9 @@ pub struct GeneralConfig {
     /// 用户自定义成对符号列表，每项形如 `"左|右"`（如 `"**|**"`、`"$|$"`、`` "`|`" ``）。
     pub pair_custom: Vec<String>,
 
+    /// 已导入的 Rime 全／半角自定义标点片段。
+    pub rime_punctuation: String,
+
     /// 中文标点开着也保持半角的符号，几个字符连写（如 `` ` `` 让它出反引号而不是 `·`，#893）；缺省空。
     /// 只认会转全角的标点，别的字符忽略。
     pub half_width_symbols: String,
@@ -235,6 +247,9 @@ pub struct GeneralConfig {
     /// 辅码输入模式：`trigger`（引导键，缺省）或 `direct`（双拼下免引导键直接辅码，全拼自动回退引导键）。
     /// 用字符串不用枚举：退回旧版本或写错时仅该项回缺省，不让整份配置解析失败。
     pub aux_code_mode: String,
+
+    /// Explicit Shift+arrow single-character correction in the Windows candidate list.
+    pub phrase_aux_enabled: bool,
 
     /// 辅码触发键：引导键模式下拼音打完之后敲它进辅码态，缺省 `;`。校验 = 单字符、ASCII 可打印、
     /// 非字母数字、非翻页键（见 [`yima_core::is_valid_aux_code_key`]）。
@@ -329,7 +344,7 @@ pub struct GeneralConfig {
     pub log_level: LogLevel,
 
     /// 输入日志：每次上屏记一行到数据目录的 `input-log.jsonl`（敲的键、看到的候选、选了什么），只写本机，
-    /// 给离线回归评测与个人模型用。缺省开；关掉就不记，「高级」页可清空。
+    /// 给离线回归评测与个人模型用。缺省关；可在「高级」页主动开启或清空。
     pub input_log: bool,
 
     /// 学习输入习惯：按选择调整候选顺序、记新词与敲错纠正。关掉后不再记，已学的仍参与排序。
@@ -380,6 +395,9 @@ impl Default for GeneralConfig {
             english_candidates: true,
             chinese_first: false,
             spelling_correction: true,
+            super_abbreviation: true,
+            uv_equivalence: true,
+            tolerant_spelling: false,
             zero_initial_abbreviation: false,
             english_in_chinese: true,
             english_max_in_chinese: yima_core::ENGLISH_CANDIDATES_MAX,
@@ -409,9 +427,11 @@ impl Default for GeneralConfig {
             english_pair_punctuation: false,
             pair_disabled: Vec::new(),
             pair_custom: Vec::new(),
+            rime_punctuation: String::new(),
             half_width_symbols: String::new(),
             punct_commits: false,
             aux_code_mode: "trigger".to_owned(),
+            phrase_aux_enabled: false,
             aux_code_key: yima_core::DEFAULT_AUX_CODE_KEY.to_string(),
             aux_code_gather_key: yima_core::DEFAULT_AUX_GATHER_KEY.to_string(),
             aux_code_show: false,
@@ -437,7 +457,7 @@ impl Default for GeneralConfig {
             show_custom_schemes: true,
             stats_enabled: true,
             log_level: LogLevel::default(),
-            input_log: true,
+            input_log: false,
             learning: true,
             system_text_replacements: true,
             menubar_indicator: true,

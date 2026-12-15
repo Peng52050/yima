@@ -1,7 +1,7 @@
 # 推 v<版本> 标签发四个平台（共用一个 GitHub Release）；单平台补丁推 macos-v / windows-v / linux-v / android-v<版本>，只打那一个平台。
-# 版本号读各平台壳：macOS apps/macos/Cargo.toml、Windows apps/windows/server/Cargo.toml、Linux apps/linux/server/Cargo.toml、Android apps/android/core/Cargo.toml，要打的平台都得与标签一致。
+# 通过 Cargo 元数据核对各平台随包程序版本，兼容工作区继承。
 # 流程：prepare 核对版本、建草稿 Release → 各平台 job 并行打包，把安装包与摘要 / 构建信息片段传到草稿上
-# → publish 合并片段、转正、生成并签名 releases.json、触发官网构建。任何平台失败都停在草稿，不会发出缺平台的版本。
+# → publish 合并片段、生成并验证签名索引、转正、触发官网构建。任何平台失败都停在草稿，不会发出缺平台的版本。
 # 流程见 docs/notes/release.md。macOS 的签名与公证可选，下面的 Secrets 配齐才签，否则出 ad-hoc 包；
 # Windows 现在没有代码签名（YIMA_UIACCESS=0 关掉 uiAccess，否则没签名的 Server 起不来），证书办下来再加 signtool。
 #   YIMA_CERT_P12            Developer ID Application + Installer 两张证书（含私钥）导出的 .p12，base64
@@ -65,26 +65,8 @@ jobs:
             v*) PLATFORMS="macos windows linux android"; VERSION="${GITHUB_REF_NAME#v}" ;;
             *-v*) PLATFORMS="${GITHUB_REF_NAME%%-v*}"; VERSION="${GITHUB_REF_NAME#*-v}" ;;
           esac
-          # 每个平台随包、会读自己版本号的程序都要核：设置程序带 -dev 会自称本地开发版、拒绝检查更新（#1123）
-          declare -A MANIFESTS=(
-            [macos]="apps/macos/Cargo.toml apps/settings/Cargo.toml"
-            [windows]="apps/windows/server/Cargo.toml apps/windows/tsf/Cargo.toml apps/windows/settings/Cargo.toml apps/settings/Cargo.toml"
-            [linux]="apps/linux/server/Cargo.toml apps/settings/Cargo.toml"
-            [android]="apps/android/core/Cargo.toml"
-          )
-          for platform in $PLATFORMS; do
-            for manifest in ${MANIFESTS[$platform]}; do
-              found="$(sed -n 's/^version = "\(.*\)"/\1/p' "$manifest" | head -1)"
-              if [[ "$found" != "$VERSION" ]]; then
-                echo "$manifest 是 $found，标签是 $GITHUB_REF_NAME，先改版本号再打标签（docs/notes/release.md 第 1 步）" >&2
-                exit 1
-              fi
-            done
-          done
-          if [[ "$VERSION" == *-dev ]]; then
-            echo "$VERSION 还是开发版号，发版提交要先去掉 -dev（docs/notes/release.md）" >&2
-            exit 1
-          fi
+          read -r -a platforms <<< "$PLATFORMS"
+          python3 tools/release/check-versions.py "$VERSION" "${platforms[@]}"
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "标签 $GITHUB_REF_NAME 指向的提交 $GITHUB_SHA 不在 main 上，先合并再发" >&2
@@ -101,7 +83,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.gate.outputs.version }}
           MACOS: ${{ steps.gate.outputs.macos }}
-          WINDOWS: ${{ steps.gate.outputs.windows }}
           LINUX: ${{ steps.gate.outputs.linux }}
           ANDROID: ${{ steps.gate.outputs.android }}
           MAC_SIGNED: ${{ secrets.YIMA_CERT_P12 != '' }}
@@ -110,9 +91,6 @@ jobs:
           python3 tools/release/releases_json.py --notes-for "$VERSION" > "$NOTES"
           if [[ "$MACOS" == "true" && "$MAC_SIGNED" != "true" ]]; then
             printf '\n> macOS：这一版没有 Apple 开发者签名，首次打开系统会拦一下：到「系统设置 → 隐私与安全性」底部点「仍要打开」再装一次。\n' >> "$NOTES"
-          fi
-          if [[ "$WINDOWS" == "true" ]]; then
-            printf '\n> Windows：这一版没有代码签名：安装时 SmartScreen 拦截请点「更多信息 → 仍要运行」；任务栏搜索、「设置」等系统应用里候选窗口可能被遮挡。\n' >> "$NOTES"
           fi
           if [[ "$LINUX" == "true" ]]; then
             printf '\n> Linux：预编译包在 Ubuntu 26.04 上构建，其他发行版请用源码安装；解开后运行 install.sh，说明见官网文档「Linux」。\n' >> "$NOTES"
@@ -266,6 +244,18 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: powershell -NoProfile -ExecutionPolicy Bypass -File apps\windows\installer\build.ps1
+
+      - name: Verify Authenticode before upload
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem 'target/installer/*-setup.exe' -File)
+          if ($files.Count -eq 0) { throw "未找到 Windows 安装包" }
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            if ($signature.Status -ne 'Valid') {
+              throw "Windows Authenticode 校验失败：$($file.Name) $($signature.Status)。请先配置签名服务。"
+            }
+          }
 
       - name: Upload to draft release
         env:
@@ -442,17 +432,37 @@ jobs:
         id: secrets
         run: echo "website=${{ secrets.YIMA_WEB_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
 
-      - name: Merge checksums and build info, publish
+      - name: Merge checksums and build info in draft
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: tools/release/finish-release.sh "$GITHUB_REF_NAME" "$VERSION" "$RUNNER_TEMP/release"
 
-      - name: Generate releases.json
+      - name: Sign and verify releases.json in draft
         env:
           GH_TOKEN: ${{ github.token }}
           YIMA_INDEX_SIGNING_KEY: ${{ secrets.YIMA_INDEX_SIGNING_KEY }}
         run: tools/release/publish-releases-json.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/release"
+
+      - name: Publish verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          LATEST=(--latest)
+          [[ "$VERSION" != *-* ]] || LATEST=(--latest=false)
+          gh release edit "$GITHUB_REF_NAME" --draft=false "${LATEST[@]}"
+
+      - name: Sync verified index to stable latest
+        if: contains(needs.prepare.outputs.version, '-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FILES="$RUNNER_TEMP/release"
+          LATEST="$(gh release view --json tagName --jq .tagName)"
+          if [[ "$LATEST" != "$GITHUB_REF_NAME" ]]; then
+            gh release upload "$LATEST" "$FILES/releases.json" "$FILES/releases.json.sig" --clobber
+          fi
 
       - name: Trigger website build
         if: steps.secrets.outputs.website == 'true'

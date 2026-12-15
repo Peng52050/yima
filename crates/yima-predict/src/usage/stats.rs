@@ -5,9 +5,9 @@ use std::io;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use yima_core::storage::write_atomic_str;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use yima_core::storage::write_atomic_str;
 
 use crate::usage::tokens::UsageTokens;
 use crate::usage::{ApiUsageHour, hours};

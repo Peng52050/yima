@@ -117,6 +117,9 @@ pub struct LocalModelConfig {
     /// 应用读不到光标前文时，这个应用里多少秒内上屏的字还给模型当前文；0 表示一直算。
     pub context_memory_seconds: u64,
 
+    /// 仅主动开启时，空场景使用并更新旧的全局合并个人模型。
+    pub scene_global_fallback: bool,
+
     /// 给本地模型参考的最大光标前文字符数，缺省 32。
     #[serde(default = "default_max_context_chars")]
     pub max_context_chars: usize,
@@ -186,6 +189,7 @@ impl Default for LocalModelConfig {
             zhiyi_model: DEFAULT_ZHIYI_MODEL.to_owned(),
             zhiyi_tier: ZhiyiTier::default(),
             context_memory_seconds: yima_core::DEFAULT_FRESH_SECONDS,
+            scene_global_fallback: false,
             max_context_chars: default_max_context_chars(),
             next_marks_per_page: default_next_marks_per_page(),
             mark_reranked: default_mark_reranked(),
@@ -330,10 +334,8 @@ mod tests {
 
     #[test]
     fn model_dir_stamp_changes_on_in_place_update() {
-        let root = std::env::temp_dir().join(format!(
-            "yima-platform-model-stamp-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("yima-platform-model-stamp-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         assert!(model_dir_stamp(&root).is_empty());
 
@@ -384,6 +386,7 @@ name = "zhiyi"
 zhiyi_model = "zhiyi-feather"
 zhiyi_tier = "accurate"
 context_memory_seconds = 90
+scene_global_fallback = false
 max_context_chars = 64
 next_marks_per_page = 2
 mark_reranked = true

@@ -26,7 +26,11 @@ const LEGACY_ZHIYI_NGRAM_DIR: &str = "zhiyi-ngram";
 
 pub fn assemble(spec: &AssemblySpec) -> Result<Engine, ServerError> {
     let started = Instant::now();
-    let dictionary = Dictionary::from_path(&spec.dict)?;
+    let dictionary = if spec.require_binary_dictionary {
+        Dictionary::open_qj(&spec.dict)?
+    } else {
+        Dictionary::from_path(&spec.dict)?
+    };
     let learner = match &spec.user {
         Some(user) => load_learner(&user.learning()),
         None => FrequencyLearner::default(),
@@ -57,7 +61,7 @@ pub fn assemble(spec: &AssemblySpec) -> Result<Engine, ServerError> {
             .with_semicolon_phrases(&user.root().join("schemes/pinyin_phrase.txt"))
             .with_symbols_dir(&user.root().join("schemes"))
             .with_tips_dir(&user.root().join("schemes"));
-        engine.with_user_words_yaml(&user.learning());
+        engine.with_user_words_yaml(user.learning());
         if spec.input_log {
             let path = user.input_log();
             tracing::info!(path = %path.display(), "input log enabled");
@@ -101,13 +105,20 @@ pub fn assemble(spec: &AssemblySpec) -> Result<Engine, ServerError> {
     }
     let octagram = configured_octagram_dir(spec).and_then(|dir| {
         match yima_lm::OctagramModel::open_dir(&dir) {
-            Ok(Some(model)) => {
+            Ok(Some(model)) if model.can_score_runtime() => {
                 tracing::info!(
                     path = %model.path().display(),
                     format = model.format(),
                     "octagram .gram language model loaded"
                 );
                 Some(Arc::new(model))
+            }
+            Ok(Some(model)) => {
+                tracing::warn!(
+                    format = model.format(),
+                    "Octagram scoring is unverified; keeping the existing model"
+                );
+                None
             }
             Ok(None) => None,
             Err(error) => {
@@ -188,40 +199,30 @@ pub(crate) fn load_static_language_model(
         tracing::info!("静态三元语言模型已关闭（static_lm = \"off\"），使用纯词库模式");
         return None;
     }
-    let dir = files.path().parent();
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    match mode {
-        "lite" => {
-            if let Some(lite) = dir.map(|d| d.join(ZHANGJU_LITE_FILE)).filter(|p| p.is_file()) {
-                candidates.push(lite);
-            }
-        }
-        "full" => {
-            if let Some(full) = dir.map(|d| d.join(ZHANGJU_FULL_FILE)).filter(|p| p.is_file()) {
-                candidates.push(full);
-            } else if files.path().is_file() {
-                candidates.push(files.path().to_path_buf());
-            }
-            if let Some(lite) = dir.map(|d| d.join(ZHANGJU_LITE_FILE)).filter(|p| p.is_file())
-                && !candidates.contains(&lite)
-            {
-                candidates.push(lite);
-            }
-        }
-        _ => {
-            if files.path().is_file() {
-                candidates.push(files.path().to_path_buf());
-            }
-            if let Some(lite) = dir.map(|d| d.join(ZHANGJU_LITE_FILE)).filter(|p| p.is_file())
-                && !candidates.contains(&lite)
-            {
-                candidates.push(lite);
-            }
+    // 每种体积分别试新版容器、旧版容器，不让仅通过通用文件头校验的坏模型挡住旧版。
+    // lite 是显式偏好，不能从轻量版偷偷升级为完整版。
+    let mut candidates = Vec::new();
+    if let Some(dir) = files.path().parent() {
+        let base_names: &[&str] = if mode == "lite" {
+            &[ZHANGJU_LITE_FILE]
+        } else {
+            &[ZHANGJU_FULL_FILE, ZHANGJU_LITE_FILE]
+        };
+        for name in base_names {
+            let old = dir.join(name);
+            candidates.extend(
+                [old.with_extension("ymm"), old]
+                    .into_iter()
+                    .filter(|p| p.is_file()),
+            );
         }
     }
 
     if candidates.is_empty() {
-        tracing::warn!(mode, "未找到可用的静态三元语言模型文件，降级为纯词库模式启动");
+        tracing::warn!(
+            mode,
+            "未找到可用的静态三元语言模型文件，降级为纯词库模式启动"
+        );
         return None;
     }
 
@@ -248,7 +249,7 @@ pub(crate) fn load_static_language_model(
                         %error,
                         mode,
                         path = %path.display(),
-                        "静态三元语言模型加载失败，尝试回退至轻量版"
+                        "static trigram model failed; trying next compatible file"
                     );
                 } else {
                     tracing::warn!(
@@ -313,8 +314,9 @@ pub fn glossary_file(root: &Path, downloads: Option<&Path>, language: Language) 
     let code = language.code();
     let candidates = [
         downloads.map(|dir| downloaded_glossary(dir, language)),
-        Some(
-            root.join("data/generated")
+        yima_platform::resources::find_compatible_file(
+            &root
+                .join("data/generated")
                 .join(format!("glossary-{code}.qj")),
         ),
         Some(
@@ -394,10 +396,8 @@ mod tests {
 
     #[test]
     fn cleanup_legacy_zhiyi_ngram_removes_stale_directory() {
-        let root = std::env::temp_dir().join(format!(
-            "yima-legacy-zhiyi-ngram-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("yima-legacy-zhiyi-ngram-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let legacy = root.join(LEGACY_ZHIYI_NGRAM_DIR);
         std::fs::create_dir_all(&legacy).unwrap();
@@ -455,10 +455,8 @@ mod tests {
     fn static_lm_modes_and_graceful_fallback() {
         use yima_core::sentence::LanguageModel;
 
-        let root = std::env::temp_dir().join(format!(
-            "yima-static-lm-fallback-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("yima-static-lm-fallback-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
 
@@ -495,5 +493,49 @@ mod tests {
         assert!(load_static_language_model(&files, "full").is_none());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn static_lm_tries_new_and_legacy_for_each_size_before_changing_size() {
+        use yima_core::sentence::LanguageModel;
+
+        let root =
+            std::env::temp_dir().join(format!("yima-static-lm-migration-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let full = root.join(ZHANGJU_FULL_FILE);
+        let preferred = full.with_extension("ymm");
+        let light = root.join(ZHANGJU_LITE_FILE).with_extension("ymm");
+        std::fs::write(&preferred, minimal_ngram_bytes("新版")).unwrap();
+        std::fs::write(&full, minimal_ngram_bytes("旧版")).unwrap();
+        std::fs::write(&light, minimal_ngram_bytes("轻版")).unwrap();
+        let files = LanguageModelFiles::find(&root).unwrap();
+        assert!(
+            load_static_language_model(&files, "full")
+                .unwrap()
+                .log_prob(None, "新版")
+                .is_some()
+        );
+        assert!(
+            load_static_language_model(&files, "lite")
+                .unwrap()
+                .log_prob(None, "轻版")
+                .is_some()
+        );
+        std::fs::write(&preferred, b"invalid").unwrap();
+        assert!(
+            load_static_language_model(&files, "auto")
+                .unwrap()
+                .log_prob(None, "旧版")
+                .is_some()
+        );
+        std::fs::write(&full, b"invalid").unwrap();
+        assert!(
+            load_static_language_model(&files, "full")
+                .unwrap()
+                .log_prob(None, "轻版")
+                .is_some()
+        );
+        std::fs::remove_file(light).unwrap();
+        assert!(load_static_language_model(&files, "lite").is_none());
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

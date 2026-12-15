@@ -1,11 +1,11 @@
 //! 「快捷键」页：翻页键、高亮移动键、模式键，译词 / 翻译选中文字的修饰键。
 //! 翻译选中文字只改修饰键，字母键固定用配置里当前的；要换字母直接改 `config.toml`。
 
-use yima_platform::{HighlightKeys, Modifiers};
 use windows_reactor::{
     Callback, CheckBox, ChildrenControl, ComboBox, ContentControl, Orientation, StackPanel,
     ToggleSwitch, View, ViewContext,
 };
+use yima_platform::{HighlightKeys, Modifiers};
 
 use crate::panel::controls::{field, index_of, mode_combo, page};
 use crate::panel::{Message, Settings};

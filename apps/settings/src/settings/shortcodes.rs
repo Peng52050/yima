@@ -1,68 +1,399 @@
-//! 简码导入只替换用户确认的当前方案。源表和上一次源表保存在用户目录。
+//! 简码导入与撤销只针对已确认的当前方案。
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, TryRecvError};
+
+use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
+use yima_core::{ImportPreview, ShortcodeColumns, ShortcodeStamp, ShortcodeTable};
+
 use super::Settings;
-use yima_core::ShortcodeTable;
+use crate::i18n::{tr, tr_args};
+
+const MAX_SOURCE: u64 = 16 * 1024 * 1024;
+
+pub(super) struct ShortcodeJob(mpsc::Receiver<Result<ImportStep, String>>);
+
+struct ImportTarget {
+    root: PathBuf,
+    scope: String,
+    name: String,
+    config: PathBuf,
+}
+
+struct PreparedImport {
+    target: ImportTarget,
+    preview: ImportPreview,
+    baseline: Option<ShortcodeStamp>,
+    note: String,
+}
+
+enum ImportStep {
+    ChooseColumns(ImportTarget, String, usize),
+    Confirm(PreparedImport),
+    Saved(String),
+}
+
+impl ImportTarget {
+    fn prepare(self, text: String, columns: ShortcodeColumns) -> Result<ImportStep, String> {
+        let preview = ShortcodeTable::preview_import(&text, columns);
+        if preview.ambiguous > 0 {
+            return Ok(ImportStep::ChooseColumns(self, text, preview.ambiguous));
+        }
+        if preview.table.is_empty() {
+            return Err(tr("shortcodes.no_entries").to_owned());
+        }
+        let target = self.root.join(&self.scope).join("shortcodes.source");
+        let examples = preview.table.preview(8);
+        let baseline =
+            ShortcodeTable::source_stamp(&self.root, &self.scope).map_err(|e| e.to_string())?;
+        let current = ShortcodeTable::existing_count(&self.root, &self.scope);
+        let note = tr_args(
+            "shortcodes.preview",
+            &[
+                ("name", &self.name),
+                ("id", &self.scope),
+                ("path", &target.display()),
+                ("current", &current),
+                ("count", &preview.table.len()),
+                ("duplicates", &preview.duplicates),
+                ("invalid", &preview.invalid),
+                ("examples", &examples),
+            ],
+        );
+        Ok(ImportStep::Confirm(PreparedImport {
+            target: self,
+            preview,
+            baseline,
+            note,
+        }))
+    }
+}
+
+impl PreparedImport {
+    fn commit(self, merge: bool) -> Result<ImportStep, String> {
+        let target = self.target;
+        same_shortcode_target(&target.config, &target.scope)?;
+        if self.baseline
+            != ShortcodeTable::source_stamp(&target.root, &target.scope)
+                .map_err(|e| e.to_string())?
+        {
+            return Err(tr("shortcodes.changed_source").to_owned());
+        }
+        let n = ShortcodeTable::import_previewed(
+            &target.root,
+            &target.scope,
+            self.preview.table,
+            merge,
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(ImportStep::Saved(tr_args(
+            "shortcodes.saved",
+            &[("name", &target.name), ("count", &n)],
+        )))
+    }
+}
+
+fn same_shortcode_target(path: &Path, scope: &str) -> Result<(), String> {
+    let current = yima_platform::Config::load(path).map_err(|e| e.to_string())?;
+    if current.shortcode_scope() != scope {
+        return Err(tr("shortcodes.changed_scope").to_owned());
+    }
+    Ok(())
+}
+
+fn read_import(path: &Path) -> Result<String, String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_SOURCE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_SOURCE {
+        return Err(tr("shortcodes.too_large").to_owned());
+    }
+    String::from_utf8(bytes).map_err(|e| e.utf8_error().to_string())
+}
 
 impl Settings {
+    pub(crate) fn shortcode_name(&self, scope: &str) -> String {
+        self.library
+            .code_schemes
+            .iter()
+            .find(|entry| entry.id == scope)
+            .map(|entry| entry.label.clone())
+            .or_else(|| {
+                self.library
+                    .shuangpin_schemes
+                    .iter()
+                    .find(|entry| entry.id == scope)
+                    .map(|entry| entry.label.clone())
+            })
+            .unwrap_or_else(|| {
+                let scheme = self.config.general.scheme();
+                if scheme.key() == scope {
+                    scheme.label().to_owned()
+                } else {
+                    scope.to_owned()
+                }
+            })
+    }
+
+    pub(crate) fn shortcode_import_busy(&self) -> bool {
+        self.shortcode_job.is_some()
+    }
+
     pub(super) fn import_shortcodes(&mut self) {
-        let scope = self.config.shortcode_scope();
-        if !ShortcodeTable::valid_scope(&scope) {
-            self.notice = Some(("shortcodes", "请先选择有效方案。".to_owned()));
+        if self.shortcode_import_busy() {
             return;
         }
-        let Some(src) = self
+        let (root, scope) = match self.shortcode_target() {
+            Ok(target) => target,
+            Err(error) => {
+                self.show_shortcode_result(Err(error));
+                return;
+            }
+        };
+        let target = ImportTarget {
+            name: self.shortcode_name(&scope),
+            config: self.path.clone(),
+            root,
+            scope,
+        };
+        let Some(path) = self
             .file_dialog()
-            .set_title(format!("导入当前方案简码 · {scope}"))
+            .set_title(tr("shortcodes.import"))
             .add_filter(
-                "简码表",
+                tr("shortcodes.files"),
                 &["txt", "tsv", "yaml", "yml", "source", "previous"],
             )
             .pick_file()
         else {
             return;
         };
-        let Some(user) = crate::system::paths::user_dir() else {
-            self.notice = Some(("shortcodes", crate::i18n::tr("common.no_data_dir").to_owned()));
-            return;
+        self.run_shortcode_job(move || target.prepare(read_import(&path)?, ShortcodeColumns::Auto));
+    }
+
+    fn run_shortcode_job(
+        &mut self,
+        work: impl FnOnce() -> Result<ImportStep, String> + Send + 'static,
+    ) {
+        let waker = self.waker.clone();
+        let (send, receive) = mpsc::channel();
+        match std::thread::Builder::new()
+            .name("yima-shortcodes-import".to_owned())
+            .spawn(move || {
+                // 先关闭发送端再唤醒；worker 异常时设置页也能离开忙碌态。
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+                    .unwrap_or_else(|_| Err(tr("shortcodes.import_failed").to_owned()));
+                let _ = send.send(result);
+                drop(send);
+                if let Some(waker) = waker {
+                    waker.wake();
+                }
+            }) {
+            Ok(_) => self.shortcode_job = Some(ShortcodeJob(receive)),
+            Err(error) => self.show_shortcode_result(Err(error.to_string())),
+        }
+    }
+
+    pub(super) fn finish_shortcode_job(&mut self) -> bool {
+        let Some(job) = &self.shortcode_job else {
+            return false;
         };
-        let root = user.join("schemes");
-        let result = (|| -> Result<Option<usize>, String> {
-            if src.metadata().map_err(|e| e.to_string())?.len() > 16 * 1024 * 1024 {
-                return Err("简码文件超过 16 MiB".into());
+        let result = match job.0.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err(tr("shortcodes.import_failed").to_owned()),
+        };
+        self.shortcode_job = None;
+        match result {
+            Err(error) => self.show_shortcode_result(Err(error)),
+            Ok(ImportStep::Saved(text)) => self.show_shortcode_result(Ok(Some(text))),
+            Ok(ImportStep::ChooseColumns(target, text, count)) => {
+                let note = tr_args("shortcodes.choose_columns", &[("count", &count)]);
+                let columns = match ask(tr("shortcodes.import"), &note) {
+                    MessageDialogResult::Yes => ShortcodeColumns::CodeFirst,
+                    MessageDialogResult::No => ShortcodeColumns::WordFirst,
+                    _ => return true,
+                };
+                self.run_shortcode_job(move || target.prepare(text, columns));
             }
-            let text = std::fs::read_to_string(&src).map_err(|e| e.to_string())?;
-            let parsed = ShortcodeTable::parse_text(&text);
-            if parsed.is_empty() {
-                return Err("没有找到有效简码，请检查编码与词条列。".into());
+            Ok(ImportStep::Confirm(preview)) => {
+                let merge = match ask(tr("shortcodes.import"), &preview.note) {
+                    MessageDialogResult::Yes => true,
+                    MessageDialogResult::No => false,
+                    _ => return true,
+                };
+                self.run_shortcode_job(move || preview.commit(merge));
             }
-            let target = root.join(&scope);
-            let preview = parsed.preview(3);
-            let note = format!(
-                "当前方案  {scope}\n有效简码  {} 条（去重后）\n{}\n\n替换该方案的简码，其他方案不变。上次导入的源表保留为 shortcodes.previous。\n保存至 {}",
-                parsed.len(),
-                preview,
-                target.display()
+        }
+        true
+    }
+
+    fn shortcode_target(&self) -> Result<(PathBuf, String), String> {
+        let scope = self.config.shortcode_scope();
+        if !ShortcodeTable::valid_scope(&scope) {
+            return Err(tr("shortcodes.invalid_scope").to_owned());
+        }
+        let user =
+            crate::system::paths::user_dir().ok_or_else(|| tr("common.no_data_dir").to_owned())?;
+        Ok((user.join("schemes"), scope))
+    }
+
+    pub(super) fn undo_shortcodes(&mut self) {
+        if self.shortcode_import_busy() {
+            return;
+        }
+        let result = (|| -> Result<Option<String>, String> {
+            let (root, scope) = self.shortcode_target()?;
+            let name = self.shortcode_name(&scope);
+            let Some(generation) =
+                ShortcodeTable::undo_generation(&root, &scope).map_err(|e| e.to_string())?
+            else {
+                return Err(tr("shortcodes.no_backup").to_owned());
+            };
+            let note = tr_args(
+                "shortcodes.undo_confirm",
+                &[("name", &name), ("id", &scope)],
             );
-            if rfd::MessageDialog::new()
-                .set_title("确认导入当前方案简码")
+            if MessageDialog::new()
+                .set_title(tr("shortcodes.undo"))
                 .set_description(note)
-                .set_buttons(rfd::MessageButtons::OkCancel)
+                .set_buttons(MessageButtons::OkCancel)
                 .show()
-                != rfd::MessageDialogResult::Ok
+                != MessageDialogResult::Ok
             {
                 return Ok(None);
             }
-            let current = yima_platform::Config::load(&self.path).map_err(|e| e.to_string())?;
-            if scope != current.shortcode_scope() {
-                return Err("方案已切换，已取消本次导入。".into());
-            }
-            ShortcodeTable::import_for_scheme(&root, &scope, &text)
-                .map(Some)
-                .map_err(|e| e.to_string())
+            same_shortcode_target(&self.path, &scope)?;
+            let Some(n) = ShortcodeTable::undo_if_unchanged(&root, &scope, &generation)
+                .map_err(|e| e.to_string())?
+            else {
+                return Err(tr("shortcodes.changed_undo").to_owned());
+            };
+            Ok(Some(tr_args(
+                "shortcodes.saved",
+                &[("name", &name), ("count", &n)],
+            )))
         })();
-        self.notice = match result {
-            Ok(Some(n)) => Some(("shortcodes", format!("{scope} 已导入 {n} 条简码。"))),
-            Ok(None) => None,
-            Err(e) => Some(("shortcodes", e)),
+        self.show_shortcode_result(result);
+    }
+
+    fn show_shortcode_result(&mut self, result: Result<Option<String>, String>) {
+        match result {
+            Ok(None) => {}
+            Ok(Some(text)) | Err(text) => self.notice = Some(("shortcodes", text)),
+        }
+    }
+}
+
+fn ask(title: &str, note: &str) -> MessageDialogResult {
+    MessageDialog::new()
+        .set_title(title)
+        .set_description(note)
+        .set_buttons(MessageButtons::YesNoCancel)
+        .show()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn import_target(name: &str) -> ImportTarget {
+        let root =
+            std::env::temp_dir().join(format!("yima-shortcode-job-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let config = root.join("config.toml");
+        std::fs::write(&config, "").unwrap();
+        let scope = yima_platform::Config::load(&config)
+            .unwrap()
+            .shortcode_scope();
+        ImportTarget {
+            root,
+            scope,
+            config,
+            name: "测试".into(),
+        }
+    }
+
+    #[test]
+    fn import_prepares_without_writing_then_commits_the_same_preview() {
+        let target = import_target("commit");
+        let root = target.root.clone();
+        let scope = target.scope.clone();
+        let ImportStep::ChooseColumns(target, raw, 1) = target
+            .prepare("en\tEnglish\n".into(), ShortcodeColumns::Auto)
+            .unwrap()
+        else {
+            panic!("ASCII columns require a choice");
         };
+        let ImportStep::Confirm(preview) =
+            target.prepare(raw, ShortcodeColumns::CodeFirst).unwrap()
+        else {
+            panic!("an explicit column choice should produce a preview");
+        };
+        assert!(
+            ShortcodeTable::source_stamp(&root, &scope)
+                .unwrap()
+                .is_none()
+        );
+        assert!(matches!(
+            preview.commit(false).unwrap(),
+            ImportStep::Saved(_)
+        ));
+        assert_eq!(
+            ShortcodeTable::for_scheme(&root, &scope).lookup("en"),
+            ["English"]
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn shortcode_worker_does_not_block_settings_while_work_is_pending() {
+        let target = import_target("worker");
+        let mut settings = Settings::load(target.config.clone());
+        let (release, wait) = mpsc::channel();
+        settings.run_shortcode_job(move || {
+            wait.recv().unwrap();
+            Ok(ImportStep::Saved("done".into()))
+        });
+        assert!(settings.shortcode_import_busy());
+        assert!(!settings.finish_shortcode_job());
+        assert!(settings.shortcode_import_busy());
+
+        release.send(()).unwrap();
+        let start = std::time::Instant::now();
+        while !settings.finish_shortcode_job() {
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(!settings.shortcode_import_busy());
+        assert_eq!(settings.notice, Some(("shortcodes", "done".into())));
+        std::fs::remove_dir_all(target.root).unwrap();
+    }
+
+    #[test]
+    fn import_does_not_replace_a_source_changed_after_preview() {
+        let target = import_target("stale");
+        let root = target.root.clone();
+        let scope = target.scope.clone();
+        let ImportStep::Confirm(preview) = target
+            .prepare("ab\t新詞\n".into(), ShortcodeColumns::Auto)
+            .unwrap()
+        else {
+            panic!("expected a preview");
+        };
+        ShortcodeTable::import_for_scheme(&root, &scope, "ab\t其他詞\n").unwrap();
+        assert_eq!(
+            preview
+                .commit(false)
+                .err()
+                .expect("changed source is rejected"),
+            tr("shortcodes.changed_source")
+        );
+        assert_eq!(
+            ShortcodeTable::for_scheme(&root, &scope).lookup("ab"),
+            ["其他詞"]
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

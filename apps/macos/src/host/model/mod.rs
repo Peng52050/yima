@@ -25,7 +25,8 @@ impl Host {
     /// 在后台线程加载选的模型并预热（第一次前向要编译 Metal 内核，几百毫秒），加载完由 [`Self::attach_loaded_model`] 接上。
     /// 选的模型还没下载就不用模型，不换成另一个。
     pub(super) fn load_local_model(&mut self, wanted: &LocalModelConfig) {
-        if self.model_loader.is_some()
+        if self.engine.uses_shape_only()
+            || self.model_loader.is_some()
             || self.engine.has_sentence_scorer()
             || self.engine.has_choice_model()
         {

@@ -51,6 +51,7 @@ info = "Brief (info)"
 debug = "Detailed (debug)"
 
 [model]
+micro_experimental = "Yima Micro (experimental, unavailable)"
 tongbian = "Hanzhang Tongbian"
 zhiyi = "Zhiyi"
 
@@ -80,6 +81,8 @@ stable = "Stable"
 beta = "Beta"
 
 [scheme]
+switch_committed = "Switched to {label}"
+switch_not_committed = "Couldn't load or save another scheme. Your current scheme is unchanged."
 pinyin = "Full pinyin"
 custom = "Custom shuangpin"
 zhuyin = "Zhuyin (Dachen)"
@@ -100,6 +103,8 @@ space = "Space"
 enter = "Return"
 
 [phrase_file]
+limit = "Phrase imports are limited to 2 MiB and 4,096 rows. Split the file into batches."
+columns = "Unsupported Rime column declaration or spaced pinyin code."
 empty = "The file has no custom phrases"
 is_config = "This is a configuration file, not a phrase file; import settings on the Advanced page, and export the phrases on the other computer first"
 no_tab = "The text and the code must be separated by a Tab"

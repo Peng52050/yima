@@ -43,6 +43,9 @@ pub struct TextField<'a> {
     /// 密文：显示成圆点，不能复制、剪切。
     secret: bool,
 
+    /// 明文按原始键接收，不开启宿主输入法。
+    raw_keys: bool,
+
     /// 宽度（点）；`None` 撑满父节点给的宽度。
     width: Option<f32>,
 
@@ -72,6 +75,7 @@ impl<'a> TextField<'a> {
             edit,
             placeholder: "",
             secret: false,
+            raw_keys: false,
             width: Some(240.0),
             icon: None,
             filled: false,
@@ -101,6 +105,14 @@ impl<'a> TextField<'a> {
 
     pub fn secret(self, secret: bool) -> Self {
         Self { secret, ..self }
+    }
+
+    /// 聚焦时不开启宿主输入法，但仍显示原始文字。
+    pub fn raw_keys(self) -> Self {
+        Self {
+            raw_keys: true,
+            ..self
+        }
     }
 
     pub fn width(self, points: f32) -> Self {
@@ -376,6 +388,7 @@ impl<'a> TextField<'a> {
         let commit = on_commit.clone();
         let mut interact = Interact::new()
             .secret(secret)
+            .raw_keys(self.raw_keys)
             .autofocus(self.autofocus)
             .on_text(move |input| Some(on_edit(Edit::Text(input.clone()))))
             .on_key(move |press| {

@@ -3,6 +3,13 @@
 use crate::engine::{Engine, Learner};
 
 impl Engine {
+    /// 默认隔离各应用场景的个人 n-gram；允许用户显式恢复全局合并回退。
+    pub fn set_scene_global_fallback(&mut self, enabled: bool) {
+        if self.learner.set_scene_global_fallback(enabled) {
+            self.cancel_rescoring();
+        }
+    }
+
     /// 学习开关（`[general] learning`）：关掉后不再记词频、用户词、个人 n-gram 与敲错表，已学的照常参与排序；
     /// 私密输入是另一个独立的开关（[`Self::set_private`]）。
     pub fn set_learning(&mut self, enabled: bool) {

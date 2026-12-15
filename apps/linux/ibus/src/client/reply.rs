@@ -1,7 +1,7 @@
 //! Server 对一次事件的答复。
 
-use yima_platform::protocol::{Frame, KeyOutcome, ServerMessage};
 use serde_json::Value;
+use yima_platform::protocol::{Frame, KeyOutcome, ServerMessage};
 
 use crate::error::IbusError;
 

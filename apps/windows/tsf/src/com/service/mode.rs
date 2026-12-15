@@ -317,7 +317,7 @@ impl TextService_Impl {
         self.shared.set_foreground(foreground);
         if !foreground {
             self.shared.clear_injected_shift();
-            self.shared.set_private(false);
+            self.shared.set_private(true);
         }
         if foreground {
             self.conversion_guard_until

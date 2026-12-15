@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use yima_core::punctuation::PairEdit;
 
-use super::{YimaInputController, TextClient, host};
+use super::{TextClient, YimaInputController, host};
 use crate::imk::synthetic;
 
 /// 避免每次敲标点重复刷「未获辅助功能权限」日志；授权通过后再清回 `false`。
@@ -35,13 +35,48 @@ impl YimaInputController {
         let Some(edit) = host::with(|h| h.engine.pair_punctuation(text, english)).flatten() else {
             return false;
         };
+        self.insert_pair_edit(edit, client)
+    }
+
+    pub(super) fn apply_rime_punctuation(
+        &self,
+        typed: char,
+        english: bool,
+        client: TextClient<'_>,
+    ) -> bool {
+        let result = host::with(|h| {
+            let full = if english {
+                h.settings.config().general.english_full_width_punctuation
+            } else {
+                h.engine.full_width_punctuation()
+            };
+            if h.engine.begin_rime_choices(typed, full, english) {
+                Some(None)
+            } else {
+                h.engine
+                    .rime_punctuation(typed, full, english, synthetic::has_access())
+                    .map(Some)
+            }
+        })
+        .flatten();
+        match result {
+            Some(Some(edit)) => self.insert_pair_edit(edit, client),
+            Some(None) => {
+                self.refresh(client);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub(super) fn insert_pair_edit(&self, edit: PairEdit, client: TextClient<'_>) -> bool {
         match edit {
             PairEdit::Insert { text: paired, back } => {
                 client.insert_text(&paired);
                 for _ in 0..back {
                     synthetic::post_key(synthetic::KEY_LEFT);
                 }
-                LAST_PAIR_INSERT.with(|slot| slot.set(Some(Instant::now())));
+                LAST_PAIR_INSERT.with(|slot| slot.set((back > 0).then(Instant::now)));
                 true
             }
             PairEdit::Skip { closer } => {

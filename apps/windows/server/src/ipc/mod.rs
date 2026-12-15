@@ -16,8 +16,8 @@ mod work;
 
 pub use handled::Handled;
 use inbound::Inbound;
-pub use yima_platform::protocol::{CodecError, read_message, write_message};
 pub use work::Work;
+pub use yima_platform::protocol::{CodecError, read_message, write_message};
 
 use std::io::{Read, Write};
 

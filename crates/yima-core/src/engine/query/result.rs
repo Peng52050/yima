@@ -45,13 +45,13 @@ pub(crate) fn spelling_for(segmentations: &[Segmentation], candidate: Option<&Ca
             .syllables
             .iter()
             .zip(syllables)
-            .map(
-                |(typed, read)| match read.strip_prefix(typed.text.as_str()) {
+            .map(|(typed, read)| {
+                match yima_dictionary::canonical_syllable(read).strip_prefix(typed.pattern().text) {
                     Some("") => 2,
                     Some(_) => 1,
                     None => 0,
-                },
-            )
+                }
+            })
             .sum()
     };
     let mut best = (0, 0);
@@ -238,8 +238,7 @@ impl Query {
                 }
                 spelled.syllables.iter().zip(toned).all(|(typed, read)| {
                     // ü 的几种敲法（`qv`、`lue`）先归一成词库写法再比
-                    yima_dictionary::strip_marks(read)
-                        .starts_with(yima_dictionary::canonical_syllable(&typed.text))
+                    yima_dictionary::strip_marks(read).starts_with(typed.pattern().text)
                 })
             })
         };

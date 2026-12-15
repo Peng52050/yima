@@ -1,9 +1,9 @@
 //! 清单里的一本词库，字段由词库仓库的 `tools/index.py` 按各本 `dict.toml` 与打好的 `.qjz` 写出。
 
+use serde::Deserialize;
 use yima_core::Language;
 use yima_format::{FORMAT_VERSION, Kind};
 use yima_translate::DOWNLOADED_DIR;
-use serde::Deserialize;
 
 use super::{Author, DictKind};
 use crate::{Install, Item, Repo, Target, is_safe_name};

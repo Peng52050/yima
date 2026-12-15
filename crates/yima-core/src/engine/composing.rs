@@ -19,6 +19,7 @@ impl Engine {
     pub fn punctuate(&mut self, c: char) -> Option<&'static str> {
         // 组句外敲的标点：辅码态到此结束（壳已经把高亮候选上屏了）
         self.aux_code = None;
+        self.phrase_aux = None;
         let converted = self.full_width_punctuation_of(c);
         if let Some(text) = converted {
             self.note_text(text);
@@ -66,6 +67,7 @@ impl Engine {
     /// 壳告知光标离开了刚才上屏的位置（切换应用、点了别处、停用输入法）：之后上屏的词按句首记。
     /// 上次断开之后有过上屏才往输入日志记一条 `break`，连着失焦几次只记一次。
     pub fn break_chain(&mut self) {
+        self.cancel_rescoring();
         self.chain.reset();
         self.punctuation.pairs().clear();
         self.recent_commits.clear();
@@ -89,6 +91,7 @@ impl Engine {
 
     /// 焦点进了一个输入框（壳在 IMK `activateServer`、Fcitx focus in 时调）：之前在这个应用里打的字不再当前文。
     pub fn enter_input_box(&mut self) {
+        self.cancel_rescoring();
         self.history.forget_current();
     }
 
@@ -98,6 +101,7 @@ impl Engine {
 
     /// 壳翻了一页候选：记进这段组句的翻页数（写进输入日志，候选质量的隐式信号）。
     pub fn note_page_turn(&mut self) {
+        self.cancel_rescoring();
         self.page_turns = self.page_turns.saturating_add(1);
     }
 
@@ -143,6 +147,9 @@ impl Engine {
 
     /// 组句里要删东西了：第一次删之前把缓冲区留个快照，上屏时对比最终键串，不同就是一次重打（`retype`）。
     fn note_edit(&mut self) {
+        self.clear_phrase_aux_focus();
+        self.ding_42_selection = None;
+        self.cancel_rescoring();
         self.chain.clear_code_words();
         self.typing.edit(Instant::now());
         if self.retype_snapshot.is_none() && !self.composition.is_empty() {
@@ -190,13 +197,28 @@ impl Engine {
     /// 单字模式开关（#848）：组句中候选只留单字，再切一次恢复；只管这一段组句，上屏完或清空就回到正常候选。
     /// 没在组句时不起作用，返回 `false`，壳把按键交还应用。切完要重新 [`Self::query`]。
     pub fn toggle_single_chars(&mut self) -> bool {
+        self.cancel_rescoring();
         self.composition.toggle_single_chars()
     }
 
     pub fn push(&mut self, c: char) {
+        self.clear_phrase_aux_focus();
+        self.active_rime_choices = None;
+        // 即便不接受键盘别名，直接输入的正字法 ü 仍按规范音节查词。
+        let c = if matches!(c, 'ü' | 'Ü') && self.full_pinyin_keyboard() {
+            match self.composition.scope().chars().next_back() {
+                Some('l' | 'n') => 'v',
+                Some('j' | 'q' | 'x' | 'y') => 'u',
+                _ => c,
+            }
+        } else {
+            c
+        };
+        self.cancel_rescoring();
         // 打了新键：退回成数字的音节不再偏向用户之前选的写法
         self.nine_key_unpinned = None;
         if self.composition.is_empty() {
+            self.ding_42_selection = None;
             // 新一段组句：从这一键起算耗时、翻页与重打
             self.composition_started = Some(Instant::now());
             *self.generated_forms.borrow_mut() = None;
@@ -247,9 +269,13 @@ impl Engine {
         }
         // 手动按的一记（或者重复已经断了）：保护到此为止，重新开始算
         self.backspace_emptied = false;
+        self.cancel_rescoring();
         let removed = self.backspace_inner();
-        if removed && self.composition.is_empty() {
-            self.backspace_emptied = true;
+        if self.composition.is_empty() {
+            self.cancel_making_word();
+            if removed {
+                self.backspace_emptied = true;
+            }
         }
         if removed {
             Backspace::Deleted
@@ -272,6 +298,9 @@ impl Engine {
                 self.aux_code = Some(code[..code.len() - 1].to_owned());
             } else if code.len() == 1 && self.aux_keep_empty {
                 self.aux_code = Some(String::new());
+            }
+            if self.aux_code.is_none() {
+                self.phrase_aux = None;
             }
             return true;
         }
@@ -305,11 +334,16 @@ impl Engine {
     }
 
     pub fn clear(&mut self) {
+        self.cancel_making_word();
+        self.active_rime_choices = None;
+        self.ding_42_selection = None;
+        self.cancel_rescoring();
         self.retract_held_learning();
         self.composition.clear();
         self.held.clear();
         self.take_panel();
         self.aux_code = None;
+        self.phrase_aux = None;
         self.delimiter_single_first = false;
         self.chain.leave_buffer();
         // 壳给的光标前文只对这段组句有效，下一段第一键再读
@@ -362,6 +396,7 @@ impl Engine {
 
     /// 光标向左跳过一个音节，遇 `'` 连它一起跳过。光标在开头时返回 `false`。
     pub fn move_cursor_syllable_left(&mut self) -> bool {
+        self.clear_phrase_aux_focus();
         let cursor = self.composition.cursor();
         let before = &self.composition.text()[..cursor];
         let plain =
@@ -377,6 +412,7 @@ impl Engine {
 
     /// 光标向右跳过一个音节，遇 `'` 连它一起跳过。光标在末尾时返回 `false`。
     pub fn move_cursor_syllable_right(&mut self) -> bool {
+        self.clear_phrase_aux_focus();
         let cursor = self.composition.cursor();
         let after = &self.composition.text()[cursor..];
         let plain =
@@ -396,6 +432,7 @@ impl Engine {
     /// 当前拼音里没有该字母开头的音节，或不在拼音组句（英文、直输段、表达式、问字、注音、纯形码、九宫格）时返回 `false`，
     /// 光标不动、壳把组合键交还应用。
     pub fn move_cursor_to_syllable(&mut self, letter: char) -> bool {
+        self.clear_phrase_aux_focus();
         if !letter.is_ascii_alphabetic() || !self.can_syllable_jump() {
             return false;
         }
@@ -571,18 +608,30 @@ impl Engine {
     }
 
     pub fn move_cursor_left(&mut self) -> bool {
+        self.clear_phrase_aux_focus();
+        self.ding_42_selection = None;
+        self.cancel_rescoring();
         self.composition.move_left()
     }
 
     pub fn move_cursor_right(&mut self) -> bool {
+        self.clear_phrase_aux_focus();
+        self.ding_42_selection = None;
+        self.cancel_rescoring();
         self.composition.move_right()
     }
 
     pub fn move_cursor_home(&mut self) {
+        self.clear_phrase_aux_focus();
+        self.ding_42_selection = None;
+        self.cancel_rescoring();
         self.composition.move_home();
     }
 
     pub fn move_cursor_end(&mut self) {
+        self.clear_phrase_aux_focus();
+        self.ding_42_selection = None;
+        self.cancel_rescoring();
         self.composition.move_end();
     }
 
@@ -684,8 +733,11 @@ impl Engine {
 
     /// 放弃当前拼音，原样返回给壳（通常是用户按回车要上屏字母本身）。
     pub fn take_raw(&mut self) -> String {
+        self.cancel_making_word();
+        self.ding_42_selection = None;
         // 回车原样上屏拼音段：码段（没上屏的码）到此结束
         self.aux_code = None;
+        self.phrase_aux = None;
         // 纠错生效时用户仍按了回车：这个串就是要原样打的，记下来以后不再纠它
         let scope = self.composition.scope().to_owned();
         if !self.english_mode && self.active_correction(&scope).is_some() {

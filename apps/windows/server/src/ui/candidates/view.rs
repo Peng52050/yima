@@ -1,14 +1,14 @@
 //! 候选窗口的绘制与测量。布局镜像 macOS 端：竖排 `序号  候选词   读音·词性 译文`，
 //! 横排 `序号 候选词` 左右排、高亮项的译文另起一行；顶部一行拼音，右侧整句补全。
 
-use yima_platform::LayoutMode;
-use yima_platform::protocol::PreeditKind;
-use yima_render::{Row, Tone};
 use windows::Win32::Foundation::{COLORREF, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::{
     CreateRoundRectRgn, CreateSolidBrush, DeleteObject, FillRect, FillRgn, GetTextExtentPoint32W,
     HDC, HFONT, SelectObject, SetBkMode, SetTextColor, TRANSPARENT, TextOutW,
 };
+use yima_platform::LayoutMode;
+use yima_platform::protocol::PreeditKind;
+use yima_render::{Row, Tone};
 
 use super::RenderData;
 use super::theme::Theme;
@@ -261,6 +261,7 @@ fn draw_rows(hdc: HDC, data: &RenderData, mut y: i32, width: i32) {
             &row.index,
         );
         draw_word(hdc, theme, row, text_x, baseline, small_offset);
+        draw_phrase_aux(hdc, data, i, row, text_x, baseline);
         let mut x = annotation_x;
         for (segment, tone) in &row.annotation {
             x += draw_text(
@@ -336,6 +337,7 @@ fn draw_horizontal(hdc: HDC, data: &RenderData, y: i32, width: i32) {
             baseline,
             small_offset,
         );
+        draw_phrase_aux(hdc, data, i, row, x + index_width + index_gap, baseline);
         x += item_width + theme.column_gap;
     }
     if let Some(footer) = &data.footer {
@@ -461,6 +463,14 @@ fn draw_matrix(hdc: HDC, data: &RenderData, y: i32, width: i32) {
             x + cells.index_width + index_gap,
             baseline,
             small_offset,
+        );
+        draw_phrase_aux(
+            hdc,
+            data,
+            i,
+            &shown,
+            x + cells.index_width + index_gap,
+            baseline,
         );
     }
     // 信息行：页码靠右；左边先放被截断的高亮候选的完整文本，再放译文，放不下的截断
@@ -706,6 +716,37 @@ fn draw_word(hdc: HDC, theme: &Theme, row: &Row, x: i32, baseline: i32, small_of
         );
     }
     width
+}
+
+fn draw_phrase_aux(hdc: HDC, data: &RenderData, row_index: usize, row: &Row, x: i32, y: i32) {
+    let Some(index) = data
+        .phrase_aux_index
+        .filter(|_| row_index == data.highlight)
+    else {
+        return;
+    };
+    let index = index + data.phrase_aux_prefix_scalars;
+    let Some((start, glyph)) = row.text.char_indices().nth(index) else {
+        return;
+    };
+    if glyph == '…' {
+        return;
+    }
+    let font = data.theme.text_font;
+    let x = x + cloud_prefix_width(hdc, &data.theme, row);
+    let left = x + measure(hdc, font, &row.text[..start]).cx;
+    let right = x + measure(hdc, font, &row.text[..start + glyph.len_utf8()]).cx;
+    let bottom = y + line_height(hdc, font);
+    fill_rect(
+        hdc,
+        RECT {
+            left,
+            right,
+            top: bottom.saturating_sub(2),
+            bottom,
+        },
+        data.theme.text_color,
+    );
 }
 
 fn tone_color(theme: &Theme, tone: Tone) -> COLORREF {

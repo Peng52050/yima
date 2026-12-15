@@ -102,12 +102,12 @@ impl From<&Config> for RouterConfig {
         Self {
             page_size: config.general.page_size(),
             preedit: config.general.preedit,
-            cloud_slots: if config.predict.enabled {
+            cloud_slots: if config.predict.prediction_allowed() {
                 config.predict.slots
             } else {
                 0
             },
-            cloud_enabled: config.predict.enabled,
+            cloud_enabled: config.predict.prediction_allowed(),
             predict: config.shortcut.predict,
             commit_keys: config.shortcut.commit_keys(),
             quick_select: config.shortcut.quick_select_keys(),

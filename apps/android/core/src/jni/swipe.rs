@@ -3,8 +3,8 @@
 use ::jni::JNIEnv;
 use ::jni::objects::{JObject, JString};
 use ::jni::sys::{jlong, jstring};
-use yima_core::{SwipeKey, SwipePoint};
 use serde::Deserialize;
+use yima_core::{SwipeKey, SwipePoint};
 
 use super::{frame, with_session};
 

@@ -4,18 +4,23 @@
 #[cfg(windows)]
 mod imp {
     use std::ffi::c_void;
+    use std::os::windows::ffi::OsStringExt;
     use std::os::windows::process::CommandExt;
     use std::path::{Path, PathBuf};
     use std::process::{Command, ExitCode};
 
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0};
     use windows::Win32::Security::{
         GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
     };
+    use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
     use windows::Win32::System::Threading::{
-        GetCurrentProcess, GetExitCodeProcess, INFINITE, OpenProcessToken, WaitForSingleObject,
+        CreateMutexW, GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, ReleaseMutex,
+        WaitForSingleObject,
     };
-    use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW, ShellExecuteW};
+    use windows::Win32::UI::Shell::{
+        SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW, ShellExecuteW,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         IDCANCEL, IDNO, IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK,
         MB_YESNOCANCEL, MessageBoxW, SW_SHOWNORMAL,
@@ -26,6 +31,29 @@ mod imp {
     const CLSID_INPROC_KEY: &str = r"CLSID\{4FDCA82D-E923-49BF-9E75-BB906B93B8BB}\InprocServer32";
     const TSF_DLL_NAME: &str = "yima_tsf.dll";
 
+    struct RegistryOperation(HANDLE);
+
+    impl RegistryOperation {
+        fn try_begin() -> Option<Self> {
+            let handle =
+                unsafe { CreateMutexW(None, false, w!("Local\\YimaPortableTsfRegistry")) }.ok()?;
+            let wait = unsafe { WaitForSingleObject(handle, 0) };
+            if wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED {
+                Some(Self(handle))
+            } else {
+                let _ = unsafe { CloseHandle(handle) };
+                None
+            }
+        }
+    }
+
+    impl Drop for RegistryOperation {
+        fn drop(&mut self) {
+            let _ = unsafe { ReleaseMutex(self.0) };
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+
     pub enum PreRun {
         Continue,
         Exit(ExitCode),
@@ -35,7 +63,7 @@ mod imp {
         let silent = args.iter().any(|a| a == "--silent");
         if args
             .iter()
-            .any(|a| a == "--hook-mode" || a == "--restart-wait")
+            .any(|a| a == "--hook-mode" || a == "--restart-wait" || a == "--serve-only")
         {
             return PreRun::Continue;
         }
@@ -45,20 +73,28 @@ mod imp {
         }
         if args.iter().any(|a| a == "--elevated-register-portable") {
             let ok = run_elevated_register();
-            return PreRun::Exit(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE });
+            return PreRun::Exit(if ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            });
         }
         if args.iter().any(|a| a == "--register-portable") {
+            // 控制中心等待的是注册结果，不能等待常驻服务退出。
+            let register_only = args.iter().any(|a| a == "--register-only");
             let ok = ensure_registered_with_uac();
             if !silent {
                 if ok {
-                    msg_info(
-                        "yima 便携版已注册启用。\n请按 Win + Space 切换到「yima」即可使用。",
-                    );
+                    msg_info("yima 便携版已注册启用。\n请按 Win + Space 切换到「yima」即可使用。");
                 } else {
                     msg_err("yima 便携版注册未完成（需要管理员权限）。");
                 }
             }
-            return if ok { PreRun::Continue } else { PreRun::Exit(ExitCode::FAILURE) };
+            return match (ok, register_only) {
+                (false, _) => PreRun::Exit(ExitCode::FAILURE),
+                (true, true) => PreRun::Exit(ExitCode::SUCCESS),
+                (true, false) => PreRun::Continue,
+            };
         }
         if args.iter().any(|a| a == "--unregister-portable") {
             let ok = if is_elevated() {
@@ -78,7 +114,11 @@ mod imp {
                     msg_err("注销 yima 便携版时出现错误，请确认已关闭占用输入法的应用后重试。");
                 }
             }
-            return PreRun::Exit(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE });
+            return PreRun::Exit(if ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            });
         }
 
         // 普通双击启动：仅在存在 `portable` 标记、存在 `yima_tsf.dll`、且系统尚无其他 server 实例时检测是否已注册
@@ -98,11 +138,11 @@ mod imp {
             }
             if ans == IDYES {
                 if ensure_registered_with_uac() {
-                    msg_info(
-                        "yima 便携版已注册启用。\n请按 Win + Space 切换到「yima」即可使用。",
-                    );
+                    msg_info("yima 便携版已注册启用。\n请按 Win + Space 切换到「yima」即可使用。");
                 } else {
-                    msg_err("未能完成管理员注册，请右键以管理员身份运行或在「设置 → 高级」中重试。");
+                    msg_err(
+                        "未能完成管理员注册，请右键以管理员身份运行或在「设置 → 高级」中重试。",
+                    );
                 }
             } else if ans == IDNO {
                 // 仅继续启动服务
@@ -129,19 +169,41 @@ mod imp {
             // 没有 yima_tsf.dll 时不弹窗干扰（例如开发环境单测/只跑 server）
             return true;
         };
-        let Ok(key) = windows_registry::CLASSES_ROOT.open(CLSID_INPROC_KEY) else {
-            return false;
-        };
-        let Ok(registered) = key.get_string("") else {
-            return false;
-        };
-        same_path(Path::new(&registered), &expected)
+        registered_dll().is_ok_and(|path| path.is_some_and(|path| same_path(&path, &expected)))
+    }
+
+    fn registered_dll() -> windows::core::Result<Option<PathBuf>> {
+        match windows_registry::CLASSES_ROOT
+            .open(CLSID_INPROC_KEY)
+            .and_then(|key| key.get_string(""))
+        {
+            Ok(path) => Ok(Some(PathBuf::from(path))),
+            Err(error) if matches!(error.code().0 as u32, 0x8007_0002 | 0x8007_0003) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn system_command(executable: &str) -> Option<Command> {
+        let mut path = [0u16; 32768];
+        // 提权时只允许执行 Windows 系统目录内的已知工具，不按当前目录或 PATH 搜索。
+        let len = unsafe { GetSystemDirectoryW(Some(&mut path)) } as usize;
+        if len == 0 || len >= path.len() {
+            return None;
+        }
+        let directory = PathBuf::from(std::ffi::OsString::from_wide(&path[..len]));
+        let mut command = Command::new(directory.join(executable));
+        command.creation_flags(CREATE_NO_WINDOW);
+        Some(command)
     }
 
     fn same_path(a: &Path, b: &Path) -> bool {
         match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-            (Ok(ca), Ok(cb)) => ca.to_string_lossy().eq_ignore_ascii_case(&cb.to_string_lossy()),
-            _ => a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()),
+            (Ok(ca), Ok(cb)) => ca
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&cb.to_string_lossy()),
+            _ => a
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&b.to_string_lossy()),
         }
     }
 
@@ -154,78 +216,74 @@ mod imp {
     }
 
     fn run_elevated_register() -> bool {
+        let Some(_operation) = RegistryOperation::try_begin() else {
+            return false;
+        };
         let Some(dir) = exe_dir() else {
             return false;
         };
         let Some(dll) = dll_path() else {
             return false;
         };
-        // 1. 授予 AppContainer 与受限 AppContainer（商店应用 / 任务栏搜索 / Edge·Chrome 沙箱）读取执行权限
-        let acl_root = yima_platform::dirs::portable_root().unwrap_or(dir);
-        let _ = Command::new("icacls")
-            .arg(&acl_root)
-            .args([
-                "/grant",
-                "*S-1-15-2-1:(OI)(CI)RX",
-                "/grant",
-                "*S-1-15-2-2:(OI)(CI)RX",
-                "/T",
-                "/C",
-                "/Q",
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status();
-        // 同时放开 %ProgramData%\Yima 写权限，保证普通用户态 YimaServer 随系统深浅色切换更新任务栏图标
-        if let Some(program_data) = std::env::var_os("ProgramData") {
-            let icon_dir = PathBuf::from(program_data).join("Yima");
-            let _ = std::fs::create_dir_all(&icon_dir);
-            let _ = Command::new("icacls")
-                .arg(&icon_dir)
-                .args([
-                    "/grant",
-                    "*S-1-5-32-545:(OI)(CI)M",
-                    "/grant",
-                    "*S-1-15-2-1:(OI)(CI)RX",
-                    "/grant",
-                    "*S-1-15-2-2:(OI)(CI)RX",
-                    "/T",
-                    "/C",
-                    "/Q",
-                ])
-                .creation_flags(CREATE_NO_WINDOW)
-                .status();
+        match registered_dll() {
+            Ok(Some(registered)) => return same_path(&registered, &dll),
+            Ok(None) => {}
+            Err(_) => return false,
         }
-        // 2. 关闭旧的 yima-server 实例（排除自身 PID）
-        kill_other_servers();
-        // 3. 静默注册 yima_tsf.dll
-        Command::new("regsvr32")
+        // 只给 TSF 所需目录和 DLL 授权，不继承、不访问 user/、logs/ 或其内容。
+        let mut resources = vec![dir.clone(), dll.clone()];
+        if dir
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("bin"))
+            && let Some(parent) = dir.parent()
+        {
+            resources.insert(0, parent.to_path_buf());
+        }
+        for resource in resources {
+            let Some(mut acl) = system_command("icacls.exe") else {
+                return false;
+            };
+            if !acl
+                .arg(resource)
+                .args(["/grant", "*S-1-15-2-1:RX", "/grant", "*S-1-15-2-2:RX", "/Q"])
+                .status()
+                .is_ok_and(|status| status.success())
+            {
+                return false;
+            }
+        }
+        let Some(mut registry) = system_command("regsvr32.exe") else {
+            return false;
+        };
+        // 注册命令的退出状态与常驻服务无关。
+        registry
             .args(["/s"])
             .arg(&dll)
-            .creation_flags(CREATE_NO_WINDOW)
             .status()
-            .is_ok_and(|s| s.success())
+            .is_ok_and(|status| status.success())
+            && registered_dll()
+                .is_ok_and(|actual| actual.is_some_and(|path| same_path(&path, &dll)))
     }
 
     fn run_elevated_unregister() -> bool {
+        let Some(_operation) = RegistryOperation::try_begin() else {
+            return false;
+        };
         let Some(dll) = dll_path() else {
             return false;
         };
-        kill_other_servers();
-        Command::new("regsvr32")
-            .args(["/u", "/s"])
-            .arg(&dll)
-            .creation_flags(CREATE_NO_WINDOW)
-            .status()
-            .is_ok_and(|s| s.success())
-    }
-
-    fn kill_other_servers() {
-        let pid = std::process::id();
-        let filter = format!("PID ne {pid}");
-        let _ = Command::new("taskkill")
-            .args(["/F", "/FI", &filter, "/IM", "YimaServer.exe"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status();
+        match registered_dll() {
+            Ok(Some(registered)) if same_path(&registered, &dll) => {}
+            Ok(None) => return true,
+            _ => return false,
+        }
+        system_command("regsvr32.exe").is_some_and(|mut registry| {
+            registry
+                .args(["/u", "/s"])
+                .arg(&dll)
+                .status()
+                .is_ok_and(|status| status.success())
+        }) && registered_dll().is_ok_and(|actual| actual.is_none())
     }
 
     fn launch_settings() {
@@ -240,14 +298,7 @@ mod imp {
         let file = HSTRING::from(settings.as_os_str());
         let cwd = HSTRING::from(dir.as_os_str());
         unsafe {
-            ShellExecuteW(
-                None,
-                w!("open"),
-                &file,
-                PCWSTR::null(),
-                &cwd,
-                SW_SHOWNORMAL,
-            );
+            ShellExecuteW(None, w!("open"), &file, PCWSTR::null(), &cwd, SW_SHOWNORMAL);
         }
     }
 
@@ -293,9 +344,9 @@ mod imp {
             return Some(false);
         }
         if !sei.hProcess.is_invalid() {
-            unsafe { WaitForSingleObject(sei.hProcess, INFINITE) };
+            let completed = unsafe { WaitForSingleObject(sei.hProcess, 120_000) } == WAIT_OBJECT_0;
             let mut code = 1u32;
-            let got = unsafe { GetExitCodeProcess(sei.hProcess, &mut code) }.is_ok();
+            let got = completed && unsafe { GetExitCodeProcess(sei.hProcess, &mut code) }.is_ok();
             let _ = unsafe { CloseHandle(sei.hProcess) };
             return Some(got && code == 0);
         }

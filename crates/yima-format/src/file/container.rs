@@ -73,8 +73,12 @@ impl Container {
             });
         }
         let count = header.section_count as usize;
+        let table_end = count
+            .checked_mul(SectionEntry::SIZE)
+            .and_then(|len| Header::SIZE.checked_add(len))
+            .ok_or(FormatError::Truncated)?;
         let table_bytes = map
-            .get(Header::SIZE..Header::SIZE + count * SectionEntry::SIZE)
+            .get(Header::SIZE..table_end)
             .ok_or(FormatError::Truncated)?;
         let entries =
             <[SectionEntry]>::ref_from_bytes(table_bytes).map_err(|_| FormatError::Truncated)?;

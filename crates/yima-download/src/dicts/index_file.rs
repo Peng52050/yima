@@ -58,7 +58,10 @@ mod tests {
         let ids: Vec<&str> = dicts.iter().map(|entry| entry.id.as_str()).collect();
         assert_eq!(ids, ["domain-medicine", "glossary-ja", "future"]);
         assert!(dicts[0].official && !dicts[0].needs_newer_app());
-        assert_eq!(dicts[0].author.link(), Some("https://github.com/Peng52050/yima"));
+        assert_eq!(
+            dicts[0].author.link(),
+            Some("https://github.com/Peng52050/yima")
+        );
         assert_eq!(dicts[1].author.name, "");
         assert!(dicts[2].needs_newer_app());
         assert_eq!(dicts[0].target().tag, "domain-medicine-v1.0.0");

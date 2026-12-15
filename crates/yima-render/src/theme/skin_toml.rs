@@ -127,7 +127,12 @@ pub(crate) fn parse_to_value(raw: &str, id: &str) -> Result<Value, ThemeError> {
     let light = &parsed.candidate.light;
     let dark = &parsed.candidate.dark;
 
-    insert_pair(&mut vars, "text", light.text.as_deref(), dark.text.as_deref());
+    insert_pair(
+        &mut vars,
+        "text",
+        light.text.as_deref(),
+        dark.text.as_deref(),
+    );
     insert_pair(
         &mut vars,
         "gloss",
@@ -201,10 +206,7 @@ pub(crate) fn parse_to_value(raw: &str, id: &str) -> Result<Value, ThemeError> {
         win_box.insert("min_width".into(), json!(w));
     }
     if light.border.is_some() || dark.border.is_some() {
-        win_box.insert(
-            "border".into(),
-            json!({ "color": "$border", "width": 1.0 }),
-        );
+        win_box.insert("border".into(), json!({ "color": "$border", "width": 1.0 }));
     }
     if let Some(bg) = parsed.candidate_window.background
         && let Some(image) = bg.image
@@ -217,10 +219,7 @@ pub(crate) fn parse_to_value(raw: &str, id: &str) -> Result<Value, ThemeError> {
         win_box.insert("background".into(), Value::Object(fill));
     }
     if !win_box.is_empty() {
-        root.insert(
-            "window".into(),
-            json!({ "box": Value::Object(win_box) }),
-        );
+        root.insert("window".into(), json!({ "box": Value::Object(win_box) }));
     }
     if let Some(tr) = parsed.toolbar.corner_radius_dip.filter(|v| v.is_finite()) {
         root.insert("status".into(), json!({ "radius": tr.clamp(0.0, 32.0) }));

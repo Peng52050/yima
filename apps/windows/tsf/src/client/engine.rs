@@ -145,10 +145,9 @@ impl<S: Read + Write> EngineClient<S> {
         })
     }
 
-    /// 起组句时报输入框私密与否；与上次报的相同就不发（Server 缺省按不私密）。不回话。
+    /// 起组句前同步输入框隐私状态；只有明确确认才离开私密模式。不回话。
     pub fn set_private(&mut self, private: bool) -> Result<(), ClientError> {
-        if self.private == Some(private) || (self.private.is_none() && !private) {
-            self.private = Some(private);
+        if self.private == Some(private) {
             return Ok(());
         }
         self.send(&ClientMessage::Privacy {

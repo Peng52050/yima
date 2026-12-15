@@ -26,6 +26,10 @@ impl Host {
             config.general.english_pair_punctuation,
         );
         self.engine.set_pair_punctuation(pair.0, pair.1);
+        let (disabled, custom) = config.general.parse_pair_rules();
+        self.engine.set_pair_rules(disabled, custom);
+        self.engine
+            .set_rime_punctuation(&config.general.rime_punctuation);
         // 只在运行中从关打开时申请辅助功能权限；启动时就开着（老配置文件里写着 true）不弹，没授权就只插左半边
         let newly_enabled = self
             .applied_pair_punctuation
@@ -39,6 +43,7 @@ impl Host {
         self.engine.set_chinese_first(config.general.chinese_first);
         self.engine
             .set_spelling_correction(config.general.spelling_correction);
+        yima_platform::apply_spelling_rules(&mut self.engine, &config);
         self.engine
             .set_zero_initial_abbreviation(config.general.zero_initial_abbreviation);
         self.engine
@@ -91,6 +96,8 @@ impl Host {
             .set_hold_selections(config.general.hold_selections);
         self.engine
             .set_context_memory(config.model.context_memory_seconds);
+        self.engine
+            .set_scene_global_fallback(config.model.scene_global_fallback);
         self.engine.set_learning(config.general.learning);
         self.engine
             .set_auto_phrase(config.auto_phrase.enabled, config.auto_phrase.max_chars);
@@ -165,29 +172,8 @@ impl Host {
             self.open_input_log(config.general.input_log);
         }
         if force || config.predict != self.applied_predict {
-            if config.predict.enabled {
-                // 请求与 Token 记进统计页的云服务用量
-                let usage = paths::user_dirs().map(|dirs| dirs.records().join(API_USAGE_FILE));
-                // 没密钥等失败只记日志、退回不联想：输入优先于一切附加功能
-                match CloudPredictor::new_with_usage(&config.predict, usage.clone()) {
-                    Ok(predictor) => self.engine.set_predictor(Box::new(predictor)),
-                    Err(error) => {
-                        tracing::warn!(%error, "云联想未启用");
-                        self.engine.set_predictor(Box::new(NoPredictor));
-                    }
-                }
-                // 释义兜底随云联想一起开：释义表里没有的词上屏后问云端写进个人释义表
-                match CloudGlossFiller::new_with_usage(&config.predict, usage) {
-                    Ok(filler) => self.engine.set_gloss_filler(Box::new(filler)),
-                    Err(error) => {
-                        tracing::warn!(%error, "释义兜底未启用");
-                        self.engine.set_gloss_filler(Box::new(NoGlossFiller));
-                    }
-                }
-            } else {
-                self.engine.set_predictor(Box::new(NoPredictor));
-                self.engine.set_gloss_filler(Box::new(NoGlossFiller));
-            }
+            let usage = paths::user_dirs().map(|dirs| dirs.records().join(API_USAGE_FILE));
+            yima_predict::CloudServices::load(&config.predict, usage).install(&mut self.engine);
             self.monitor.stop();
             self.sentence = None;
             self.applied_predict = config.predict.clone();
@@ -302,7 +288,7 @@ impl Host {
             self.apply_config(false);
         }
         self.reload_aux_codes_if_changed();
-        if code_word_files() != self.code_word_files {
+        if self.engine.composition().is_empty() && code_word_files() != self.code_word_files {
             let config = self.settings.config().clone();
             self.apply_scheme(&config);
         }
@@ -402,12 +388,25 @@ impl Host {
     /// 按配置的两条轴装配引擎：拼音侧（全拼 / 双拼 / 注音 / 关）与形码侧（随包或用户方案），
     /// 找法、退回拼音与「没变不重读」见 [`yima_platform::SchemeSlot`]。
     fn apply_scheme(&mut self, config: &Config) {
+        let was_shape_only = self.engine.uses_shape_only();
         self.scheme_slot.apply(
             &mut self.engine,
             config,
             paths::custom_dir().as_deref(),
             paths::bundled_schemes_dir().as_deref(),
         );
+        if was_shape_only != self.engine.uses_shape_only() {
+            self.unload_local_model();
+            if !self.engine.uses_shape_only()
+                && self
+                    .applied_model
+                    .as_ref()
+                    .is_some_and(|model| model.loads_same_model(&config.model))
+                && config.model.enabled
+            {
+                self.load_local_model(&config.model);
+            }
+        }
         self.code_word_files = code_word_files();
     }
 }
@@ -432,16 +431,17 @@ fn next_word_key(shortcut: &yima_platform::ShortcutConfig) -> Option<KeyCombo> {
 fn code_word_files() -> Vec<(std::path::PathBuf, Option<std::time::SystemTime>, u64)> {
     paths::custom_dir()
         .map(|dir| {
-            let dir = yima_platform::code_schemes::user_words_dir(&dir);
-            yima_platform::code_schemes::words_snapshot(&dir)
+            let mut files = yima_platform::code_schemes::words_snapshot(
+                &yima_platform::code_schemes::user_words_dir(&dir),
+            );
+            files.extend(yima_platform::code_schemes::single_table_snapshot(&dir));
+            files
         })
         .unwrap_or_default()
 }
 
 /// 当前启用模型目录的一级文件快照，用于识别原地更新或补齐模型文件。
-fn active_model_stamp(
-    model: &yima_platform::LocalModelConfig,
-) -> yima_platform::ModelFilesStamp {
+fn active_model_stamp(model: &yima_platform::LocalModelConfig) -> yima_platform::ModelFilesStamp {
     if !model.enabled {
         return Vec::new();
     }
@@ -449,9 +449,11 @@ fn active_model_stamp(
         yima_platform::LocalModel::Zhiyi => paths::zhiyi_model_dir(model)
             .map(|dir| yima_platform::model_dir_stamp(&dir))
             .unwrap_or_default(),
-        yima_platform::LocalModel::YimaMicro | yima_platform::LocalModel::Tongbian => paths::p2c_model_path()
-            .map(|path| yima_platform::model_dir_stamp(&path))
-            .unwrap_or_default(),
+        yima_platform::LocalModel::YimaMicro | yima_platform::LocalModel::Tongbian => {
+            paths::p2c_model_path()
+                .map(|path| yima_platform::model_dir_stamp(&path))
+                .unwrap_or_default()
+        }
     }
 }
 

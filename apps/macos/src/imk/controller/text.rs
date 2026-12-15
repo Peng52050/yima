@@ -14,6 +14,7 @@ impl YimaInputController {
                 .unwrap_or(false);
         // 英文模式组词中 Caps Lock 灭了（或开关关了）：敲的字母先原样上屏，别把它们当拼音
         if composing
+            && !host::with(|h| h.engine.in_rime_choices()).unwrap_or(false)
             && !english_candidates
             && host::with(|h| h.engine.english_mode()).unwrap_or(false)
         {
@@ -23,7 +24,10 @@ impl YimaInputController {
         let [byte] = text.as_bytes() else {
             // 多字符文本（如输入法联动、粘贴）：先把当前候选（英文模式下是敲的字母）上屏，再交给应用
             if composing {
-                if host::with(|h| h.engine.english_mode()).unwrap_or(false) {
+                if host::with(|h| h.engine.in_rime_choices()).unwrap_or(false) {
+                    host::with(|h| h.engine.clear());
+                    self.refresh(client);
+                } else if host::with(|h| h.engine.english_mode()).unwrap_or(false) {
                     self.commit_raw(client);
                 } else {
                     self.commit_highlighted_then(client);
@@ -62,6 +66,22 @@ impl YimaInputController {
         };
         host::with(|h| h.engine.set_english_mode(english_candidates && !question));
         let page_step = Self::page_step(c);
+        if composing && host::with(|h| h.engine.in_rime_choices()).unwrap_or(false) {
+            if c == ' ' {
+                return self.commit_highlighted(client);
+            }
+            if let Some(index) = c.to_digit(10).filter(|digit| *digit > 0).and_then(|digit| {
+                host::with(|h| h.session.index_on_page(digit as usize - 1)).flatten()
+            }) {
+                return self.commit_index(index, client);
+            }
+            if self.page_key(c, page_step, english, client) {
+                return true;
+            }
+            host::with(|h| h.engine.clear());
+            self.refresh(client);
+            composing = false;
+        }
         // Caps Lock 亮着 = 英文模式：不组句、不转标点，字母默认小写、按住 Shift 才大写
         if english && !question {
             // Caps Lock 亮着时 macOS 送来的都是大写，大小写只能自己定：Shift = 大写，
@@ -88,7 +108,10 @@ impl YimaInputController {
                     host::with(|h| h.engine.note_passthrough(letter));
                     return true;
                 }
-                if !c.is_ascii_alphanumeric() && self.apply_paired(&c.to_string(), true, client) {
+                if !c.is_ascii_alphanumeric()
+                    && (self.apply_rime_punctuation(c, true, client)
+                        || self.apply_paired(&c.to_string(), true, client))
+                {
                     return true;
                 }
                 return self.pass_through(c, client);
@@ -122,7 +145,10 @@ impl YimaInputController {
                     self.commit_raw(client);
                 }
             }
-            if !c.is_ascii_alphanumeric() && self.apply_paired(&c.to_string(), true, client) {
+            if !c.is_ascii_alphanumeric()
+                && (self.apply_rime_punctuation(c, true, client)
+                    || self.apply_paired(&c.to_string(), true, client))
+            {
                 return true;
             }
             return self.pass_through(c, client);
@@ -172,15 +198,23 @@ impl YimaInputController {
         //（`nihao,` 一气打完「你好，」），与 Windows / Linux 壳一致；这条上屏行为由 `[general] punct_commits`
         // 控制（缺省开），关掉恢复老行为：标点也进缓冲区（英文直输段）。
         // 单用形码时标点总是先上屏（五笔的习惯），不看这个开关
-        let punct_commits =
-            host::with(|h| h.punct_commits || h.engine.composing_code()).unwrap_or(false);
+        let punct_commits = host::with(|h| {
+            (h.punct_commits || h.engine.composing_code()) && !h.engine.offers_custom_spelling()
+        })
+        .unwrap_or(false);
         let punctuation = composing
             && !question
             && !aux
             && !expression
             && c.is_ascii_punctuation()
             && page_step.is_none()
-            && !(punct_commits && yima_core::punctuation::converts(c));
+            && !(punct_commits
+                && (yima_core::punctuation::converts(c)
+                    || host::with(|h| {
+                        h.engine
+                            .has_rime_punctuation(c, h.engine.full_width_punctuation())
+                    })
+                    .unwrap_or(false)));
         // 大千注音模式：小键盘数字与运算符直接出数字/半角符号；主键盘数字与 `- ; , . /` 进注音缓冲区
         // （方向键选候选中时数字仍选词，与 Windows / Linux 对齐）。
         let zhuyin = host::with(|h| h.engine.is_zhuyin_mode()).unwrap_or(false);
@@ -212,7 +246,27 @@ impl YimaInputController {
             return self.commit_index(index, client);
         }
         // 形码满码再敲字母：有候选时先把高亮候选顶上屏，满码空码时直接清空错码重起（#1001）
-        if host::with(|h| h.engine.code_tops(c)).unwrap_or(false) {
+        if let Some(text) =
+            host::with(|h| h.engine.commit_protected_ding_42(c, h.session.navigated)).flatten()
+        {
+            if !text.is_empty() {
+                client.insert_text(&text);
+            }
+            self.refresh(client);
+            return true;
+        }
+        if host::with(|h| h.engine.standard_yima_passes_key(c)).unwrap_or(false) {
+            return self.pass_through(c, client);
+        }
+        if host::with(|h| {
+            h.engine.code_tops(c)
+                && (!h.engine.requires_exact_ding_top()
+                    || h.session
+                        .candidate(h.session.highlighted)
+                        .is_some_and(|candidate| h.engine.code_accepts_highlighted_top(&candidate)))
+        })
+        .unwrap_or(false)
+        {
             self.commit_highlighted(client);
         } else if host::with(|h| h.engine.code_clears_empty(c)).unwrap_or(false) {
             host::with(|h| h.engine.clear());
@@ -228,7 +282,15 @@ impl YimaInputController {
             || hyphen
             || punctuation
         {
-            host::with(|h| h.engine.push(c));
+            host::with(|h| {
+                let navigated = h.session.navigated;
+                let selected = navigated
+                    .then(|| h.session.candidate(h.session.highlighted))
+                    .flatten();
+                h.engine
+                    .protect_ding_42_selection(c, navigated, selected.as_ref());
+                h.engine.push(c);
+            });
             if let Some(text) = host::with(|h| h.engine.commit_unique_code()).flatten() {
                 tracing::debug!(%text, "commit unique code");
                 client.insert_text(&text);
@@ -309,6 +371,9 @@ impl YimaInputController {
                     self.commit_highlighted_then(client);
                 }
             }
+        }
+        if self.apply_rime_punctuation(c, false, client) {
+            return true;
         }
         // 数字与字母的自动空格要在 punctuate 之前判：它转不了时清掉上屏记录，之后就不知道上文了
         let lead = c.is_ascii_alphanumeric()

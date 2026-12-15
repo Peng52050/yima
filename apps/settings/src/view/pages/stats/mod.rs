@@ -9,7 +9,9 @@ use bamboo_slip::taffy::{
     AlignItems, Dimension, FlexDirection, FlexWrap, JustifyContent, LengthPercentage,
     LengthPercentageAuto, NodeId, Rect, Size, Style,
 };
-use bamboo_slip::{BoxPaint, Button, Fill, Look, RenderError, SettingRow, Ui, Visual, group, paragraph};
+use bamboo_slip::{
+    BoxPaint, Button, Fill, Look, RenderError, SettingRow, Ui, Visual, group, paragraph,
+};
 use yima_core::VocabularySummary;
 use yima_predict::ApiUsageStats;
 

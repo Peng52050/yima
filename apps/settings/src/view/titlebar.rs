@@ -256,8 +256,7 @@ mod tests {
     use crate::view::palette::palette;
 
     fn temp_settings(name: &str) -> Settings {
-        let dir =
-            std::env::temp_dir().join(format!("yima-titlebar-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yima-titlebar-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.toml");
         std::fs::write(&path, "").unwrap();

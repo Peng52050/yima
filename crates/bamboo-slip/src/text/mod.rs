@@ -2,6 +2,7 @@
 
 mod decoration;
 pub mod font;
+mod glyph_cache;
 mod locale;
 mod measure_key;
 mod shaped;
@@ -15,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cosmic_text::fontdb::{Family, ID};
-use cosmic_text::{Attrs, Buffer, FontSystem, Metrics, Shaping, Style, SwashCache, SwashContent};
+use cosmic_text::{Attrs, Buffer, FontSystem, Metrics, Shaping, Style, SwashContent};
 
 use crate::canvas::{Canvas, premultiply_table_gamma};
 use crate::color::Color;
@@ -26,6 +27,7 @@ pub use size::TextSize;
 pub use style::TextStyle;
 
 use font::{FamilyList, FamilyTable};
+use glyph_cache::GlyphCache;
 use measure_key::MeasureKey;
 use shaped::{ShapedGlyph, ShapedRun, ShapedText};
 
@@ -40,7 +42,7 @@ pub struct TextPainter {
     font_system: FontSystem,
 
     /// 字形位图缓存（按字体、字号、亚像素位移）。
-    cache: SwashCache,
+    cache: GlyphCache,
 
     /// 复用的单行缓冲。
     buffer: Buffer,
@@ -88,7 +90,7 @@ impl TextPainter {
         let buffer = Buffer::new(&mut font_system, Metrics::new(16.0, 19.0));
         Self {
             font_system,
-            cache: SwashCache::new(),
+            cache: GlyphCache::new(),
             buffer,
             tracking: HashMap::new(),
             gamma_tables: HashMap::new(),
@@ -620,7 +622,7 @@ fn physical_glyph(glyph: &cosmic_text::LayoutGlyph, x: f32, y: f32) -> cosmic_te
 }
 
 fn append_outline(
-    cache: &mut SwashCache,
+    cache: &mut GlyphCache,
     font_system: &mut FontSystem,
     cache_key: cosmic_text::CacheKey,
     origin_x: f32,
@@ -630,7 +632,7 @@ fn append_outline(
     let Some(commands) = cache.get_outline_commands(font_system, cache_key) else {
         return;
     };
-    for command in commands {
+    for command in commands.iter() {
         let at = |p: zeno::Point| (origin_x + p.x, origin_y - p.y);
         match *command {
             zeno::Command::MoveTo(p) => {

@@ -4,11 +4,12 @@ order: 3
 description: "Typing a fixed phrase, address or long reply with a short input code, ordered by weight under the same code; phrases can be imported and exported; on macOS, the system's text replacements work too."
 ---
 
-In 设置 → 自定义短语 (Settings → Custom phrases), give a piece of text you use often an input code; when you type that code, the text comes first among the candidates.
+In 设置 → 自定义短语 (Settings → Custom phrases), give a piece of text you use often an input code; when you type that code, the text appears before ordinary dictionary candidates. By default, exact scheme shortcodes still come first.
 
 ## Adding and editing
 
 Each phrase is a row on the page: an on/off switch (labelled with the input code), its weight, the first line of its content, and 编辑 (Edit); above the list are two rows, 新增… (Add…) and 导入、导出 (Import, export).
+For more than 50 phrases, use Previous and Next above the list. This only changes what you see in Settings; typing and exporting still use the full list.
 
 Adding and editing happen in a card that pops up:
 
@@ -41,6 +42,8 @@ To output braces as they are, double them: `{{year}}` gives `{year}`. Anything n
 
 ## Importing and exporting
 
+For example, save `e.g.`, a real Tab, then `eg` on one UTF‑8 text line. Import it here, not on the Dictionaries page. Then type lowercase `eg` and choose `e.g.`; an exact scheme shortcode, if present, comes first by default.
+
 To move to another computer or keep a backup, click 导出… (Export…) in the 导入、导出 row to save all phrases (including switched-off ones) as a `.toml` file; on the other computer, click 导入… (Import…) and pick that file.
 
 - Imported phrases are added after your existing ones, keeping the weights and switches from the file; a phrase whose content already exists under the same input code is not added again, so importing the same file twice is harmless.
@@ -69,3 +72,5 @@ Only entries whose shortcut is all lowercase English letters work; entries added
 If an unfamiliar phrase keeps coming first for some code and its right-click menu has no Delete, it's most likely an old entry in the system's text replacements: delete it in System Settings, or turn this switch off.
 
 Android's saved phrases are in the clipboard panel; see [Android: tools and AI](../platforms/android-tools.md#Clipboard-and-saved-phrases).
+
+For an all-Chinese phrase, leave the input code blank to generate full pinyin once. Specify a code if you want a different pronunciation for a polyphonic character. Rime phrase files and dictionary text can have spaced pinyin codes or no code for an all-Chinese row. The import accepts at most 2 MiB and 4,096 rows.

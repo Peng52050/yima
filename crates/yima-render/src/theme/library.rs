@@ -84,6 +84,14 @@ impl ThemeLibrary {
         {
             return Err("主题 id 只能包含小写字母、数字、连字符或下划线");
         }
+        let windows_device = matches!(id, "con" | "prn" | "aux" | "nul")
+            || id
+                .strip_prefix("com")
+                .or_else(|| id.strip_prefix("lpt"))
+                .is_some_and(|suffix| matches!(suffix.as_bytes(), [b'1'..=b'9']));
+        if windows_device {
+            return Err("保留的设备名不能当主题 id");
+        }
         if RESERVED_IDS.contains(&id) {
             return Err("外观词不能当主题 id");
         }

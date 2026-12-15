@@ -25,19 +25,44 @@ impl Router {
             // 组句结束：顺带清掉键位提示「卡住时显示」的状态
             self.key_hint_view();
             self.hide_candidate_window();
+        } else if !frame.windows_candidate_window_visible() {
+            self.engine.note_displayed(std::iter::empty());
+            if self.last_shown.take().is_some() {
+                self.candidates.hide();
+            }
         } else if let Some(rect) = self.last_rect {
             let mode = self.input_mode();
-            let key_hint = self.key_hint_view();
+            let key_hint = frame
+                .windows_candidate_chrome()
+                .then(|| self.key_hint_view())
+                .flatten();
             let unchanged = matches!(&self.last_shown,
                 Some((f, m, r, k)) if f == frame && *m == mode && *r == rect && *k == key_hint);
             if !unchanged {
                 // 词汇记录的「看到轮次」按真正显示的页算，与 macOS 壳对齐。
                 self.engine.note_displayed(frame.candidates.items.iter());
-                self.candidates
-                    .show(frame.clone(), mode.clone(), rect, key_hint.clone());
+                self.candidate_display_generation =
+                    self.candidate_display_generation.wrapping_add(1);
+                self.candidates.show(
+                    frame.clone(),
+                    mode.clone(),
+                    rect,
+                    key_hint.clone(),
+                    self.candidate_display_generation,
+                );
                 self.last_shown = Some((frame.clone(), mode, rect, key_hint));
             }
         }
+    }
+
+    /// 只接受此时仍代表画面上的组句、候选顺序及页码的击中位置。
+    pub(in crate::dispatch) fn accepts_candidate_display_click(&self, generation: u64) -> bool {
+        self.focused.is_some()
+            && self.candidate_display_generation == generation
+            && self
+                .last_shown
+                .as_ref()
+                .is_some_and(|(frame, ..)| *frame == self.self_drawn_frame())
     }
 
     /// 给主题显示的输入状态，候选窗口与状态条共用。

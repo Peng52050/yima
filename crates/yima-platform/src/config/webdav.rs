@@ -28,6 +28,15 @@ pub struct WebDavConfig {
 
     /// 自动同步间隔（分钟，最小 5，缺省 30）。
     pub interval_minutes: u32,
+
+    /// 单独授权同步用户造词。
+    pub sync_user_words: bool,
+
+    /// 单独授权同步词频记录。
+    pub sync_frequency: bool,
+
+    /// 单独授权同步按场景分类的 n-gram。
+    pub sync_scenes: bool,
 }
 
 impl Default for WebDavConfig {
@@ -37,6 +46,9 @@ impl Default for WebDavConfig {
             url: String::new(),
             username: String::new(),
             interval_minutes: DEFAULT_WEBDAV_INTERVAL_MINUTES,
+            sync_user_words: false,
+            sync_frequency: false,
+            sync_scenes: false,
         }
     }
 }
@@ -71,9 +83,7 @@ pub fn load_webdav_password(user_dir: &Path) -> Option<String> {
                     && raw_val.ends_with('"')
                 {
                     unescape_double_quoted(&raw_val[1..raw_val.len() - 1])
-                } else if raw_val.len() >= 2
-                    && raw_val.starts_with('\'')
-                    && raw_val.ends_with('\'')
+                } else if raw_val.len() >= 2 && raw_val.starts_with('\'') && raw_val.ends_with('\'')
                 {
                     raw_val[1..raw_val.len() - 1].to_owned()
                 } else {

@@ -7,8 +7,11 @@ use super::LanguageModelFiles;
 
 /// 装配要用的数据文件。除词库外都可选：缺哪个就少哪个功能。
 pub struct AssemblySpec {
-    /// 主词库（`.qj` 或 TSV）。
+    /// 主词库（`.ym`、`.qj` 或 TSV）。
     pub dict: PathBuf,
+
+    /// 随包二进制词库必须通过容器校验，不能当作 TSV 读入。
+    pub require_binary_dictionary: bool,
 
     /// 学习语言的释义表。
     pub glossary: Option<(Language, PathBuf)>,
@@ -54,6 +57,7 @@ impl AssemblySpec {
     pub fn new(dict: impl Into<PathBuf>) -> Self {
         Self {
             dict: dict.into(),
+            require_binary_dictionary: false,
             glossary: None,
             english_glossary: None,
             english: None,

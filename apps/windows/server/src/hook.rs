@@ -3,8 +3,14 @@
 //! 直接通过 `Work::Client(ClientMessage, reply_tx)` 对接现有 `Router`，复用全部词库、方案、语言模型与候选窗，
 //! 并使用 `SendInput(KEYEVENTF_UNICODE)` + `dwExtraInfo` 防重入完成文本上屏。
 
+mod binding;
+
+pub use self::binding::{Binding, RequestGuard};
+use self::binding::{FocusTarget, invalidate};
+
 use std::cell::RefCell;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -16,22 +22,24 @@ use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Threading::{
     CreateMutexW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_LCONTROL,
-    VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
+    GetAsyncKeyState, GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+    KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_LCONTROL, VK_LSHIFT,
+    VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GUITHREADINFO, GetCursorPos, GetForegroundWindow,
-    GetGUIThreadInfo, GetMessageW, GetWindowThreadProcessId, HHOOK, KBDLLHOOKSTRUCT, KillTimer,
-    LLKHF_INJECTED, MSG, SetTimer, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx,
-    WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
+    CallNextHookEx, DispatchMessageW, EVENT_OBJECT_FOCUS, EVENT_SYSTEM_FOREGROUND, GUITHREADINFO,
+    GetCursorPos, GetGUIThreadInfo, GetMessageW, GetWindowThreadProcessId, HHOOK, KBDLLHOOKSTRUCT,
+    KillTimer, LLKHF_INJECTED, MSG, SetTimer, SetWindowsHookExW, TranslateMessage,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN, WM_KEYUP,
+    WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
 };
 use windows::core::{PWSTR, w};
 
 use yima_platform::KeyCombo;
 use yima_platform::protocol::{
-    ClientMessage, KeyEvent, KeyModifiers, KeyOutcome, PROTOCOL_VERSION, ScreenRect, ServerMessage,
-    SessionId,
+    ClientMessage, KeyEvent, KeyModifiers, KeyOutcome, ScreenRect, ServerMessage,
 };
 
 use crate::dispatch::RouterConfig;
@@ -46,15 +54,22 @@ const ROUTER_TIMEOUT: Duration = Duration::from_millis(120);
 /// 定时器间隔（毫秒）：用于拉取鼠标点选上屏、检测前台切窗、保持状态条活跃与同步中英状态。
 const HOOK_TIMER_MS: u32 = 60;
 
-/// 固定逻辑会话编号（与 TSF 管道会话号互不冲突，命名管道侧会话会在 Router 经 ConnectionSessions 翻译）。
-const HOOK_SESSION: SessionId = SessionId(0x484F_4F4B_0000_0001);
+static STOPPING: AtomicBool = AtomicBool::new(false);
+
+pub fn begin_shutdown() {
+    STOPPING.store(true, Ordering::Release);
+    invalidate();
+}
+
+fn stopping() -> bool {
+    STOPPING.load(Ordering::Acquire)
+}
 
 struct HookMutex(HANDLE);
 
 impl HookMutex {
     fn acquire() -> Option<Self> {
-        let Ok(handle) = (unsafe { CreateMutexW(None, false, w!("Local\\YimaServerHook")) })
-        else {
+        let Ok(handle) = (unsafe { CreateMutexW(None, false, w!("Local\\YimaServerHook")) }) else {
             return None;
         };
         if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
@@ -107,6 +122,13 @@ impl Default for HookShortcuts {
 }
 
 impl HookShortcuts {
+    pub fn from_router(router: &crate::dispatch::Router) -> Self {
+        Self {
+            toggle_ding_mode: router.ding_toggle_shortcut(),
+            ..Self::from_config(router.config())
+        }
+    }
+
     pub fn from_config(config: &RouterConfig) -> Self {
         Self {
             shift_switch_mode: config.switch_mode.shift,
@@ -122,7 +144,7 @@ impl HookShortcuts {
             sequence_reset: config.sequence_reset,
             sequence_pin: config.sequence_pin,
             commit_make_word: config.commit_make_word,
-            toggle_ding_mode: config.toggle_ding_mode,
+            toggle_ding_mode: None,
             toggle_tips: config.super_tips.toggle_shortcut,
             pronounce: config.pronounce,
             predict: config.cloud_enabled.then_some(config.predict),
@@ -288,6 +310,10 @@ pub(crate) fn should_forward_to_router(
             .into_iter()
             .flatten()
             .any(|combo| combo_matches(combo, vk, modifiers))
+            || (!modifiers.english_mode
+                && shortcuts
+                    .toggle_ding_mode
+                    .is_some_and(|combo| combo_matches(combo, vk, modifiers)))
             || (!composing && combo_matches(shortcuts.translate_panel, vk, modifiers))
             || (shortcuts.zhuyin
                 && !modifiers.caps
@@ -309,7 +335,6 @@ pub(crate) fn should_forward_to_router(
             shortcuts.sequence_reset,
             shortcuts.sequence_pin,
             shortcuts.commit_make_word,
-            shortcuts.toggle_ding_mode,
             shortcuts.toggle_tips,
             shortcuts.pronounce,
             shortcuts.predict,
@@ -369,14 +394,14 @@ pub(crate) fn should_forward_to_router(
 
 struct HookRuntime {
     work_tx: Sender<Work>,
-    inject_tx: Sender<String>,
+    inject_tx: Sender<PendingCommit>,
     english_mode: bool,
     composing: bool,
     syllable_jump_mask: u32,
     panel_text_box: bool,
     shortcuts: HookShortcuts,
     shift_tap: ShiftTapTracker,
-    last_hwnd: isize,
+    binding: Option<Binding>,
     last_sync: Instant,
     self_pid: u32,
 }
@@ -387,6 +412,73 @@ impl HookRuntime {
         self.syllable_jump_mask = 0;
         self.panel_text_box = false;
     }
+
+    fn retire(&mut self) {
+        if let Some(binding) = self.binding.take() {
+            invalidate();
+            let (reply, _) = mpsc::channel();
+            let _ = self.work_tx.send(Work::Client(
+                ClientMessage::CloseSession {
+                    session: binding.session(),
+                },
+                reply,
+            ));
+        }
+        self.clear_composition_state();
+        self.shift_tap.cancel();
+    }
+
+    fn refresh(&mut self) -> Option<Binding> {
+        if let Some(binding) = self.binding
+            && binding.current()
+        {
+            return Some(binding);
+        }
+        self.retire();
+        let target = FocusTarget::current()?;
+        if target.process == self.self_pid {
+            return None;
+        }
+        let binding = Binding::bind(target);
+        let app = foreground_exe_name(target.foreground());
+        self.work_tx.send(Work::HookOpen(binding, app)).ok()?;
+        self.binding = Some(binding);
+        Some(binding)
+    }
+
+    fn request(&mut self, binding: Binding, message: ClientMessage) -> Option<ServerMessage> {
+        let deadline = Instant::now() + ROUTER_TIMEOUT;
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let guard = RequestGuard::new(binding, deadline);
+        if self
+            .work_tx
+            .send(Work::HookClient(message, guard, reply_tx))
+            .is_err()
+        {
+            self.retire();
+            return None;
+        }
+        if let Ok(Some(mut response)) =
+            reply_rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            && guard.current()
+            && *response.session_mut() == binding.session()
+        {
+            return Some(response);
+        }
+        // Router 若已经开始处理旧键，放行本次按键后作废整段旧组句。
+        self.retire();
+        None
+    }
+
+    fn notify(&self, binding: Binding, message: ClientMessage) {
+        let (reply, _) = mpsc::channel();
+        let guard = RequestGuard::new(binding, Instant::now() + ROUTER_TIMEOUT);
+        let _ = self.work_tx.send(Work::HookClient(message, guard, reply));
+    }
+
+    fn queue_commit(&self, binding: Binding, text: String) {
+        let _ = self.inject_tx.send(PendingCommit { binding, text });
+    }
 }
 
 thread_local! {
@@ -394,26 +486,32 @@ thread_local! {
 }
 
 /// 启动无管理员权限免注册键盘钩子前端（独立后台线程 + 独立文本注入线程）。
-pub fn spawn(work_tx: Sender<Work>, shortcuts: HookShortcuts) {
-    let (inject_tx, inject_rx) = mpsc::channel::<String>();
+pub fn spawn(work_tx: Sender<Work>, shortcuts: HookShortcuts) -> std::io::Result<Receiver<()>> {
+    let (ready, startup) = mpsc::channel();
+    let (inject_tx, inject_rx) = mpsc::channel::<PendingCommit>();
     std::thread::Builder::new()
         .name("yima-hook-inject".to_owned())
-        .spawn(move || injector_loop(inject_rx))
-        .ok();
+        .spawn(move || injector_loop(inject_rx))?;
 
     std::thread::Builder::new()
         .name("yima-hook-ll".to_owned())
-        .spawn(move || hook_thread(work_tx, inject_tx, shortcuts))
-        .ok();
+        .spawn(move || hook_thread(work_tx, inject_tx, shortcuts, ready))?;
+    Ok(startup)
 }
 
-fn injector_loop(rx: Receiver<String>) {
-    while let Ok(text) = rx.recv() {
-        inject_unicode(&text);
+struct PendingCommit {
+    binding: Binding,
+
+    text: String,
+}
+
+fn injector_loop(rx: Receiver<PendingCommit>) {
+    while let Ok(PendingCommit { binding, text }) = rx.recv() {
+        inject_unicode(binding, &text);
     }
 }
 
-fn inject_unicode(text: &str) {
+fn inject_unicode(binding: Binding, text: &str) {
     if text.is_empty() {
         return;
     }
@@ -444,22 +542,10 @@ fn inject_unicode(text: &str) {
             },
         });
     }
-    if !inputs.is_empty() {
+    // SendInput 没有目标 HWND 参数，尽可能贴近提交重新核对窗口、控件与代次。
+    if !inputs.is_empty() && !stopping() && binding.current() {
         unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
     }
-}
-
-fn send_router_wait(work_tx: &Sender<Work>, message: ClientMessage) -> Option<ServerMessage> {
-    let (reply_tx, reply_rx) = mpsc::channel();
-    if work_tx.send(Work::Client(message, reply_tx)).is_err() {
-        return None;
-    }
-    reply_rx.recv_timeout(ROUTER_TIMEOUT).ok().flatten()
-}
-
-fn send_router_fire(work_tx: &Sender<Work>, message: ClientMessage) {
-    let (reply_tx, _reply_rx) = mpsc::channel();
-    let _ = work_tx.send(Work::Client(message, reply_tx));
 }
 
 fn sync_hook_shortcuts(work_tx: &Sender<Work>) -> Option<HookShortcuts> {
@@ -470,60 +556,59 @@ fn sync_hook_shortcuts(work_tx: &Sender<Work>) -> Option<HookShortcuts> {
     reply_rx.recv_timeout(ROUTER_TIMEOUT).ok()
 }
 
-fn hook_thread(work_tx: Sender<Work>, inject_tx: Sender<String>, shortcuts: HookShortcuts) {
+fn hook_thread(
+    work_tx: Sender<Work>,
+    inject_tx: Sender<PendingCommit>,
+    shortcuts: HookShortcuts,
+    ready: Sender<()>,
+) {
     let Some(_mutex) = HookMutex::acquire() else {
         tracing::warn!("Hook 互斥体已被占用，跳过重复挂载");
         return;
     };
 
-    let fg = unsafe { GetForegroundWindow() };
-    let app = foreground_exe_name(fg);
-    let _ = send_router_wait(
-        &work_tx,
-        ClientMessage::OpenSession {
-            session: HOOK_SESSION,
-            app,
-            protocol: PROTOCOL_VERSION,
-        },
-    );
-    let initial_english = match send_router_wait(
-        &work_tx,
-        ClientMessage::SyncMode {
-            session: HOOK_SESSION,
-        },
-    ) {
-        Some(ServerMessage::ModeSync { english, .. }) => english.unwrap_or(false),
-        _ => false,
+    let Some(_focus_events) = FocusEvents::install() else {
+        tracing::warn!("Hook focus notifications unavailable; leaving native input active");
+        return;
     };
 
     HOOK_STATE.with(|slot| {
         *slot.borrow_mut() = Some(HookRuntime {
             work_tx,
             inject_tx,
-            english_mode: initial_english,
+            english_mode: false,
             composing: false,
             syllable_jump_mask: 0,
             panel_text_box: false,
             shortcuts,
             shift_tap: ShiftTapTracker::default(),
-            last_hwnd: fg.0 as isize,
+            binding: None,
             last_sync: Instant::now(),
             self_pid: std::process::id(),
         });
     });
 
-    let Ok(hook) = (unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_keyboard_proc), None, 0) })
+    let Ok(hook) =
+        (unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_keyboard_proc), None, 0) })
     else {
         tracing::error!("安装 WH_KEYBOARD_LL 低级键盘钩子失败");
         HOOK_STATE.with(|slot| *slot.borrow_mut() = None);
         return;
     };
     let timer = unsafe { SetTimer(None, 0, HOOK_TIMER_MS, None) };
+    if timer == 0 || ready.send(()).is_err() {
+        if timer != 0 {
+            let _ = unsafe { KillTimer(None, timer) };
+        }
+        let _ = unsafe { UnhookWindowsHookEx(HHOOK(hook.0)) };
+        HOOK_STATE.with(|slot| *slot.borrow_mut() = None);
+        return;
+    }
     tracing::info!("已启用无管理员权限临时免注册模式（WH_KEYBOARD_LL）");
 
     let mut msg = MSG::default();
     unsafe {
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             if msg.message == WM_TIMER {
                 on_hook_timer();
                 continue;
@@ -537,11 +622,72 @@ fn hook_thread(work_tx: Sender<Work>, inject_tx: Sender<String>, shortcuts: Hook
         let _ = UnhookWindowsHookEx(HHOOK(hook.0));
     }
 
-    HOOK_STATE.with(|slot| *slot.borrow_mut() = None);
+    HOOK_STATE.with(|slot| {
+        if let Some(mut runtime) = slot.borrow_mut().take() {
+            runtime.retire();
+        }
+    });
     tracing::info!("WH_KEYBOARD_LL 低级键盘钩子已卸载");
 }
 
-fn apply_key_result(rt: &mut HookRuntime, fg: HWND, reply: ServerMessage) -> bool {
+struct FocusEvents([HWINEVENTHOOK; 2]);
+
+impl FocusEvents {
+    fn install() -> Option<Self> {
+        let hooks = Self(
+            [EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_FOCUS].map(|event| unsafe {
+                SetWinEventHook(
+                    event,
+                    event,
+                    None,
+                    Some(focus_event),
+                    0,
+                    0,
+                    WINEVENT_OUTOFCONTEXT,
+                )
+            }),
+        );
+        hooks
+            .0
+            .iter()
+            .all(|hook| !hook.is_invalid())
+            .then_some(hooks)
+    }
+}
+
+impl Drop for FocusEvents {
+    fn drop(&mut self) {
+        for hook in self.0 {
+            if !hook.is_invalid() {
+                let _ = unsafe { UnhookWinEvent(hook) };
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn focus_event(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    _object: i32,
+    _child: i32,
+    _thread: u32,
+    _event_time: u32,
+) {
+    // 后台应用的可访问性焦点事件不能影响当前组句。
+    if event == EVENT_SYSTEM_FOREGROUND
+        || (event == EVENT_OBJECT_FOCUS
+            && !hwnd.is_invalid()
+            && FocusTarget::current().is_some_and(|target| {
+                let thread = unsafe { GetWindowThreadProcessId(hwnd, None) };
+                target.is_focus_thread(thread)
+            }))
+    {
+        invalidate();
+    }
+}
+
+fn apply_key_result(rt: &mut HookRuntime, binding: Binding, reply: ServerMessage) -> bool {
     match reply {
         ServerMessage::KeyResult {
             outcome,
@@ -557,14 +703,14 @@ fn apply_key_result(rt: &mut HookRuntime, fg: HWND, reply: ServerMessage) -> boo
             rt.syllable_jump_mask = frame.syllable_jump_mask;
             rt.panel_text_box = frame.panel_text_box;
             if let Some(text) = commit {
-                let _ = rt.inject_tx.send(text);
+                rt.queue_commit(binding, text);
             }
             if rt.composing {
-                let rect = fast_caret_screen_rect(fg);
-                send_router_fire(
-                    &rt.work_tx,
+                let rect = fast_caret_screen_rect(binding.target().foreground());
+                rt.notify(
+                    binding,
                     ClientMessage::PositionCandidates {
-                        session: HOOK_SESSION,
+                        session: binding.session(),
                         rect,
                     },
                 );
@@ -580,6 +726,9 @@ unsafe extern "system" fn low_level_keyboard_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if stopping() {
+        return unsafe { CallNextHookEx(None, code, wparam, lparam) };
+    }
     if code < 0 {
         return unsafe { CallNextHookEx(None, code, wparam, lparam) };
     }
@@ -600,11 +749,9 @@ unsafe extern "system" fn low_level_keyboard_proc(
         let Some(rt) = guard.as_mut() else {
             return false;
         };
-        let fg = unsafe { GetForegroundWindow() };
-        if is_self_window(fg, rt.self_pid) {
-            rt.shift_tap.cancel();
+        let Some(binding) = rt.refresh() else {
             return false;
-        }
+        };
         let vk = kb.vkCode;
         if is_up {
             if let Some(tapped_vk) = rt.shift_tap.on_key_up(vk) {
@@ -614,36 +761,36 @@ unsafe extern "system" fn low_level_keyboard_proc(
                         modifiers.shift = false;
                         if !modifiers.has_command_key() {
                             let event = KeyEvent::new(shift_vk, None, modifiers);
-                            if let Some(reply) = send_router_wait(
-                                &rt.work_tx,
+                            if let Some(reply) = rt.request(
+                                binding,
                                 ClientMessage::Key {
-                                    session: HOOK_SESSION,
+                                    session: binding.session(),
                                     event,
                                 },
                             ) {
-                                let _ = apply_key_result(rt, fg, reply);
+                                let _ = apply_key_result(rt, binding, reply);
                             }
                         }
                     }
                     Some(ShiftTapAction::ToggleMode) => {
                         rt.english_mode = !rt.english_mode;
                         if rt.english_mode && rt.composing {
-                            if let Some(ServerMessage::Committed { text: Some(t), .. }) =
-                                send_router_wait(
-                                    &rt.work_tx,
+                            if let Some(ServerMessage::Committed { text: Some(t), .. }) = rt
+                                .request(
+                                    binding,
                                     ClientMessage::Commit {
-                                        session: HOOK_SESSION,
+                                        session: binding.session(),
                                     },
                                 )
                             {
-                                let _ = rt.inject_tx.send(t);
+                                rt.queue_commit(binding, t);
                             }
                             rt.clear_composition_state();
                         }
-                        send_router_fire(
-                            &rt.work_tx,
+                        rt.notify(
+                            binding,
                             ClientMessage::ModeChanged {
-                                session: HOOK_SESSION,
+                                session: binding.session(),
                                 english: rt.english_mode,
                                 vietnamese: false,
                             },
@@ -675,16 +822,16 @@ unsafe extern "system" fn low_level_keyboard_proc(
             .is_some_and(|combo| combo_matches(combo, vk, modifiers));
         let character = vk_to_char(vk, modifiers.shift, modifiers.caps);
         let event = KeyEvent::new(vk, character, modifiers);
-        let Some(reply) = send_router_wait(
-            &rt.work_tx,
+        let Some(reply) = rt.request(
+            binding,
             ClientMessage::Key {
-                session: HOOK_SESSION,
+                session: binding.session(),
                 event,
             },
         ) else {
             return false;
         };
-        let consumed = apply_key_result(rt, fg, reply);
+        let consumed = apply_key_result(rt, binding, reply);
         if consumed
             && switch_scheme_hit
             && let Some(shortcuts) = sync_hook_shortcuts(&rt.work_tx)
@@ -702,40 +849,27 @@ unsafe extern "system" fn low_level_keyboard_proc(
 }
 
 fn on_hook_timer() {
+    if stopping() {
+        return;
+    }
     HOOK_STATE.with(|slot| {
         let mut guard = slot.borrow_mut();
         let Some(rt) = guard.as_mut() else {
             return;
         };
-        let fg = unsafe { GetForegroundWindow() };
-        let fg_raw = fg.0 as isize;
-        if fg_raw != rt.last_hwnd && !is_self_window(fg, rt.self_pid) {
-            rt.last_hwnd = fg_raw;
-            if rt.composing {
-                if let Some(ServerMessage::Committed { text: Some(t), .. }) =
-                    send_router_wait(&rt.work_tx, ClientMessage::Commit { session: HOOK_SESSION })
-                {
-                    let _ = rt.inject_tx.send(t);
-                }
-                rt.clear_composition_state();
-            }
-            let app = foreground_exe_name(fg);
-            let _ = send_router_wait(
-                &rt.work_tx,
-                ClientMessage::OpenSession {
-                    session: HOOK_SESSION,
-                    app,
-                    protocol: PROTOCOL_VERSION,
-                },
-            );
-        }
+        let Some(binding) = rt.refresh() else {
+            return;
+        };
 
         if rt.composing {
-            if let Some(ServerMessage::Update { frame, commit, .. }) =
-                send_router_wait(&rt.work_tx, ClientMessage::Poll { session: HOOK_SESSION })
-            {
+            if let Some(ServerMessage::Update { frame, commit, .. }) = rt.request(
+                binding,
+                ClientMessage::Poll {
+                    session: binding.session(),
+                },
+            ) {
                 if let Some(text) = commit {
-                    let _ = rt.inject_tx.send(text);
+                    rt.queue_commit(binding, text);
                 }
                 rt.composing = !frame.is_empty();
                 rt.syllable_jump_mask = frame.syllable_jump_mask;
@@ -745,10 +879,10 @@ fn on_hook_timer() {
             rt.last_sync = Instant::now();
             if let Some(ServerMessage::ModeSync {
                 english: Some(en), ..
-            }) = send_router_wait(
-                &rt.work_tx,
+            }) = rt.request(
+                binding,
                 ClientMessage::SyncMode {
-                    session: HOOK_SESSION,
+                    session: binding.session(),
                 },
             ) {
                 rt.english_mode = en;
@@ -772,15 +906,6 @@ fn current_modifiers(english_mode: bool) -> KeyModifiers {
         english_mode,
         vietnamese_mode: false,
     }
-}
-
-fn is_self_window(hwnd: HWND, self_pid: u32) -> bool {
-    if hwnd.is_invalid() {
-        return false;
-    }
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
-    pid == self_pid
 }
 
 fn foreground_exe_name(hwnd: HWND) -> Option<String> {
@@ -828,7 +953,8 @@ fn fast_caret_screen_rect(hwnd: HWND) -> ScreenRect {
             };
             if unsafe { GetGUIThreadInfo(tid, &mut info) }.is_ok()
                 && !info.hwndCaret.is_invalid()
-                && (info.rcCaret.bottom > info.rcCaret.top || info.rcCaret.right > info.rcCaret.left)
+                && (info.rcCaret.bottom > info.rcCaret.top
+                    || info.rcCaret.right > info.rcCaret.left)
             {
                 let mut tl = POINT {
                     x: info.rcCaret.left,
@@ -977,48 +1103,97 @@ mod tests {
             ..Default::default()
         };
 
-        assert!(!should_forward_to_router(0x41, en, false, 0, false, &shortcuts));
-        assert!(!should_forward_to_router(0x41, ctrl, true, 0, false, &shortcuts));
-        assert!(should_forward_to_router(0x41, zh, false, 0, false, &shortcuts));
-        assert!(should_forward_to_router(0xBA, zh, false, 0, false, &shortcuts));
-        assert!(!should_forward_to_router(0x25, zh, false, 0, false, &shortcuts)); // VK_LEFT when idle
-        assert!(should_forward_to_router(0x25, zh, true, 0, false, &shortcuts)); // VK_LEFT when composing
-        assert!(should_forward_to_router(0x08, zh, true, 0, false, &shortcuts)); // VK_BACK when composing
-        assert!(!should_forward_to_router(0xA0, zh, true, 0, false, &shortcuts)); // Shift itself
+        assert!(!should_forward_to_router(
+            0x41, en, false, 0, false, &shortcuts
+        ));
+        assert!(!should_forward_to_router(
+            0x41, ctrl, true, 0, false, &shortcuts
+        ));
+        assert!(should_forward_to_router(
+            0x41, zh, false, 0, false, &shortcuts
+        ));
+        assert!(should_forward_to_router(
+            0xBA, zh, false, 0, false, &shortcuts
+        ));
+        assert!(!should_forward_to_router(
+            0x25, zh, false, 0, false, &shortcuts
+        )); // VK_LEFT when idle
+        assert!(should_forward_to_router(
+            0x25, zh, true, 0, false, &shortcuts
+        )); // VK_LEFT when composing
+        assert!(should_forward_to_router(
+            0x08, zh, true, 0, false, &shortcuts
+        )); // VK_BACK when composing
+        assert!(!should_forward_to_router(
+            0xA0, zh, true, 0, false, &shortcuts
+        )); // Shift itself
 
         // Global shortcuts forward even when idle / english mode
-        assert!(should_forward_to_router(0x48, ctrl_shift, false, 0, false, &shortcuts)); // Ctrl+Shift+H
+        assert!(should_forward_to_router(
+            0x48, ctrl_shift, false, 0, false, &shortcuts
+        )); // Ctrl+Shift+H
         assert!(should_forward_to_router(
             0x48,
-            KeyModifiers { english_mode: true, ..ctrl_shift },
+            KeyModifiers {
+                english_mode: true,
+                ..ctrl_shift
+            },
             false,
             0,
             false,
             &shortcuts
         ));
-        assert!(should_forward_to_router(0x59, ctrl_alt, false, 0, false, &shortcuts)); // Ctrl+Alt+Y
+        assert!(should_forward_to_router(
+            0x59, ctrl_alt, false, 0, false, &shortcuts
+        )); // Ctrl+Alt+Y
 
         // Composing shortcuts forward only when composing
-        assert!(!should_forward_to_router(0x44, ctrl, false, 0, false, &shortcuts)); // Ctrl+D idle -> app
-        assert!(should_forward_to_router(0x44, ctrl, true, 0, false, &shortcuts)); // Ctrl+D composing -> router
-        assert!(!should_forward_to_router(0x47, ctrl, false, 0, false, &shortcuts)); // Ctrl+G idle -> app
-        assert!(should_forward_to_router(0x47, ctrl, true, 0, false, &shortcuts)); // Ctrl+G composing -> router
-        assert!(!should_forward_to_router(0x56, ctrl, false, 0, false, &shortcuts)); // Ctrl+V idle -> app
-        assert!(should_forward_to_router(0x56, ctrl, true, 0, false, &shortcuts)); // Ctrl+V composing -> router
+        assert!(!should_forward_to_router(
+            0x44, ctrl, false, 0, false, &shortcuts
+        )); // Ctrl+D idle -> app
+        assert!(should_forward_to_router(
+            0x44, ctrl, true, 0, false, &shortcuts
+        )); // Ctrl+D composing -> router
+        assert!(!should_forward_to_router(
+            0x47, ctrl, false, 0, false, &shortcuts
+        )); // Ctrl+G idle -> app
+        assert!(should_forward_to_router(
+            0x47, ctrl, true, 0, false, &shortcuts
+        )); // Ctrl+G composing -> router
+        assert!(!should_forward_to_router(
+            0x56, ctrl, false, 0, false, &shortcuts
+        )); // Ctrl+V idle -> app
+        assert!(should_forward_to_router(
+            0x56, ctrl, true, 0, false, &shortcuts
+        )); // Ctrl+V composing -> router
 
         // Unbound shortcuts pass through to app even while composing
-        assert!(!should_forward_to_router(0x43, ctrl, false, 0, false, &shortcuts)); // Ctrl+C idle
-        assert!(!should_forward_to_router(0x43, ctrl, true, 0, false, &shortcuts)); // Ctrl+C composing
-        assert!(!should_forward_to_router(0x46, ctrl_shift, false, 0, false, &shortcuts)); // Ctrl+Shift+F unbound
+        assert!(!should_forward_to_router(
+            0x43, ctrl, false, 0, false, &shortcuts
+        )); // Ctrl+C idle
+        assert!(!should_forward_to_router(
+            0x43, ctrl, true, 0, false, &shortcuts
+        )); // Ctrl+C composing
+        assert!(!should_forward_to_router(
+            0x46, ctrl_shift, false, 0, false, &shortcuts
+        )); // Ctrl+Shift+F unbound
 
         // Syllable jump mask forwards only matched syllable initials
         let mask_n = 1u32 << (b'n' - b'a');
-        assert!(should_forward_to_router(0x4E, ctrl, true, mask_n, false, &shortcuts)); // Ctrl+N
-        assert!(!should_forward_to_router(0x43, ctrl, true, mask_n, false, &shortcuts)); // Ctrl+C
+        assert!(should_forward_to_router(
+            0x4E, ctrl, true, mask_n, false, &shortcuts
+        )); // Ctrl+N
+        assert!(!should_forward_to_router(
+            0x43, ctrl, true, mask_n, false, &shortcuts
+        )); // Ctrl+C
 
         // Digit translation shortcut while composing
-        assert!(should_forward_to_router(0x31, ctrl, true, 0, false, &shortcuts)); // Ctrl+1
-        assert!(!should_forward_to_router(0x31, ctrl_alt, true, 0, false, &shortcuts)); // Ctrl+Alt+1 unbound
+        assert!(should_forward_to_router(
+            0x31, ctrl, true, 0, false, &shortcuts
+        )); // Ctrl+1
+        assert!(!should_forward_to_router(
+            0x31, ctrl_alt, true, 0, false, &shortcuts
+        )); // Ctrl+Alt+1 unbound
 
         // Custom toggle_traditional bound in config syncs to HookShortcuts
         let mut custom = yima_platform::Config::default();
@@ -1031,6 +1206,32 @@ mod tests {
             0,
             false,
             &custom_shortcuts
+        ));
+    }
+    #[test]
+    fn routes_ding_toggle_only_for_explicitly_supported_scheme() {
+        let zh = KeyModifiers {
+            ctrl: true,
+            shift: true,
+            ..Default::default()
+        };
+        let en = KeyModifiers {
+            english_mode: true,
+            ..zh
+        };
+        let mut shortcuts = HookShortcuts::default();
+        assert!(!should_forward_to_router(
+            0x44, zh, false, 0, false, &shortcuts
+        ));
+        assert!(!should_forward_to_router(
+            0x44, zh, true, 0, false, &shortcuts
+        ));
+        shortcuts.toggle_ding_mode = Some(KeyCombo::TOGGLE_DING_MODE_DEFAULT);
+        assert!(should_forward_to_router(
+            0x44, zh, false, 0, false, &shortcuts
+        ));
+        assert!(!should_forward_to_router(
+            0x44, en, false, 0, false, &shortcuts
         ));
     }
 }

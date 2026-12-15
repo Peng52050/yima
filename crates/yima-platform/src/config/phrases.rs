@@ -3,13 +3,16 @@
 
 use std::path::Path;
 
-use yima_core::CustomPhrase;
-use yima_core::custom_phrase::{DEFAULT_WEIGHT, WEIGHTS, validate_phrases};
 use serde::Deserialize;
 use toml_edit::DocumentMut;
+use yima_core::CustomPhrase;
+use yima_core::custom_phrase::{DEFAULT_WEIGHT, WEIGHTS, resolve_phrase_code, validate_phrases};
 
 use super::{Config, TEMPLATE, write_file};
 use crate::i18n::{tr, tr_args};
+
+pub const MAX_PHRASE_IMPORT_BYTES: usize = 2 * 1024 * 1024;
+const MAX_PHRASE_IMPORT_ROWS: usize = 4096;
 
 impl Config {
     /// 保存自定义短语列表，冲突时不修改文件。
@@ -110,19 +113,17 @@ impl Config {
 pub(super) fn check(
     items: impl IntoIterator<Item = Result<CustomPhrase, String>>,
 ) -> Vec<Result<CustomPhrase, String>> {
-    let mut accepted: Vec<CustomPhrase> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
     items
         .into_iter()
         .map(|item| {
             let phrase = item?;
-            accepted.push(phrase);
-            match validate_phrases(&accepted) {
-                Ok(()) => Ok(accepted[accepted.len() - 1].clone()),
-                Err(reason) => {
-                    accepted.pop();
-                    Err(reason)
-                }
+            validate_phrases(std::slice::from_ref(&phrase))?;
+            if !seen.insert((phrase.code.clone(), phrase.text.clone())) {
+                // 沿用共享校验的重复提示。
+                return validate_phrases(&[phrase.clone(), phrase.clone()]).map(|()| phrase);
             }
+            Ok(phrase)
         })
         .collect()
 }
@@ -171,6 +172,9 @@ pub fn export_phrases(phrases: &[CustomPhrase]) -> String {
 /// 读不成 TOML 的按「文字、Tab、输入码、Tab、权重」一行一条读（Rime `custom_phrase.txt` 的写法，方便从别的输入法搬）。
 /// 整份配置文件不收：设置与短语各自导入，免得用户以为导了短语、设置也跟着变了。
 pub fn import_phrases(source: &str) -> Result<(Vec<CustomPhrase>, Vec<String>), String> {
+    if source.len() > MAX_PHRASE_IMPORT_BYTES {
+        return Err(tr("phrase_file.limit").to_owned());
+    }
     // 「UTF-8 带 BOM」存的短语文件：不去掉，第一条短语的文字就带着看不见的 U+FEFF
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let Ok(mut table) = source.parse::<toml::Table>() else {
@@ -183,6 +187,9 @@ pub fn import_phrases(source: &str) -> Result<(Vec<CustomPhrase>, Vec<String>), 
     };
     if !table.is_empty() {
         return Err(tr("phrase_file.is_config").to_owned());
+    }
+    if items.len() > MAX_PHRASE_IMPORT_ROWS {
+        return Err(tr("phrase_file.limit").to_owned());
     }
     let checked = check(items.into_iter().map(|item| {
         item.try_into::<CustomPhrase>()
@@ -219,36 +226,67 @@ fn split(
 /// 权重夹到 [`WEIGHTS`] 里（Rime 的权重常上千），没写用缺省；一行里换行写不进去，多行短语请用导出的 TOML。
 fn import_tsv(source: &str) -> Result<(Vec<CustomPhrase>, Vec<String>), String> {
     let mut header = false;
+    let mut reading_columns = false;
+    let mut columns = Vec::new();
     let mut items = Vec::new();
-    // 第几行（从 1 数）与那行的文字，跳过时用来说是哪一条
     let mut places = Vec::new();
     for (number, line) in source.lines().enumerate() {
-        let line = line.trim_end_matches('\r');
-        if line == "---" {
+        let trimmed = line.trim();
+        if trimmed == "---" && items.is_empty() && !header {
             header = true;
             continue;
         }
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
         if header {
-            header = line != "...";
+            if trimmed == "..." {
+                header = false;
+                reading_columns = false;
+                if !columns.is_empty() && !valid_columns(&columns) {
+                    return Err(tr("phrase_file.columns").to_owned());
+                }
+            } else if let Some(declared) = trimmed.strip_prefix("columns:") {
+                let declared = declared.split('#').next().unwrap_or_default().trim();
+                if declared.is_empty() {
+                    reading_columns = true;
+                } else {
+                    let inline = declared
+                        .strip_prefix('[')
+                        .and_then(|row| row.strip_suffix(']'))
+                        .ok_or_else(|| tr("phrase_file.columns").to_owned())?;
+                    columns.extend(inline.split(',').map(column_name));
+                    reading_columns = false;
+                }
+            } else if reading_columns {
+                if let Some(name) = trimmed.strip_prefix('-') {
+                    columns.push(column_name(name));
+                } else {
+                    reading_columns = false;
+                }
+            }
             continue;
         }
-        if line.trim().is_empty() || line.starts_with('#') {
-            continue;
+        if items.len() >= MAX_PHRASE_IMPORT_ROWS {
+            return Err(tr("phrase_file.limit").to_owned());
         }
-        let mut fields = line.split('\t');
-        let (text, code, weight) = (fields.next(), fields.next(), fields.next());
-        places.push((number + 1, text.unwrap_or_default().to_owned()));
-        items.push(match (text, code) {
-            (Some(text), Some(code)) => Ok(CustomPhrase {
-                weight: weight
-                    .and_then(|weight| weight.trim().parse::<u64>().ok())
-                    .map_or(DEFAULT_WEIGHT, |weight| {
-                        weight.clamp(u64::from(*WEIGHTS.start()), u64::from(*WEIGHTS.end())) as u32
-                    }),
-                ..CustomPhrase::new(code.trim(), text)
-            }),
-            _ => Err(tr("phrase_file.no_tab").to_owned()),
-        });
+        let fields: Vec<_> = line.splitn(9, '\t').collect();
+        let get = |name: &str, default: usize| {
+            if columns.is_empty() {
+                fields.get(default).copied()
+            } else {
+                columns
+                    .iter()
+                    .position(|column| column == name)
+                    .and_then(|index| fields.get(index).copied())
+            }
+        };
+        let text = get("text", 0).unwrap_or_default();
+        places.push((number + 1, text.to_owned()));
+        items.push(import_row(text, get("code", 1), get("weight", 2)));
+    }
+    if header {
+        return Err(tr("phrase_file.columns").to_owned());
     }
     if items.is_empty() {
         return Err(tr("phrase_file.unreadable").to_owned());
@@ -299,4 +337,141 @@ pub(super) fn position_to_weight(table: &toml_edit::Table) -> toml_edit::Table {
         }
     }
     renamed
+}
+
+fn column_name(raw: &str) -> String {
+    raw.split('#')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .trim_matches(['\'', '"'])
+        .to_owned()
+}
+
+fn valid_columns(columns: &[String]) -> bool {
+    let unique: std::collections::HashSet<_> = columns.iter().collect();
+    columns.len() <= 4
+        && unique.len() == columns.len()
+        && columns.iter().any(|name| name == "text")
+        && columns
+            .iter()
+            .all(|name| matches!(name.as_str(), "text" | "code" | "weight" | "stem"))
+}
+
+fn import_row(
+    text: &str,
+    raw_code: Option<&str>,
+    raw_weight: Option<&str>,
+) -> Result<CustomPhrase, String> {
+    let raw_code = raw_code.map(str::trim).unwrap_or_default();
+    let mut pieces = raw_code.split_ascii_whitespace();
+    let code = if pieces.clone().count() > 1 {
+        if !pieces.all(yima_core::parser::is_syllable) {
+            return Err(tr("phrase_file.columns").to_owned());
+        }
+        raw_code.split_ascii_whitespace().collect::<String>()
+    } else {
+        raw_code.to_owned()
+    };
+    let code = resolve_phrase_code(&code, text)?;
+    Ok(CustomPhrase {
+        weight: raw_weight
+            .and_then(|weight| weight.trim().trim_end_matches('%').parse::<u64>().ok())
+            .map_or(DEFAULT_WEIGHT, |weight| {
+                weight.clamp(u64::from(*WEIGHTS.start()), u64::from(*WEIGHTS.end())) as u32
+            }),
+        ..CustomPhrase::new(&code, text)
+    })
+}
+
+#[cfg(test)]
+mod rime_tests {
+    use super::*;
+
+    #[test]
+    fn reads_rime_headers_and_explicit_or_derived_codes() {
+        let source =
+            "\u{feff}# custom_phrase.txt\n你好\tni hao\t2000\n中国\t\t12\n世界\n同码\tABC\n";
+        let (phrases, skipped) = import_phrases(source).unwrap();
+        assert_eq!(phrases.len(), 3);
+        assert_eq!(
+            phrases.iter().map(|p| p.code.as_str()).collect::<Vec<_>>(),
+            ["nihao", "zhongguo", "shijie"]
+        );
+        assert_eq!(phrases[0].weight, 999);
+        assert_eq!(phrases[1].weight, 12);
+        assert_eq!(skipped.len(), 1);
+
+        let (phrases, skipped) = import_phrases(
+            "---\nname: test\ncolumns: [code, text, weight, stem]\n...\nni hao\t您好\t77\t\n",
+        )
+        .unwrap();
+        assert!(skipped.is_empty());
+        assert_eq!(phrases[0].code, "nihao");
+        assert_eq!(phrases[0].text, "您好");
+        assert_eq!(phrases[0].weight, 77);
+
+        let (phrases, skipped) =
+            import_phrases("---\nname: test\ncolumns:\n  - text\n  - code\n...\n您好\tni hao\n")
+                .unwrap();
+        assert!(skipped.is_empty());
+        assert_eq!(phrases[0].code, "nihao");
+        assert!(import_phrases("---\ncolumns: [weight, code]\n...\n99\tnihao").is_err());
+    }
+
+    #[test]
+    fn ordinary_tsv_punctuation_text_survives_settings_write_and_engine_reload() {
+        let (phrases, skipped) = import_phrases("e.g.\teg\n").unwrap();
+        assert!(skipped.is_empty());
+        assert_eq!(phrases, [CustomPhrase::new("eg", "e.g.")]);
+
+        let temp = std::env::temp_dir().join(format!(
+            "yima-rime-eg-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        ));
+        std::fs::create_dir(&temp).unwrap();
+        let config_file = temp.join("config.toml");
+        Config::set_custom_phrases(&config_file, &phrases).unwrap();
+        let loaded = Config::load(&config_file).unwrap();
+        assert_eq!(loaded.custom_phrases, phrases);
+
+        let base = yima_dictionary::Dictionary::parse("饿\te\t900000\n哥\tge\t900000\n").unwrap();
+        let mut engine = yima_core::Engine::new(base);
+        engine.set_input("eg");
+        assert!(
+            !engine
+                .query()
+                .unwrap()
+                .candidates
+                .items
+                .iter()
+                .any(|item| item.text == "e.g.")
+        );
+        engine.set_custom_phrases(loaded.custom_phrases).unwrap();
+        for english in [false, true] {
+            engine.set_english_mode(english);
+            engine.set_input("eg");
+            let candidate = engine.query().unwrap().candidates.items.remove(0);
+            assert_eq!(candidate.text, "e.g.");
+            assert_eq!(candidate.kind, yima_core::CandidateKind::Custom(1));
+            assert_eq!(engine.commit(&candidate), "e.g.");
+            assert!(engine.composition().is_empty());
+        }
+        std::fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn toml_missing_code_is_derived_and_import_is_bounded() {
+        let (phrases, skipped) = import_phrases("[[custom_phrases]]\ntext = \"你好\"\n").unwrap();
+        assert!(skipped.is_empty());
+        assert_eq!(phrases[0].code, "nihao");
+        let exported = export_phrases(&phrases);
+        assert_eq!(import_phrases(&exported).unwrap().0, phrases);
+        assert!(import_phrases(&"x".repeat(MAX_PHRASE_IMPORT_BYTES + 1)).is_err());
+        assert!(import_phrases(&"甲\tab\n".repeat(MAX_PHRASE_IMPORT_ROWS + 1)).is_err());
+    }
 }

@@ -1,7 +1,7 @@
 //! 一段时间里的汉字数与英文词数。
 
-use yima_core::Usage;
 use serde::Serialize;
+use yima_core::Usage;
 
 #[derive(Debug, Default, Serialize)]
 pub struct StatsCount {

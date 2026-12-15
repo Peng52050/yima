@@ -10,6 +10,9 @@ use super::{Context, Interpolation, MAX_USER_TRANSITIONS, SENTENCE_START};
 /// 持久化格式是 TSV：三列 `前词\t后词\t次数` 是二元，四列 `前二词\t前词\t后词\t次数` 是三元；文件读写在 learning crate，这里只做解析与序列化。
 #[derive(Debug, Default, Clone)]
 pub struct UserNgram {
+    /// 有效计数的定点刻度；旧表默认按一份选择一个单位。
+    count_scale: u32,
+
     /// 前词 → (后词 → 次数)。
     pairs: HashMap<String, HashMap<String, u32>>,
 
@@ -30,13 +33,61 @@ pub struct UserNgram {
 }
 
 impl UserNgram {
+    /// 用定点单位装配带日期的计数投影。永久表的格式仍由学习器负责。
+    pub fn with_count_scale(scale: u32) -> Self {
+        Self {
+            count_scale: scale.max(1),
+            ..Self::default()
+        }
+    }
+
+    fn scale(&self) -> f64 {
+        f64::from(self.count_scale.max(1))
+    }
+
+    fn public_count(&self, units: u32) -> u32 {
+        (f64::from(units) / self.scale()).round() as u32
+    }
+
+    /// 替换一条二元或三元转移的定点单位，维护插值所需的合计。
+    /// 调用方负责限制单条单位和条数，使任一行的合计不溢出。
+    pub fn set_scaled_transition(
+        &mut self,
+        earlier: Option<&str>,
+        previous: &str,
+        word: &str,
+        units: u32,
+    ) {
+        if let Some(earlier) = earlier {
+            let body = self.triples.entry(earlier.to_owned()).or_default();
+            let row = body.entry(previous.to_owned()).or_default();
+            let old = replace_units(row, word, units);
+            if row.is_empty() {
+                body.remove(previous);
+            }
+            if body.is_empty() {
+                self.triples.remove(earlier);
+            }
+            let totals = self.triple_totals.entry(earlier.to_owned()).or_default();
+            adjust_units(totals, previous, old, units);
+            if totals.is_empty() {
+                self.triple_totals.remove(earlier);
+            }
+            return;
+        }
+        let row = self.pairs.entry(previous.to_owned()).or_default();
+        let old = replace_units(row, word, units);
+        if row.is_empty() {
+            self.pairs.remove(previous);
+        }
+        adjust_units(&mut self.context_totals, previous, old, units);
+        adjust_units(&mut self.word_counts, word, old, units);
+        self.total = self.total.saturating_sub(u64::from(old)) + u64::from(units);
+    }
+
     /// 查询二元转移 `(previous, word)` 的当前有效计数。
     pub fn transition_weight(&self, previous: &str, word: &str) -> u32 {
-        self.pairs
-            .get(previous)
-            .and_then(|nexts| nexts.get(word))
-            .copied()
-            .unwrap_or(0)
+        self.public_count(self.raw_pair(Some(previous), word))
     }
 
     /// 记一次转移。超过上限时把所有计数减半，忘掉久远的偏好。
@@ -261,11 +312,15 @@ impl UserNgram {
 
     /// 词的出现次数。
     pub fn count(&self, word: &str) -> u32 {
-        self.word_counts.get(word).copied().unwrap_or(0)
+        self.public_count(self.word_counts.get(word).copied().unwrap_or(0))
     }
 
     /// `word` 紧跟在 `previous` 之后的次数。
     pub fn pair(&self, previous: Option<&str>, word: &str) -> u32 {
+        self.public_count(self.raw_pair(previous, word))
+    }
+
+    fn raw_pair(&self, previous: Option<&str>, word: &str) -> u32 {
         self.pairs
             .get(previous.unwrap_or(SENTENCE_START))
             .and_then(|next| next.get(word))
@@ -275,12 +330,14 @@ impl UserNgram {
 
     /// `word` 跟在 `earlier previous` 之后的次数（`earlier` 为 `None` 是句首标记）。
     pub fn triple(&self, earlier: Option<&str>, previous: &str, word: &str) -> u32 {
-        self.triples
-            .get(earlier.unwrap_or(SENTENCE_START))
-            .and_then(|by_previous| by_previous.get(previous))
-            .and_then(|next| next.get(word))
-            .copied()
-            .unwrap_or(0)
+        self.public_count(
+            self.triples
+                .get(earlier.unwrap_or(SENTENCE_START))
+                .and_then(|by_previous| by_previous.get(previous))
+                .and_then(|next| next.get(word))
+                .copied()
+                .unwrap_or(0),
+        )
     }
 
     /// 用户在 `previous` 后面接过的词与次数，次数多的在前、同次数按字排。
@@ -290,7 +347,8 @@ impl UserNgram {
             .get(previous)
             .map(|next| {
                 next.iter()
-                    .map(|(word, &times)| (word.as_str(), times))
+                    .map(|(word, &times)| (word.as_str(), self.public_count(times)))
+                    .filter(|(_, times)| *times != 0)
                     .collect()
             })
             .unwrap_or_default();
@@ -344,8 +402,9 @@ impl UserNgram {
         if context_total == 0 {
             return base_log_prob;
         }
-        let pair = f64::from(self.pair(context.previous, word));
-        let unigram = f64::from(self.count(word)) / self.total as f64;
+        let pair = f64::from(self.raw_pair(context.previous, word));
+        let unigram =
+            f64::from(self.word_counts.get(word).copied().unwrap_or(0)) / self.total as f64;
         let lambda = interpolation.lambda;
         let bigram = lambda * pair / f64::from(context_total) + (1.0 - lambda) * unigram;
         let personal = match context
@@ -355,15 +414,23 @@ impl UserNgram {
             Some((next, triple_total)) if triple_total > 0 => {
                 let triple_total = f64::from(triple_total);
                 let seen = next.get(word).copied().unwrap_or(0);
-                let discount = interpolation.trigram_discount;
+                let discount = interpolation.trigram_discount * self.scale();
                 let discounted = (f64::from(seen) - discount).max(0.0) / triple_total;
-                let backoff = discount * next.len() as f64 / triple_total;
+                // 带日期的有效计数可能已经小于绝对折扣；回退只能分到实际扣掉的质量。
+                let backoff_mass = if self.count_scale > 1 {
+                    next.values()
+                        .map(|&units| f64::from(units).min(discount))
+                        .sum()
+                } else {
+                    discount * next.len() as f64
+                };
+                let backoff = backoff_mass / triple_total;
                 discounted + backoff * bigram
             }
             _ => bigram,
         };
-        let confidence = (f64::from(context_total)
-            / (f64::from(context_total) + interpolation.confidence_k))
+        let effective_total = f64::from(context_total) / self.scale();
+        let confidence = (effective_total / (effective_total + interpolation.confidence_k))
             .min(interpolation.max_confidence);
         let blended = (1.0 - confidence) * base_log_prob.exp() + confidence * personal;
         blended.max(f64::MIN_POSITIVE).ln()
@@ -486,13 +553,17 @@ impl UserNgram {
             .pairs
             .iter()
             .flat_map(|(previous, next)| {
-                next.iter()
-                    .map(move |(word, count)| (previous.as_str(), word.as_str(), *count))
+                next.iter().map(move |(word, count)| {
+                    (previous.as_str(), word.as_str(), self.public_count(*count))
+                })
             })
             .collect();
         rows.sort_unstable();
         let mut out = String::new();
         for (previous, word, count) in rows {
+            if count == 0 {
+                continue;
+            }
             out.push_str(previous);
             out.push('\t');
             out.push_str(word);
@@ -506,13 +577,21 @@ impl UserNgram {
             .flat_map(|(earlier, by_previous)| {
                 by_previous.iter().flat_map(move |(previous, next)| {
                     next.iter().map(move |(word, count)| {
-                        (earlier.as_str(), previous.as_str(), word.as_str(), *count)
+                        (
+                            earlier.as_str(),
+                            previous.as_str(),
+                            word.as_str(),
+                            self.public_count(*count),
+                        )
                     })
                 })
             })
             .collect();
         rows.sort_unstable();
         for (earlier, previous, word, count) in rows {
+            if count == 0 {
+                continue;
+            }
             out.push_str(earlier);
             out.push('\t');
             out.push_str(previous);
@@ -524,6 +603,24 @@ impl UserNgram {
         }
         out
     }
+}
+
+fn replace_units(table: &mut HashMap<String, u32>, key: &str, value: u32) -> u32 {
+    if value == 0 {
+        table.remove(key).unwrap_or(0)
+    } else {
+        table.insert(key.to_owned(), value).unwrap_or(0)
+    }
+}
+
+fn adjust_units(table: &mut HashMap<String, u32>, key: &str, old: u32, new: u32) {
+    let value = table
+        .get(key)
+        .copied()
+        .unwrap_or(0)
+        .saturating_sub(old)
+        .saturating_add(new);
+    replace_units(table, key, value);
 }
 
 /// 计数表里某一项减 `by`，减到零就删掉。

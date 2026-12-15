@@ -3,8 +3,8 @@ use embed_manifest::{embed_manifest, new_manifest};
 
 fn main() {
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
-        let manifest = new_manifest("Yima.Launcher")
-            .requested_execution_level(ExecutionLevel::AsInvoker);
+        let manifest =
+            new_manifest("Yima.Launcher").requested_execution_level(ExecutionLevel::AsInvoker);
         embed_manifest(manifest).expect("嵌入 yima.exe manifest 失败");
     }
     embed_icon();

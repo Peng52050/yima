@@ -1,8 +1,8 @@
 //! 「关于」页：版本、检查更新、许可证、随包数据的来源与署名（第三方许可要求署名在分发物里可见）、隐私与反馈。
 
+use windows_reactor::*;
 use yima_platform::UpdateChannel;
 use yima_update::Checker;
-use windows_reactor::*;
 
 use crate::panel::controls::{field, note, page};
 use crate::panel::{Message, Settings};

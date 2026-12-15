@@ -64,15 +64,36 @@ mod tests {
         let dict = "啊\ta\t5000\n𠼞\ta\t4000\n㐀\ta\t3000\n";
         let mut engine = Engine::new(Dictionary::parse(dict).unwrap());
         engine.push('a');
-        let all: Vec<String> = engine.query().unwrap().candidates.items.into_iter().map(|c| c.text).collect();
+        let all: Vec<String> = engine
+            .query()
+            .unwrap()
+            .candidates
+            .items
+            .into_iter()
+            .map(|c| c.text)
+            .collect();
         assert_eq!(all, vec!["啊", "𠼞", "㐀"]);
 
         assert!(engine.toggle_charset_filter());
-        let common: Vec<String> = engine.query().unwrap().candidates.items.into_iter().map(|c| c.text).collect();
+        let common: Vec<String> = engine
+            .query()
+            .unwrap()
+            .candidates
+            .items
+            .into_iter()
+            .map(|c| c.text)
+            .collect();
         assert_eq!(common, vec!["啊"]);
 
         assert!(!engine.toggle_charset_filter());
-        let restored: Vec<String> = engine.query().unwrap().candidates.items.into_iter().map(|c| c.text).collect();
+        let restored: Vec<String> = engine
+            .query()
+            .unwrap()
+            .candidates
+            .items
+            .into_iter()
+            .map(|c| c.text)
+            .collect();
         assert_eq!(restored, vec!["啊", "𠼞", "㐀"]);
     }
 
@@ -82,7 +103,14 @@ mod tests {
         let mut engine = Engine::new(Dictionary::parse(dict).unwrap());
         assert!(engine.toggle_charset_filter());
         engine.push('a');
-        let items: Vec<String> = engine.query().unwrap().candidates.items.into_iter().map(|c| c.text).collect();
+        let items: Vec<String> = engine
+            .query()
+            .unwrap()
+            .candidates
+            .items
+            .into_iter()
+            .map(|c| c.text)
+            .collect();
         assert_eq!(items, vec!["𠼞", "㐀"]);
     }
 

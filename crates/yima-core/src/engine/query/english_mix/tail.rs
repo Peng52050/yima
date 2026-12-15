@@ -89,9 +89,7 @@ impl Engine {
                 return None;
             }
             if scope.len() >= MIN_COMPLETION_LETTERS
-                && lists
-                    .iter()
-                    .any(|words| !words.complete(scope, 1).is_empty())
+                && lists.iter().any(|words| words.has_completion(scope))
             {
                 return None;
             }

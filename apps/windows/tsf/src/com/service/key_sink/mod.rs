@@ -17,10 +17,10 @@ use windows::Win32::UI::WindowsAndMessaging::GetMessageTime;
 use windows::core::{BOOL, GUID, Ref, Result};
 
 use yima_ipc::KeyCombo;
-use yima_ipc::protocol::{CaretEdit, KeyEvent, KeyOutcome};
+use yima_ipc::protocol::{CaretEdit, KeyEvent, KeyModifiers, KeyOutcome};
 
 use super::TextService_Impl;
-use super::next::Next;
+use super::next::{Next, Pending};
 use crate::client::KeyReply;
 use crate::com::composition::preedit_string;
 use crate::com::key::event::{
@@ -55,6 +55,15 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             return Ok(FALSE);
         }
         let event = self.key_event(vk, is_repeat(lparam));
+        if self
+            .pending_preflight
+            .borrow()
+            .as_ref()
+            .is_some_and(|pending| self.preflight_matches(pending, &pic, &event))
+        {
+            return Ok(TRUE);
+        }
+        self.pending_preflight.borrow_mut().take();
         if let Some(eat) = self
             .preflight_digit(&pic, event)
             .or_else(|| self.preflight_syllable_jump(&pic, event))
@@ -80,8 +89,11 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             return Ok(FALSE);
         }
         let event = self.key_event(vk, is_repeat(lparam));
-        if let Some(next) = self.pending_preflight.borrow_mut().take() {
-            return Ok(self.apply_key_outcome(pic, &event, next).into());
+        if let Some(pending) = self.pending_preflight.borrow_mut().take() {
+            if self.preflight_matches(&pending, &pic, &event) {
+                return Ok(self.apply_key_outcome(pic, &event, pending.next).into());
+            }
+            return Ok(FALSE);
         }
         Ok(self.handle_key(pic, event).into())
     }
@@ -107,8 +119,17 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
 
     fn OnKeyUp(&self, pic: Ref<ITfContext>, wparam: WPARAM, _lparam: LPARAM) -> Result<BOOL> {
         self.last_passthrough_key.set(None);
-        if let Some((event, next)) = PENDING_SHIFT_KEYUP.with(|slot| slot.borrow_mut().take()) {
-            return Ok(self.apply_key_outcome(pic, &event, next).into());
+        if let Some(pending) = PENDING_SHIFT_KEYUP.with(|slot| slot.borrow_mut().take()) {
+            if is_shift(wparam.0 as u32)
+                && pic.ok().is_ok_and(|context| {
+                    self.shared.privacy_context_current(context, pending.epoch)
+                })
+            {
+                return Ok(self
+                    .apply_key_outcome(pic, &pending.event, pending.next)
+                    .into());
+            }
+            return Ok(FALSE);
         }
         self.note_key_up(wparam.0 as u32);
         Ok(FALSE)
@@ -237,6 +258,29 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
 }
 
 impl TextService_Impl {
+    fn bind_preflight(&self, event: KeyEvent, next: Next) -> Pending {
+        Pending {
+            event,
+            epoch: self.shared.focus_epoch(),
+            message_time: unsafe { GetMessageTime() },
+            next,
+        }
+    }
+
+    fn preflight_matches(
+        &self,
+        pending: &Pending,
+        pic: &Ref<ITfContext>,
+        event: &KeyEvent,
+    ) -> bool {
+        pending.event.virtual_key == event.virtual_key
+            && pending.event.repeat == event.repeat
+            && pending.message_time == unsafe { GetMessageTime() }
+            && pic
+                .ok()
+                .is_ok_and(|context| self.shared.privacy_context_current(context, pending.epoch))
+    }
+
     /// 始终检查上下文有没有禁键盘（密码框）：禁了整键放行、不组句、不记日志。
     /// 若组句态尚未清零时切入了密码框，立即清理本地组句状态并放行，避免按键被拦截或进入日志。
     fn keyboard_disabled(&self, pic: &Ref<ITfContext>) -> bool {
@@ -333,7 +377,8 @@ impl TextService_Impl {
             return false;
         }
         self.key_tap.cancel();
-        PENDING_SHIFT_KEYUP.with(|slot| *slot.borrow_mut() = Some((event, next)));
+        PENDING_SHIFT_KEYUP
+            .with(|slot| *slot.borrow_mut() = Some(self.bind_preflight(event, next)));
         true
     }
 
@@ -386,6 +431,7 @@ impl TextService_Impl {
                     input.sequence_pin,
                     input.charset_filter,
                     input.commit_make_word,
+                    input.delete_user_code_word,
                     input.toggle_tips,
                 ]
                 .into_iter()
@@ -424,7 +470,7 @@ impl TextService_Impl {
             log("digit passthrough: releasing key to app in OnTestKeyDown");
             return Some(false);
         }
-        *self.pending_preflight.borrow_mut() = Some(next);
+        *self.pending_preflight.borrow_mut() = Some(self.bind_preflight(event, next));
         Some(true)
     }
 
@@ -481,7 +527,7 @@ impl TextService_Impl {
             self.shared.set_emptied_backspace(false);
             return Some(false);
         }
-        *self.pending_preflight.borrow_mut() = Some(next);
+        *self.pending_preflight.borrow_mut() = Some(self.bind_preflight(event, next));
         Some(true)
     }
 
@@ -533,7 +579,7 @@ impl TextService_Impl {
         ) {
             return Some(false);
         }
-        *self.pending_preflight.borrow_mut() = Some(next);
+        *self.pending_preflight.borrow_mut() = Some(self.bind_preflight(event, next));
         Some(true)
     }
 
@@ -583,17 +629,31 @@ impl TextService_Impl {
 
     /// 向 Server 问一次按键，在引擎借用里做完；调用方再按 [`Next`] 更新文档。
     fn query_key(&self, pic: &Ref<ITfContext>, event: KeyEvent) -> Option<Next> {
-        if let Ok(context) = pic.ok() {
-            self.shared.set_last_context(Some(context.clone()));
+        let Ok(context) = pic.ok() else {
+            return Some(Next::Abort);
+        };
+        if !self.shared.foreground() {
+            return Some(Next::Abort);
+        }
+        self.shared.set_last_context(Some(context.clone()));
+        // 首键发出前没有本段的异步编辑范围；先保护，待宿主明确声明后再放开。
+        // 选区快捷键只接受同一焦点已经明确公开的输入范围，读取时还有独立复核。
+        let reads_selection = self.translate_combo.get().is_some_and(|combo| {
+            combo.virtual_key() == event.virtual_key
+                && event.modifiers.chord() == KeyModifiers::from(combo.modifiers)
+        });
+        if !self.shared.context_reported() && !reads_selection {
+            self.shared.set_private(true);
         }
         let mut guard = self.engine.borrow_mut();
         let client = guard.as_mut()?;
         // 组句被应用终止过：先让 Server 清掉残留的拼音（文本已在文档里，交出的丢弃）。
-        let response = if self.shared.take_server_stale() {
-            client.commit().and_then(|_| client.key(event))
-        } else {
+        let response = client.set_private(self.shared.is_private()).and_then(|_| {
+            if self.shared.take_server_stale() {
+                client.commit()?;
+            }
             client.key(event)
-        };
+        });
         Some(match response {
             Ok(KeyReply::Result(response)) => {
                 // 「只在候选窗口」模式应用里不放行内拼音（那一行由 Server 画在候选窗口顶部）。
@@ -731,7 +791,7 @@ thread_local! {
     /// 组句中独立左右 Shift 单击跟踪（与 `KeyTap` 分离：`shift_quick_select` 即使关了 `switch_mode=shift` 也需区分左右 Shift）。
     static SHIFT_QUICK_TAP: ShiftQuickTap = const { ShiftQuickTap::new() };
     /// `OnTestKeyUp` 预检命中的独立 Shift 二三选结果，交由紧随的 `OnKeyUp` 应用到文档。
-    static PENDING_SHIFT_KEYUP: RefCell<Option<(KeyEvent, Next)>> = const { RefCell::new(None) };
+    static PENDING_SHIFT_KEYUP: RefCell<Option<Pending>> = const { RefCell::new(None) };
 }
 
 #[derive(Default)]
@@ -902,6 +962,7 @@ fn should_preflight_syllable_jump(
         input.sequence_reset,
         input.sequence_pin,
         input.charset_filter,
+        input.delete_user_code_word,
     ]
     .into_iter()
     .flatten()

@@ -126,8 +126,17 @@ impl UiHandle {
 }
 
 impl CandidateSink for UiHandle {
-    fn show(&self, frame: Frame, mode: Mode, rect: ScreenRect, key_hint: Option<KeyHintView>) {
-        self.post(UiCommand::Show(Box::new((frame, mode, rect, key_hint))));
+    fn show(
+        &self,
+        frame: Frame,
+        mode: Mode,
+        rect: ScreenRect,
+        key_hint: Option<KeyHintView>,
+        generation: u64,
+    ) {
+        self.post(UiCommand::Show(Box::new((
+            frame, mode, rect, key_hint, generation,
+        ))));
     }
 
     fn hide(&self) {
@@ -312,8 +321,8 @@ fn apply(
 ) {
     match command {
         UiCommand::Show(payload) => {
-            let (frame, mode, rect, key_hint) = *payload;
-            window.set_content(&frame, mode, key_hint);
+            let (frame, mode, rect, key_hint, generation) = *payload;
+            window.set_content(&frame, mode, key_hint, generation);
             window.show(to_win_rect(rect));
         }
         UiCommand::Hide => window.hide(),

@@ -34,6 +34,9 @@ pub enum NeuralError {
     #[error("onnx runtime: {0}")]
     Onnx(String),
 
+    #[error("unsupported model architecture: {0}")]
+    UnsupportedArchitecture(&'static str),
+
     #[error("corrupt model: {0}")]
     Corrupt(&'static str),
 }

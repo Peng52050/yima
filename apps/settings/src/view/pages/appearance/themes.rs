@@ -2,10 +2,14 @@
 
 use std::sync::Arc;
 
-use bamboo_slip::taffy::{Dimension, FlexDirection, FlexWrap, JustifyContent, NodeId, Size, Style};
+use bamboo_slip::taffy::{
+    Dimension, FlexDirection, FlexWrap, JustifyContent, LengthPercentageAuto, NodeId, Size, Style,
+};
 use bamboo_slip::{BoxPaint, Easing, Fill, Interact, RenderError, ScrollArea, Ui, Visual};
 use yima_platform::LayoutMode;
-use yima_render::Pixmap;
+use yima_render::{Pixmap, Theme};
+
+use crate::i18n::tr;
 
 use crate::message::{Message, SizeKind};
 use crate::view::Page;
@@ -25,6 +29,18 @@ const TILE_PADDING: f32 = 8.0;
 const PREVIEW_HEIGHT: f32 = 200.0;
 
 const PREVIEW_PADDING: f32 = 12.0;
+
+pub(super) fn theme_name(theme: &Theme) -> &str {
+    match theme.id() {
+        "high-contrast-light" => tr("appearance.high_contrast_light"),
+        "high-contrast-dark" => tr("appearance.high_contrast_dark"),
+        _ => theme.name(),
+    }
+}
+
+pub(super) fn high_contrast(id: &str) -> bool {
+    matches!(id, "high-contrast-light" | "high-contrast-dark")
+}
 
 /// 预览卡：当前主题、外观、排布、字号下敲 nihao 的候选窗。
 pub fn preview(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId, RenderError> {
@@ -65,9 +81,13 @@ pub fn preview(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId, RenderError>
             ..Style::default()
         },
         Visual::Box(BoxPaint {
-            fill: Some(Fill::Linear {
-                angle: 120.0,
-                stops: vec![(page.palette.hero[0], 0.0), (page.palette.hero[1], 0.8)],
+            fill: Some(if high_contrast(general.theme_id()) {
+                Fill::Solid(page.palette.tile)
+            } else {
+                Fill::Linear {
+                    angle: 120.0,
+                    stops: vec![(page.palette.hero[0], 0.0), (page.palette.hero[1], 0.8)],
+                }
             }),
             border: Some((page.px(1.0), colors.line)),
             radius: page.px(14.0),
@@ -107,7 +127,9 @@ pub fn cards(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId, RenderError> {
         if let Some(pixmap) = image {
             tile_children.push(picture(ui, pixmap)?);
         }
-        let border = if selected {
+        let border = if state.focused {
+            (page.px(3.0), colors.text)
+        } else if selected {
             (page.px(2.0), colors.accent)
         } else if state.hovered {
             (page.px(1.0), colors.secondary)
@@ -138,9 +160,15 @@ pub fn cards(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId, RenderError> {
             (400, colors.text)
         };
         let name = ui.scene().node(
-            Style::default(),
+            Style {
+                max_size: Size {
+                    width: LengthPercentageAuto::length(width),
+                    height: LengthPercentageAuto::auto(),
+                },
+                ..Style::default()
+            },
             Visual::Text {
-                text: listed.name().to_owned(),
+                text: theme_name(listed).to_owned(),
                 style: page.theme.text(page.theme.small, weight, color),
             },
             &[],

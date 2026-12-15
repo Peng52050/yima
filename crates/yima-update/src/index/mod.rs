@@ -1,4 +1,5 @@
 mod asset;
+pub(crate) mod cache;
 mod fetch;
 mod release;
 mod signature;

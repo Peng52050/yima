@@ -20,13 +20,13 @@ pub use self::rescore::find_model;
 use self::rescore::{ModelLoader, RescoreState};
 use self::session::SessionInfo;
 use self::translate::Translation;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use yima_core::Engine;
 use yima_platform::logs::CompositionTrace;
 use yima_platform::protocol::{ClientMessage, ServerMessage, SessionId};
 use yima_platform::{Scheme, SchemeSlot};
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 /// 学习数据落盘间隔（与 macOS 壳一致）；Server 没有定时器，借消息节拍与主循环的 tick 看时间。
 const LEARNING_FLUSH_INTERVAL: Duration = Duration::from_secs(60);

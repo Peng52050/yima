@@ -9,7 +9,12 @@ impl Router {
     pub(super) fn traced(&mut self, message: ClientMessage) -> Option<ServerMessage> {
         let label = CompositionTrace::message_label(&message);
         let before = !self.engine.composition().is_empty();
+        let was_private = self.is_private();
         let reply = self.dispatch(message);
+        if was_private || self.is_private() {
+            self.trace = None;
+            return reply;
+        }
         let after = !self.engine.composition().is_empty();
         let app = self.focused_app().map(str::to_owned);
         CompositionTrace::observe(

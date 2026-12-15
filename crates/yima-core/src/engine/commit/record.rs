@@ -26,15 +26,27 @@ pub enum AutoWordMode {
 
 impl Engine {
     /// 进入一次主动造词模式：本次整段上屏时立即合成用户词并落盘。
-    pub fn start_making_word(&mut self) {
+    pub fn start_making_word(&mut self) -> bool {
+        if self.private
+            || self.auto_word_mode == AutoWordMode::Off
+            || !self.phonetic
+            || self.english_mode
+        {
+            return false;
+        }
         self.making_word = true;
+        true
+    }
+
+    pub fn cancel_making_word(&mut self) {
+        self.making_word = false;
     }
 
     pub fn is_making_word(&self) -> bool {
         self.making_word
     }
 
-    /// 一个中文词上屏了：记 `times` 份转移、推进链；`auto_word` 为真（用户自己选的词）或处于主动造词态时，
+    /// 一个中文词上屏了：记 `times` 份转移、推进链；启用自动造词并由用户选词时，
     /// 紧接着上一个词、合起来词库里没有、且这条接续记够次数还自动造词。
     pub(in crate::engine) fn record_word(
         &mut self,
@@ -48,12 +60,8 @@ impl Engine {
             .record_transition(self.chain.context(), text, times);
         self.recording
             .push(Transition::new(self.chain.context(), text, times));
-        if self.making_word
-            || (auto_word && self.auto_word_mode == AutoWordMode::Auto)
-        {
-            let threshold = if self.making_word {
-                1
-            } else if self.chain.same_buffer() {
+        if auto_word && self.auto_word_mode == AutoWordMode::Auto && !self.making_word {
+            let threshold = if self.chain.same_buffer() {
                 AUTO_WORD_THRESHOLD_SAME_BUFFER
             } else {
                 AUTO_WORD_THRESHOLD
@@ -61,10 +69,6 @@ impl Engine {
             self.try_auto_word(text, syllables, threshold);
         }
         self.chain.advance(text, syllables, buffer_left);
-        if self.making_word && !buffer_left {
-            self.making_word = false;
-            self.learner.flush();
-        }
     }
 
     /// 上一个词 + 这个词合成用户词的条件见 [`AUTO_WORD_THRESHOLD`]。

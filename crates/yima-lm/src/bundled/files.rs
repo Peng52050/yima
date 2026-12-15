@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::{ZHANGJU_FULL_FILE, ZHANGJU_FULL_YM_FILE, ZHANGJU_LITE_FILE, ZHANGJU_LITE_YM_FILE};
+use super::{ZHANGJU_FULL_YM_FILE, ZHANGJU_LITE_YM_FILE};
 use crate::{LmError, TrigramModel};
 
 /// 定位到的三元语言模型文件（`.qjm` 容器或裸 `.ngram`）。
@@ -13,35 +13,18 @@ pub struct LanguageModelFiles(PathBuf);
 impl LanguageModelFiles {
     /// 桌面端与 CLI 默认查找：`zhangju-full.ymm/.qjm` → `zhangju-lite.ymm/.qjm`。
     pub fn find(dir: &Path) -> Option<Self> {
-        Self::find_with_order(
-            dir,
-            &[
-                ZHANGJU_FULL_YM_FILE,
-                ZHANGJU_FULL_FILE,
-                ZHANGJU_LITE_YM_FILE,
-                ZHANGJU_LITE_FILE,
-            ],
-        )
+        Self::find_with_order(dir, &[ZHANGJU_FULL_YM_FILE, ZHANGJU_LITE_YM_FILE])
     }
 
     /// 移动端查找：`zhangju-lite.ymm/.qjm` → `zhangju-full.ymm/.qjm`。
     pub fn find_lite(dir: &Path) -> Option<Self> {
-        Self::find_with_order(
-            dir,
-            &[
-                ZHANGJU_LITE_YM_FILE,
-                ZHANGJU_LITE_FILE,
-                ZHANGJU_FULL_YM_FILE,
-                ZHANGJU_FULL_FILE,
-            ],
-        )
+        Self::find_with_order(dir, &[ZHANGJU_LITE_YM_FILE, ZHANGJU_FULL_YM_FILE])
     }
 
     fn find_with_order(dir: &Path, names: &[&str]) -> Option<Self> {
         names
             .iter()
-            .map(|name| dir.join(name))
-            .find(|path| path.is_file())
+            .find_map(|name| yima_format::find_compatible_file(&dir.join(name)))
             .map(Self)
     }
 
@@ -58,6 +41,7 @@ impl LanguageModelFiles {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{ZHANGJU_FULL_FILE, ZHANGJU_LITE_FILE};
     use super::*;
 
     struct TempDir(PathBuf);
@@ -103,9 +87,21 @@ mod tests {
         );
 
         let full = dir.touch(ZHANGJU_FULL_FILE);
+        let interrupted = dir.touch(ZHANGJU_FULL_YM_FILE);
         assert_eq!(
             LanguageModelFiles::find(&dir.0),
             Some(LanguageModelFiles(full))
+        );
+        yima_format::Writer::new(
+            yima_format::Kind::TrigramModel,
+            &yima_format::Metadata::default(),
+        )
+        .unwrap()
+        .write_to(&interrupted)
+        .unwrap();
+        assert_eq!(
+            LanguageModelFiles::find(&dir.0),
+            Some(LanguageModelFiles(interrupted))
         );
     }
 

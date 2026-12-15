@@ -1,7 +1,7 @@
 //! 选词模型的后台线程。
 
-use std::cell::Cell;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 
@@ -17,13 +17,15 @@ pub(crate) struct ChoiceWorker {
     handle: Option<JoinHandle<()>>,
 
     /// 最近一次请求的序号；0 是还没请求过。
-    latest: Cell<u64>,
+    latest: Arc<AtomicU64>,
 }
 
 impl ChoiceWorker {
     pub fn spawn(model: Arc<dyn ChoiceModel>, wake: WakeSlot) -> Self {
         let (jobs, job_rx) = channel::<(u64, Job)>();
         let (result_tx, results) = channel::<(u64, Finished)>();
+        let latest = Arc::new(AtomicU64::new(0));
+        let valid = Arc::clone(&latest);
         let handle = std::thread::Builder::new()
             .name("yima-choice".to_owned())
             .spawn(move || {
@@ -39,13 +41,19 @@ impl ChoiceWorker {
                         }
                     }
                     let mut done = Vec::with_capacity(3);
-                    if let Some((serial, request)) = score {
+                    if let Some((serial, request)) = score
+                        && serial == valid.load(Ordering::Relaxed)
+                    {
                         done.push((serial, run_score(&*model, request)));
                     }
-                    if let Some((serial, requests)) = compose {
+                    if let Some((serial, requests)) = compose
+                        && serial == valid.load(Ordering::Relaxed)
+                    {
                         done.push((serial, run_compose(&*model, &requests)));
                     }
-                    if let Some((serial, request)) = marks {
+                    if let Some((serial, request)) = marks
+                        && serial == valid.load(Ordering::Relaxed)
+                    {
                         done.push((serial, run_marks(&*model, request)));
                     }
                     // 序号小的先交：壳只在最近一次请求的结果到了才重查
@@ -67,17 +75,20 @@ impl ChoiceWorker {
             jobs,
             results,
             handle,
-            latest: Cell::new(0),
+            latest,
         }
     }
 
+    pub fn invalidate(&self) {
+        self.latest.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub fn latest(&self) -> u64 {
-        self.latest.get()
+        self.latest.load(Ordering::Relaxed)
     }
 
     pub fn submit(&self, job: Job) {
-        let serial = self.latest.get() + 1;
-        self.latest.set(serial);
+        let serial = self.latest.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
         if self.jobs.send((serial, job)).is_err() {
             tracing::warn!("选词模型线程已退出");
         }
@@ -136,6 +147,7 @@ fn run_marks(model: &dyn ChoiceModel, request: MarksRequest) -> Finished {
 
 impl Drop for ChoiceWorker {
     fn drop(&mut self) {
+        self.invalidate();
         let _ = self.handle.take();
     }
 }

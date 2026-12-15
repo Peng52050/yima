@@ -1,16 +1,16 @@
 //! 根组件的 Reactor 生命周期：建状态、按消息落盘、画左侧导航 + 当前页。
 
-use yima_platform::{
-    Appearance, CandidateRenderer, Config, DEFAULT_ENGLISH_CANDIDATES_ON_WINDOWS, EmojiCount,
-    HighlightKeys, LayoutMode, LogLevel, NumpadDigit, PreeditMode, ShiftLetter, UpdateChannel,
-};
-use yima_render::ThemeLibrary;
 use windows_reactor::{
     Component, ComponentContext, ElementRef, KeyedView, NavigationView,
     NavigationViewBackButtonVisible, NavigationViewItem, NavigationViewItemSlot,
     NavigationViewPaneDisplayMode, NavigationViewSlot, SlotView, SlotsControl, Symbol, SymbolIcon,
     View, ViewContext,
 };
+use yima_platform::{
+    Appearance, CandidateRenderer, Config, DEFAULT_ENGLISH_CANDIDATES_ON_WINDOWS, EmojiCount,
+    HighlightKeys, LayoutMode, LogLevel, NumpadDigit, PreeditMode, ShiftLetter, UpdateChannel,
+};
+use yima_render::ThemeLibrary;
 
 use super::cloud_status::CloudStatus;
 use super::controls::{export_logs, log_dir, open_in_editor, open_with_explorer};

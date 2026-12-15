@@ -28,6 +28,9 @@ pub(super) enum ImportError {
     /// `meta.id` 不能当用户主题 id（字符不合规，或与外观词 / 内置主题重名）。
     Id(String),
 
+    /// 不能用导入的同 ID 主题直接更新当前主题，须先切换。
+    Active(String),
+
     /// 写入主题目录失败。
     Write(io::Error),
 }
@@ -43,6 +46,7 @@ impl ImportError {
             Self::NoThemeJson => "no theme.json",
             Self::ThemeJson(_) => "theme.json rejected",
             Self::Id(_) => "theme id not allowed",
+            Self::Active(_) => "theme is active",
             Self::Write(_) => "write",
         }
     }
@@ -62,6 +66,7 @@ impl fmt::Display for ImportError {
                 tr_args("appearance.theme_error_theme_json", &[("error", error)])
             }
             Self::Id(id) => tr_args("appearance.theme_error_id", &[("id", id)]),
+            Self::Active(id) => tr_args("appearance.theme_error_active", &[("id", id)]),
             Self::Write(error) => tr_args("appearance.theme_error_write", &[("error", error)]),
         };
         f.write_str(&text)

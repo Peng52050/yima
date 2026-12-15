@@ -1,7 +1,7 @@
 //! 统计详情页词汇一节里的一级。
 
-use yima_core::LevelCount;
 use serde::Serialize;
+use yima_core::LevelCount;
 
 /// 一级（`A1`、`N5`）：等级表里共有多少词，其中见过、看熟、上屏过的。
 #[derive(Debug, Serialize)]

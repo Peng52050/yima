@@ -49,6 +49,7 @@ pub fn serve_pipe(
     router: &mut Router,
     sender: Sender<Work>,
     receiver: Receiver<Work>,
+    mut stop_or_announce: impl FnMut() -> io::Result<bool>,
 ) -> io::Result<()> {
     let me = UserSid::current()?;
     let sddl = pipe_sddl(&me)?;
@@ -120,17 +121,45 @@ pub fn serve_pipe(
     // 若每收一条消息就重等一秒，tick 永远到不了，热加载与模型接入都会停摆。
     let mut due = Instant::now() + router.next_tick();
     loop {
+        if stop_or_announce()? {
+            tracing::info!("Stopping service on same-instance launcher request");
+            break;
+        }
         let now = Instant::now();
         if now >= due {
             guarded("tick", || router.tick());
             due = Instant::now() + router.next_tick();
             continue;
         }
-        match receiver.recv_timeout(due - now) {
+        match receiver.recv_timeout((due - now).min(std::time::Duration::from_millis(100))) {
             Ok(Work::Client(message, reply)) => {
                 // 一条坏消息（词库、配置、云端回包里哪一处先炸都一样）不能把工人线程带走：
                 // 线程一死，进程和托盘还在，但再没有谁读管道，输入法对用户就是不响应了。
                 let handled = guarded("client_message", || router.handle(message)).flatten();
+                let _ = reply.send(handled);
+            }
+            Ok(Work::HookOpen(binding, app)) => {
+                if binding.current() {
+                    guarded("hook_open", || {
+                        let session = binding.session();
+                        router.handle(ClientMessage::OpenSession {
+                            session,
+                            app,
+                            protocol: yima_platform::protocol::PROTOCOL_VERSION,
+                        });
+                        router.handle(ClientMessage::Privacy {
+                            session,
+                            private: true,
+                        });
+                    });
+                }
+            }
+            Ok(Work::HookClient(message, request, reply)) => {
+                let handled = if request.current() {
+                    guarded("hook_client_message", || router.handle(message)).flatten()
+                } else {
+                    None
+                };
                 let _ = reply.send(handled);
             }
             Ok(Work::Status(event)) => {
@@ -146,7 +175,7 @@ pub fn serve_pipe(
                 guarded("wake", || router.tick());
             }
             Ok(Work::HookSync(reply)) => {
-                let _ = reply.send(crate::hook::HookShortcuts::from_config(router.config()));
+                let _ = reply.send(crate::hook::HookShortcuts::from_router(router));
             }
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => {
@@ -160,6 +189,7 @@ pub fn serve_pipe(
         // 处理完消息节拍可能变短了（按键起了防抖）：到点时间只提前不推后
         due = due.min(Instant::now() + router.next_tick());
     }
+    router.flush_learning();
     Ok(())
 }
 

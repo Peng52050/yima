@@ -1,8 +1,8 @@
 //! 壳交过来的语音识别配置（JSON，含解好的密钥），按它挑识别方。
 
+use serde::Deserialize;
 use yima_core::{NoTranscriber, Transcriber};
 use yima_voice::{VolcengineConfig, VolcengineTranscriber};
-use serde::Deserialize;
 
 /// 设置页「语音识别」里填的（Kotlin 解出密钥后整份交过来）。不派生 `Debug`，免得密钥被打进日志。
 #[derive(Deserialize)]

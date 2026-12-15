@@ -11,7 +11,7 @@ use crate::SchemeMeta;
 #[serde(default)]
 pub(super) struct Descriptor {
     /// 必须是 [`super::KIND`]，形码方案与双拼方案共用 `schemes/` 目录，靠它区分。
-    #[serde(rename = "type")]
+    #[serde(rename = "type", alias = "kind")]
     pub kind: String,
 
     /// 界面与状态条上的名字；空着时用目录名。

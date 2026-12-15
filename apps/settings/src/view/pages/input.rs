@@ -17,7 +17,9 @@ use crate::support::Feature;
 use crate::view::Page;
 use crate::view::parts::actions::with_notice;
 use crate::view::parts::branch::{branch, nested};
-use crate::view::parts::controls::{percent_slider, pick, select, switch, toggle_info, toggle_with};
+use crate::view::parts::controls::{
+    percent_slider, pick, select, switch, toggle_info, toggle_with,
+};
 use crate::view::parts::lists::{entry_row, import_row, with_actions};
 use crate::view::parts::menus::{code_options, scheme_options};
 
@@ -57,7 +59,7 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
     let show_custom = general.show_custom_schemes;
     let custom_count =
         page.settings.library.shuangpin_schemes.len() + page.settings.library.aux_schemes.len();
-    let builtin_cb = Checkbox::new(show_builtin, "内置")
+    let builtin_cb = Checkbox::new(show_builtin, tr("input.scheme_builtin"))
         .disabled(show_builtin && !show_custom)
         .build(
             ui,
@@ -66,9 +68,9 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
             Message::set("general", "show_builtin_schemes", !show_builtin),
         )?;
     let custom_label = if custom_count > 0 {
-        format!("自定义 ({custom_count})")
+        tr_args("input.scheme_custom_count", &[("count", &custom_count)])
     } else {
-        "自定义".to_owned()
+        tr("input.scheme_custom").to_owned()
     };
     let custom_cb = Checkbox::new(show_custom, &custom_label)
         .disabled(show_custom && !show_builtin)
@@ -78,13 +80,13 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
             "scheme-filter-custom",
             Message::set("general", "show_custom_schemes", !show_custom),
         )?;
-    let open_dir_btn = bamboo_slip::Button::new("打开方案目录").build(
+    let open_dir_btn = Button::new(tr("dictionaries.scheme_open")).build(
         ui,
         theme,
         "open-schemes-dir",
         Message::OpenSchemesDir,
     )?;
-    let apply_btn = bamboo_slip::Button::new("确定并重载").build(
+    let apply_btn = Button::new(tr("input.scheme_reload")).build(
         ui,
         theme,
         "apply-reload-schemes",
@@ -103,8 +105,9 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
     let filter_row = with_notice(
         ui,
         page,
-        SettingRow::new("方案显示与重载")
-            .info("控制内置/自定义方案显隐（支持 schemes.toml 清单与中文名），改完辅码或方案后可点「确定并重载」")
+        SettingRow::new(tr("input.scheme_manage"))
+            .detail(tr("input.scheme_manage_info"))
+            .stacked()
             .control(filter_controls),
         "schemes_reload",
     )?;
@@ -117,9 +120,7 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
             Branch::leaf(pinyin)
         },
     ];
-    // 零声母简写只走全拼切分（纯双拼、注音或关闭拼音时不生效）
-    let full_pinyin =
-        scheme == Scheme::Pinyin || (scheme.is_shuangpin() && general.shuangpin_full_pinyin);
+    // 零声母简写在全拼切分时生效；切换方案不限制修改设置。
     rows.push(Branch::leaf(toggle_info(
         ui,
         page,
@@ -127,7 +128,7 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         Some(tr("input.zero_initial_abbreviation_info")),
         ("general", "zero_initial_abbreviation"),
         general.zero_initial_abbreviation,
-        !full_pinyin,
+        false,
     )?));
     rows.push(Branch::leaf(toggle_info(
         ui,
@@ -158,15 +159,29 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         )?)
         .build(ui, theme)?;
     rows.push(branch(ui, page, "symbol-guide", sym_toggle, |ui| {
-        let import_btn = bamboo_slip::Button::new("导入符号表…").build(
+        let import_btn = Button::new(tr("input.symbol_import")).build(
             ui,
             theme,
             "import-symbols",
             Message::ImportSymbols,
         )?;
-        let import_row = SettingRow::new("导入符号表文件")
-            .info("从目录选择 .yaml / .yml / .txt 符号表，自动转为二进制存入 user\\schemes\\symbols.ymsym")
+        let guide = tr("input.symbol_import_help");
+        let import_row = SettingRow::new(tr("input.symbol_import_title"))
+            .detail(guide)
+            .stacked()
             .control(import_btn);
+        let check = bamboo_slip::Button::new(tr("input.symbol_check")).build(
+            ui,
+            theme,
+            "check-symbols",
+            Message::CheckSymbols,
+        )?;
+        let restore = bamboo_slip::Button::new(tr("input.symbol_restore")).build(
+            ui,
+            theme,
+            "restore-symbols",
+            Message::RestoreSymbols,
+        )?;
         Ok(vec![
             shortcuts::recorder(
                 ui,
@@ -176,24 +191,68 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
                 !sym_on,
             )?,
             crate::view::parts::actions::with_notice(ui, page, import_row, "symbol_guide")?,
+            SettingRow::new(tr("input.symbol_check"))
+                .info(tr("input.symbol_check_info"))
+                .control(check)
+                .build(ui, theme)?,
+            SettingRow::new(tr("input.symbol_restore"))
+                .info(tr("input.symbol_restore_info"))
+                .control(restore)
+                .build(ui, theme)?,
         ])
     })?);
-    let import_scheme_sc = Button::new("导入当前方案简码…").build(
-        ui, theme, "import-shortcodes-scheme", Message::ImportShortcodes,
-    )?;
-    let info = format!("当前方案 {} · 支持 TXT、TSV 和 Rime 词典。仅替换此方案的简码。", config.shortcode_scope());
-    rows.push(Branch::leaf(with_notice(
-        ui, page,
-        SettingRow::new("方案简码").detail(&info).stacked().control(import_scheme_sc),
-        "shortcodes",
-    )?));
-    let pinned = config.shortcode_pinned();
-    rows.push(Branch::leaf(
-        SettingRow::new("词库置顶")
-            .info("仅对当前方案生效。精确匹配的简码优先显示，关闭后参与正常排序。")
-            .control(switch(page, pinned).build(ui, theme, "shortcodes-priority", Message::ShortcodePriority(!pinned))?)
-            .build(ui, theme)?,
-    ));
+    if Feature::SchemeShortcodes.here() {
+        let busy = page.settings.shortcode_import_busy();
+        let import_scheme_sc = Button::new(tr(if busy {
+            "shortcodes.import_working"
+        } else {
+            "shortcodes.import"
+        }))
+        .disabled(busy)
+        .build(
+            ui,
+            theme,
+            "import-shortcodes-scheme",
+            Message::ImportShortcodes,
+        )?;
+        let scope = config.shortcode_scope();
+        let name = page.settings.shortcode_name(&scope);
+        let scope_info = tr_args("shortcodes.scope", &[("name", &name), ("id", &scope)]);
+        let info = format!("{scope_info} {}", tr("shortcodes.import_help"));
+        rows.push(Branch::leaf(with_notice(
+            ui,
+            page,
+            SettingRow::new(tr("shortcodes.title"))
+                .detail(&info)
+                .stacked()
+                .control(import_scheme_sc),
+            "shortcodes",
+        )?));
+        let undo = Button::new(tr("shortcodes.undo")).disabled(busy).build(
+            ui,
+            theme,
+            "undo-shortcodes",
+            Message::UndoShortcodes,
+        )?;
+        rows.push(Branch::leaf(
+            SettingRow::new(tr("shortcodes.backup"))
+                .detail(tr("shortcodes.backup_help"))
+                .control(undo)
+                .build(ui, theme)?,
+        ));
+        let pinned = config.shortcode_pinned();
+        rows.push(Branch::leaf(
+            SettingRow::new(tr("shortcodes.pin"))
+                .info(tr("shortcodes.pin_info"))
+                .control(switch(page, pinned).build(
+                    ui,
+                    theme,
+                    "shortcodes-priority",
+                    Message::ShortcodePriority(!pinned),
+                )?)
+                .build(ui, theme)?,
+        ));
+    }
     if Feature::Schemes.here() {
         rows.push(code(ui, page)?);
     }
@@ -242,8 +301,57 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
     let pinyin_off = scheme == Scheme::Off;
     let fuzzy = fuzzy(ui, page, pinyin_off)?;
     let custom = fuzzy_custom(ui, page)?;
+    let fuzzy_note = bamboo_slip::paragraph(ui, theme, tr("input.fuzzy_note"), None)?;
     out.push(section_title(ui, theme, tr("input.section_fuzzy"))?);
+    out.push(fuzzy_note);
     out.push(group(ui, theme, &[fuzzy, custom])?);
+
+    out.push(section_title(
+        ui,
+        theme,
+        tr("input.section_pinyin_spelling"),
+    )?);
+    let pinyin_spelling = [
+        toggle_info(
+            ui,
+            page,
+            tr("input.super_abbreviation"),
+            Some(tr("input.super_abbreviation_info")),
+            ("general", "super_abbreviation"),
+            general.super_abbreviation,
+            false,
+        )?,
+        toggle_info(
+            ui,
+            page,
+            tr("input.uv_equivalence"),
+            Some(tr("input.uv_equivalence_info")),
+            ("general", "uv_equivalence"),
+            general.uv_equivalence,
+            false,
+        )?,
+        toggle_info(
+            ui,
+            page,
+            tr("input.tolerant_spelling"),
+            Some(tr("input.tolerant_spelling_info")),
+            ("general", "tolerant_spelling"),
+            general.tolerant_spelling,
+            false,
+        )?,
+    ];
+    out.push(group(ui, theme, &pinyin_spelling)?);
+    out.extend(super::spelling::rules(
+        ui,
+        page,
+        crate::settings::spelling::SpellingKind::Tolerant,
+    )?);
+    out.push(bamboo_slip::paragraph(
+        ui,
+        theme,
+        tr("input.pinyin_spelling_only"),
+        None,
+    )?);
 
     let correction = toggle_info(
         ui,
@@ -252,10 +360,15 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         Some(tr("input.spelling_correction_info")),
         ("general", "spelling_correction"),
         general.spelling_correction,
-        pinyin_off,
+        false,
     )?;
     out.push(section_title(ui, theme, tr("input.section_correction"))?);
     out.push(group(ui, theme, &[correction])?);
+    out.extend(super::spelling::rules(
+        ui,
+        page,
+        crate::settings::spelling::SpellingKind::Correction,
+    )?);
 
     if Feature::AuxCode.here() {
         out.extend(aux_code(ui, page)?);
@@ -320,15 +433,21 @@ fn code(ui: &mut Ui<Message>, page: &Page) -> Result<Branch, RenderError> {
         .info(tr("input.code_info"))
         .control(control)
         .build(ui, &page.theme)?;
-    let entry = code.and_then(|id| {
-        let rules = config.code_rules(&id);
+    let entry = code.as_ref().and_then(|id| {
+        let rules = config.code_rules(id);
         schemes
             .iter()
-            .find(|entry| entry.id == id)
+            .find(|entry| entry.id == *id)
             .map(|entry| entry.clone().with_rules(rules))
     });
     let Some(entry) = entry else {
-        return Ok(Branch::leaf(head));
+        return if code.is_some() {
+            branch(ui, page, "code-table-missing", head, |ui| {
+                super::ding_preview::rows(ui, page, None)
+            })
+        } else {
+            Ok(Branch::leaf(head))
+        };
     };
     let (auto_key, top_key, auto_on, top_on) = if general.scheme() == Scheme::Off {
         ("auto_commit", "top", entry.auto_commit, entry.top)
@@ -355,16 +474,23 @@ fn code(ui: &mut Ui<Message>, page: &Page) -> Result<Branch, RenderError> {
             CodeInputMode::DingSparse => 4,
             CodeInputMode::Auto => 0,
         };
-        let mode_ctrl = pick(ui, page, "code-mode", (&mode_labels, mode_sel), false, |idx| {
-            let v = match idx {
-                1 => "fixed_3",
-                2 => "fixed_4",
-                3 => "ding_set",
-                4 => "ding_sparse",
-                _ => "auto",
-            };
-            Message::SetCodeRuleStr("mode", v)
-        })?;
+        let mode_ctrl = pick(
+            ui,
+            page,
+            "code-mode",
+            (&mode_labels, mode_sel),
+            false,
+            |idx| {
+                let v = match idx {
+                    1 => "fixed_3",
+                    2 => "fixed_4",
+                    3 => "ding_set",
+                    4 => "ding_sparse",
+                    _ => "auto",
+                };
+                Message::SetCodeRuleStr("mode", v)
+            },
+        )?;
         let mut children = vec![
             SettingRow::new("编码模式 / 顶功")
                 .info("支持 3/4 码定长、大小码集合互斥顶功（《顶功·集萃》）与无前缀稀疏自动顶")
@@ -373,12 +499,9 @@ fn code(ui: &mut Ui<Message>, page: &Page) -> Result<Branch, RenderError> {
             code_rule(ui, page, auto_key, auto_on)?,
             code_rule(ui, page, top_key, top_on)?,
         ];
+        children.extend(single_code_rows(ui, page, &entry)?);
         if entry.input_mode == CodeInputMode::DingSet {
-            let current_ding = config
-                .general
-                .code()
-                .map(|id| config.code_rules(&id).ding_rule())
-                .unwrap_or_default();
+            let current_ding = &entry.ding_rule;
             let cat_labels: Vec<&str> = yima_core::DingCategory::ALL
                 .iter()
                 .map(|c| c.label())
@@ -387,13 +510,22 @@ fn code(ui: &mut Ui<Message>, page: &Page) -> Result<Branch, RenderError> {
                 .iter()
                 .position(|c| *c == current_ding.category)
                 .unwrap_or(1);
-            let cat_ctrl = pick(ui, page, "ding-category", (&cat_labels, cat_sel), false, |idx| {
-                let cat = yima_core::DingCategory::ALL[idx];
-                Message::SetCodeRuleStr("ding_category", cat.key())
-            })?;
+            let cat_ctrl = pick(
+                ui,
+                page,
+                "ding-category",
+                (&cat_labels, cat_sel),
+                false,
+                |idx| {
+                    let cat = yima_core::DingCategory::ALL[idx];
+                    Message::SetCodeRuleStr("ding_category", cat.key())
+                },
+            )?;
             children.push(
                 SettingRow::new("《顶功·集萃》分类")
-                    .info("兼容一码顶、二码顶、三码顶、四码顶、非连续顶功、混合顶功与前缀码全部分类")
+                    .info(
+                        "兼容一码顶、二码顶、三码顶、四码顶、非连续顶功、混合顶功与前缀码全部分类",
+                    )
                     .control(cat_ctrl)
                     .build(ui, &page.theme)?,
             );
@@ -425,27 +557,26 @@ fn code(ui: &mut Ui<Message>, page: &Page) -> Result<Branch, RenderError> {
             children.push(
                 SettingRow::new("无重码提前顶字")
                     .info("当前缓冲仅剩唯一候选且续敲新键无命中时立即顶出")
-                    .control(
-                        switch(page, current_ding.no_conflict_top).build(
-                            ui,
-                            &page.theme,
-                            "ding-no-conflict-top",
-                            Message::SetCodeRule("no_conflict_top", !current_ding.no_conflict_top),
-                        )?,
-                    )
+                    .control(switch(page, current_ding.no_conflict_top).build(
+                        ui,
+                        &page.theme,
+                        "ding-no-conflict-top",
+                        Message::SetCodeRule("no_conflict_top", !current_ding.no_conflict_top),
+                    )?)
                     .build(ui, &page.theme)?,
             );
             children.push(
                 SettingRow::new("禁止小码起头")
                     .info("空缓冲时小码不作为顶功首码")
-                    .control(
-                        switch(page, current_ding.forbid_minor_start).build(
-                            ui,
-                            &page.theme,
-                            "ding-forbid-minor-start",
-                            Message::SetCodeRule("forbid_minor_start", !current_ding.forbid_minor_start),
-                        )?,
-                    )
+                    .control(switch(page, current_ding.forbid_minor_start).build(
+                        ui,
+                        &page.theme,
+                        "ding-forbid-minor-start",
+                        Message::SetCodeRule(
+                            "forbid_minor_start",
+                            !current_ding.forbid_minor_start,
+                        ),
+                    )?)
                     .build(ui, &page.theme)?,
             );
             for (id, label, placeholder, hint) in [
@@ -464,8 +595,8 @@ fn code(ui: &mut Ui<Message>, page: &Page) -> Result<Branch, RenderError> {
                 (
                     FieldId::DingPattern,
                     "逐位模板",
-                    "ABBB（一四顶） / AUBU（二四顶）",
-                    "A=大码 B=小码 U=大或小；例：ABBB、AUBB、AUBU",
+                    "AUB*（逸码 V20） / AUBU（兼容）",
+                    "A=大码，B=小码，U=大或小；AUB* 表示 AU 后只续小码，并不限于四键",
                 ),
             ] {
                 if let Some(edit) = page.settings.fields.get(&id) {
@@ -480,9 +611,7 @@ fn code(ui: &mut Ui<Message>, page: &Page) -> Result<Branch, RenderError> {
                             Some(Message::Commit(id)),
                             Some(Message::Cancel(id)),
                         )?;
-                    let row = SettingRow::new(label)
-                        .info(hint)
-                        .control(input);
+                    let row = SettingRow::new(label).info(hint).control(input);
                     if id == FieldId::DingPattern {
                         children.push(with_notice(ui, page, row, "code_ding")?);
                     } else {
@@ -491,6 +620,7 @@ fn code(ui: &mut Ui<Message>, page: &Page) -> Result<Branch, RenderError> {
                 }
             }
         }
+        children.extend(super::ding_preview::rows(ui, page, Some(&entry))?);
         if general.scheme() == Scheme::Off {
             let empty_labels = ["保留空码", "清空错码重起", "拦截空码按键", "空码顶前字上屏"];
             let empty_sel = match entry.empty_action {
@@ -608,6 +738,17 @@ fn aux_code(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErro
                 !aux.enabled,
             )?,
         ];
+        if cfg!(windows) {
+            children.push(toggle_info(
+                ui,
+                page,
+                tr("input.phrase_aux"),
+                Some(tr("input.phrase_aux_info")),
+                ("general", "phrase_aux_enabled"),
+                general.phrase_aux_enabled,
+                !aux.enabled,
+            )?);
+        }
         if !direct {
             children.push(toggle_with(
                 ui,
@@ -680,6 +821,10 @@ fn aux_code(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErro
     })?];
     out.push(section_title(ui, theme, tr("input.section_aux"))?);
     out.push(nested(ui, page, rows)?);
+
+    if !matches!(general.scheme(), Scheme::Off | Scheme::Zhuyin) {
+        out.extend(super::aux_preview::cards(ui, page)?);
+    }
 
     let library = &page.settings.library;
     let mut rows = Vec::new();
@@ -795,12 +940,19 @@ fn fuzzy(ui: &mut Ui<Message>, page: &Page, disabled: bool) -> Result<NodeId, Re
             )?;
         boxes.push(checkbox);
     }
+    let columns = if page.content_width >= page.px(520.0) {
+        3.0
+    } else if page.content_width >= page.px(300.0) {
+        2.0
+    } else {
+        1.0
+    };
     let mut cells = Vec::new();
     for checkbox in boxes {
         cells.push(ui.scene().node(
             Style {
                 size: Size {
-                    width: Dimension::percent(1.0 / 3.0),
+                    width: Dimension::percent(1.0 / columns),
                     height: Dimension::auto(),
                 },
                 ..Style::default()
@@ -883,10 +1035,7 @@ fn code_rule(
 }
 
 /// 万象式统一多路反查（`user/reverse/` 公共反查池 + 拆字/笔画/形码/拼音反查与双向回显）。
-fn reverse_lookup_section(
-    ui: &mut Ui<Message>,
-    page: &Page,
-) -> Result<Vec<NodeId>, RenderError> {
+fn reverse_lookup_section(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderError> {
     let theme = &page.theme;
     let rev = &page.settings.config.reverse_lookup;
     let mut rows = Vec::new();
@@ -960,26 +1109,10 @@ fn reverse_lookup_section(
         }
     }
 
-    let ymrev_count = crate::system::paths::user_dir()
-        .map(|d| d.join("reverse"))
-        .and_then(|dir| std::fs::read_dir(dir).ok())
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter(|e| {
-                    e.path()
-                        .extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case("ymrev"))
-                })
-                .count()
-        })
-        .unwrap_or(0);
-    let pool_info = if ymrev_count > 0 {
-        format!("当前公共反查池 user/reverse/ 已有 {ymrev_count} 个 .ymrev 索引库，可直接被所有方案调用")
-    } else {
-        "支持 Rime .dict.yaml（如 ym_reverse.dict.yaml）；导入后存入 user/reverse/ 公共池".to_owned()
-    };
-    let import_btn = Button::new("导入 Rime 反查词典 (.dict.yaml)").build(
+    let ymrev_count = page.settings.reverse_count();
+    let count = ymrev_count.to_string();
+    let pool_info = tr_args("input.reverse_import_help", &[("count", &count)]);
+    let import_btn = Button::new(tr("input.reverse_import")).build(
         ui,
         theme,
         "import-reverse-btn",
@@ -988,8 +1121,9 @@ fn reverse_lookup_section(
     rows.push(with_notice(
         ui,
         page,
-        SettingRow::new("公共反查池 (.ymrev)")
-            .info(&pool_info)
+        SettingRow::new(tr("input.reverse_import_title"))
+            .detail(&pool_info)
+            .stacked()
             .control(import_btn),
         "reverse_lookup",
     )?);
@@ -998,4 +1132,60 @@ fn reverse_lookup_section(
         section_title(ui, theme, "多路反查（user/reverse 公共池）")?,
         group(ui, theme, &rows)?,
     ])
+}
+
+fn single_code_rows(
+    ui: &mut Ui<Message>,
+    page: &Page,
+    entry: &code_schemes::CodeSchemeEntry,
+) -> Result<Vec<bamboo_slip::taffy::NodeId>, RenderError> {
+    use crate::settings::SingleCodesAction;
+    use code_schemes::SingleTable;
+    let mut rows = Vec::new();
+    for variant in [SingleTable::Primary, SingleTable::Fixed3] {
+        if !variant.available(entry) {
+            continue;
+        }
+        let label = match (entry.id.as_str(), variant) {
+            ("yima_yi", SingleTable::Primary) => tr("single_codes.grand_42"),
+            (_, SingleTable::Fixed3) => tr("single_codes.grand_fixed3"),
+            _ => tr("single_codes.title"),
+        };
+        let status = if variant.override_path(entry).is_some() {
+            tr("single_codes.custom")
+        } else {
+            tr("single_codes.factory")
+        };
+        let details = format!("{status} {}", tr("single_codes.help"));
+        for (index, (action, key)) in [
+            (SingleCodesAction::Replace, "single_codes.replace"),
+            (SingleCodesAction::Export, "single_codes.export"),
+            (SingleCodesAction::Restore, "single_codes.restore"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let key_id = format!("single-codes-{variant:?}-{index}");
+            let button = Button::new(tr(key)).build(
+                ui,
+                &page.theme,
+                &key_id,
+                Message::ManageSingleCodes(entry.id.clone(), variant, action),
+            )?;
+            let mut row = SettingRow::new(if index == 0 { label } else { tr(key) }).control(button);
+            if index == 0 {
+                row = row.detail(&details).stacked();
+            }
+            rows.push(row.build(ui, &page.theme)?);
+        }
+    }
+    if !rows.is_empty() {
+        rows.push(crate::view::parts::actions::with_notice(
+            ui,
+            page,
+            SettingRow::new(tr("single_codes.current")),
+            "single_codes",
+        )?);
+    }
+    Ok(rows)
 }

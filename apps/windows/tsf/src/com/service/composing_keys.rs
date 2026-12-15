@@ -204,7 +204,7 @@ fn desired_composing_keys(
         for combo in reserved
             .iter()
             .copied()
-            .chain([single_chars, next_word])
+            .chain([single_chars, next_word, input.delete_user_code_word])
             .flatten()
         {
             if let Some(bit) = ctrl_only_letter_bit(combo) {

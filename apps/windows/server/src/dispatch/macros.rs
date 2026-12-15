@@ -139,7 +139,10 @@ mod tests {
             expand_macros_at("{日期时间} {星期}", None, now),
             "2026-12-13 09:05:07 星期日"
         );
-        assert_eq!(expand_macros_at("{重复上屏}", Some("逸码输入法"), now), "逸码输入法");
+        assert_eq!(
+            expand_macros_at("{重复上屏}", Some("逸码输入法"), now),
+            "逸码输入法"
+        );
         assert_eq!(expand_macros_at("{repeat}", None, now), "");
         assert!(is_repeat_macro("{重复上屏}"));
         assert!(!is_repeat_macro("{日期}"));

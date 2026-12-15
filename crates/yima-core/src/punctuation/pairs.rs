@@ -5,7 +5,7 @@
 //! 真是这个字再做，对不上就照常插入 / 照常退格，所以用户自己挪了光标也不会删错字。
 
 /// 全角的左右半边：中文与日文标点，覆盖符号面板中的全部成对括号与引号。
-const FULL_WIDTH: [(char, char); 14] = [
+const FULL_WIDTH: &[(char, char)] = &[
     ('（', '）'),
     ('【', '】'),
     ('「', '」'),
@@ -20,6 +20,11 @@ const FULL_WIDTH: [(char, char); 14] = [
     ('“', '”'),
     ('‘', '’'),
     ('〝', '〞'),
+    ('«', '»'),
+    ('‹', '›'),
+    ('⟨', '⟩'),
+    ('〚', '〛'),
+    ('〘', '〙'),
 ];
 
 /// 半角的左右半边（英文）。不含 `'`（don't 里的撇号）与 `<`（比较号），补了反而要删。
@@ -73,7 +78,7 @@ const fn default_pair_enabled() -> bool {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Pairs {
     /// 由外到内，最后一个是光标后面最近的那个。
-    open: Vec<char>,
+    open: Vec<(Option<char>, char)>,
 
     /// 刚补完一对、中间还什么都没打：这时退格两个一起删。
     fresh: bool,
@@ -96,34 +101,37 @@ impl Pairs {
     /// `enabled`（当前模式开着成对）且是左半边就连右半边一起上屏；别的为 `None`，照常上屏。
     pub fn edit(&mut self, text: &str, enabled: bool) -> Option<PairEdit> {
         self.fresh = false;
-        if enabled {
-            if let Some((left, right)) = self.custom.iter().find(|(l, _)| l == text) {
-                let back = right.chars().count();
-                if let Some(rc) = right.chars().next()
-                    && right.chars().count() == 1
-                {
-                    if self.open.last() == Some(&rc) && left == right {
-                        self.open.pop();
-                        return Some(PairEdit::Skip { closer: rc });
-                    }
-                    if self.open.len() == MAX_OPEN {
-                        self.open.remove(0);
-                    }
-                    self.open.push(rc);
-                    self.fresh = true;
+        if enabled && let Some((left, right)) = self.custom.iter().find(|(l, _)| l == text) {
+            let back = right.chars().count();
+            if let Some(rc) = right.chars().next()
+                && right.chars().count() == 1
+            {
+                if self.closes(rc) && left == right {
+                    self.open.pop();
+                    return Some(PairEdit::Skip { closer: rc });
                 }
-                return Some(PairEdit::Insert {
-                    text: format!("{left}{right}"),
-                    back,
-                });
+                if self.open.len() == MAX_OPEN {
+                    self.open.remove(0);
+                }
+                self.open.push((
+                    (left.chars().count() == 1)
+                        .then(|| left.chars().next())
+                        .flatten(),
+                    rc,
+                ));
+                self.fresh = true;
             }
+            return Some(PairEdit::Insert {
+                text: format!("{left}{right}"),
+                back,
+            });
         }
         let mut chars = text.chars();
         let (Some(c), None) = (chars.next(), chars.next()) else {
             return None;
         };
         // 先认右半边：英文引号左右同形，补过的那个就是要跳的
-        if self.open.last() == Some(&c) {
+        if self.closes(c) {
             self.open.pop();
             return Some(PairEdit::Skip { closer: c });
         }
@@ -134,7 +142,7 @@ impl Pairs {
         if self.open.len() == MAX_OPEN {
             self.open.remove(0);
         }
-        self.open.push(closer);
+        self.open.push((Some(c), closer));
         self.fresh = true;
         Some(PairEdit::Insert {
             text: format!("{c}{closer}"),
@@ -142,9 +150,45 @@ impl Pairs {
         })
     }
 
+    /// 用已知的左右形状记录一次明确补全，不从候选列表推断。
+    pub(super) fn explicit(&mut self, opener: char, closer: char, enabled: bool) -> PairEdit {
+        self.fresh = false;
+        if self.open.last() == Some(&(Some(opener), closer)) {
+            self.open.pop();
+            return PairEdit::Skip { closer };
+        }
+        if !enabled || self.disabled.contains(&opener) {
+            return PairEdit::Insert {
+                text: opener.to_string(),
+                back: 0,
+            };
+        }
+        self.push_pair(opener, closer);
+        PairEdit::Insert {
+            text: format!("{opener}{closer}"),
+            back: 1,
+        }
+    }
+
+    pub(super) fn committed_pair(&mut self, opener: char, closer: char) -> bool {
+        if self.disabled.contains(&opener) || closer_of(opener) != Some(closer) {
+            return false;
+        }
+        self.push_pair(opener, closer);
+        true
+    }
+
+    fn push_pair(&mut self, opener: char, closer: char) {
+        if self.open.len() == MAX_OPEN {
+            self.open.remove(0);
+        }
+        self.open.push((Some(opener), closer));
+        self.fresh = true;
+    }
+
     /// 光标后最近的那个补过的右半边正是 `closer`。
     pub fn closes(&self, closer: char) -> bool {
-        self.open.last() == Some(&closer)
+        self.open.last().is_some_and(|&(_, close)| close == closer)
     }
 
     /// 没在组句时按了退格：刚补完一对、中间什么都没打，返回这一对（左, 右），壳核对光标前后正是它们再一起删。
@@ -152,16 +196,17 @@ impl Pairs {
         if !std::mem::take(&mut self.fresh) {
             return None;
         }
-        let closer = self.open.pop()?;
-        let opener = self
-            .custom
-            .iter()
-            .find_map(|(l, r)| {
-                (r.chars().count() == 1 && r.chars().next() == Some(closer) && l.chars().count() == 1)
-                    .then(|| l.chars().next())
-                    .flatten()
-            })
-            .or_else(|| opener_of(closer))?;
+        let (explicit_open, closer) = self.open.pop()?;
+        let opener = explicit_open.or_else(|| {
+            self.custom
+                .iter()
+                .find_map(|(l, r)| {
+                    (r.chars().count() == 1 && r.starts_with(closer) && l.chars().count() == 1)
+                        .then(|| l.chars().next())
+                        .flatten()
+                })
+                .or_else(|| opener_of(closer))
+        })?;
         Some((opener, closer))
     }
 
@@ -263,10 +308,7 @@ mod tests {
         let mut pairs = Pairs::default();
         pairs.configure(
             vec!['（'],
-            vec![
-                ("**".into(), "**".into()),
-                ("$".into(), "$".into()),
-            ],
+            vec![("**".into(), "**".into()), ("$".into(), "$".into())],
         );
         // 单独禁用的预设不再补全
         assert_eq!(pairs.edit("（", true), None);

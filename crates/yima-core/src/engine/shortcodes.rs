@@ -1,10 +1,15 @@
 //! 通用简码表（拼音 + 形码通用）：支持导入 `.txt` / `.tsv` / `.dict.yaml`，
 //! 只加载当前方案，保留旧全局源文件供用户手工迁移。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 mod cache;
+
+pub use cache::{ShortcodeStamp, ShortcodeUndoGeneration};
+mod import;
+
+pub use import::{ImportPreview, ShortcodeColumns};
 
 /// 简码映射表：小写编码串 → 按导入顺序去重后的候选词列表。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -52,11 +57,19 @@ impl ShortcodeTable {
 
     /// 合并另一张简码表（保持先后顺序并去重）。
     pub fn merge(&mut self, other: Self) {
-        for (code, words) in other.entries {
+        for (code, mut words) in other.entries {
             let slot = self.entries.entry(code).or_default();
-            for word in words {
-                if !slot.contains(&word) {
-                    slot.push(word);
+            if slot.len() + words.len() > 32 && !slot.is_empty() && !words.is_empty() {
+                // Hold references only while filtering; preserve old candidates and the
+                // relative order of new candidates without scanning a large bucket per row.
+                let prior: HashSet<_> = slot.iter().map(String::as_str).collect();
+                words.retain(|word| !prior.contains(word.as_str()));
+                slot.extend(words);
+            } else {
+                for word in words {
+                    if !slot.contains(&word) {
+                        slot.push(word);
+                    }
                 }
             }
         }
@@ -65,6 +78,9 @@ impl ShortcodeTable {
     /// 解析 `.txt` / `.tsv` / `.dict.yaml` 简码文本。
     /// 自动识别 `编码\t词条` 与 `词条\t编码` 两种列序，忽略注释与 YAML 头。
     pub fn parse_text(raw: &str) -> Self {
+        if import::is_canonical(raw) {
+            return Self::preview_import(raw, ShortcodeColumns::CodeFirst).table;
+        }
         let text = raw.strip_prefix('\u{feff}').unwrap_or(raw);
         let mut in_body = !text.lines().any(|l| l.trim() == "...");
         let mut table = Self::default();

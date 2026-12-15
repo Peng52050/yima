@@ -18,7 +18,8 @@ impl Engine {
     /// 含 `zh` / `ch` / `sh` 双字母声母歧义的长全拼纯简拼（≥ 4 键，如 `wxqsh`、`jtqsh`、`jtsmsh`）：
     /// 改走字节偏移音节 DAG，让双字母声母与拆成两个单字母声母的所有组合在一次 Viterbi 里竞争。
     pub(in crate::engine) fn is_ambiguous_abbreviated(&self, best: &Segmentation) -> bool {
-        self.shuangpin.is_none()
+        self.super_abbreviation
+            && self.shuangpin.is_none()
             && !self.zhuyin
             && best.letters() >= MIN_ABBR_LATTICE_LETTERS
             && best.syllables.len() >= 2
@@ -122,5 +123,40 @@ impl Engine {
             path.penalty = 0.0;
         }
         paths
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::parser::Syllable;
+    use crate::{Engine, Segmentation};
+    use yima_dictionary::Dictionary;
+
+    #[test]
+    fn super_abbreviation_only_controls_the_extra_lattice() {
+        let mut engine = Engine::new(Dictionary::parse("我想\two xiang\t100\n").unwrap());
+        let best = Segmentation {
+            syllables: ["w", "x", "q", "sh"]
+                .into_iter()
+                .map(Syllable::partial)
+                .collect(),
+        };
+        assert!(engine.is_ambiguous_abbreviated(&best));
+        engine.set_uv_equivalence(false);
+        assert!(engine.is_ambiguous_abbreviated(&best));
+        engine.set_super_abbreviation(false);
+        assert!(!engine.is_ambiguous_abbreviated(&best));
+        for key in "wx".chars() {
+            engine.push(key);
+        }
+        assert!(
+            engine
+                .query()
+                .unwrap()
+                .candidates
+                .items
+                .iter()
+                .any(|item| item.text == "我想")
+        );
     }
 }

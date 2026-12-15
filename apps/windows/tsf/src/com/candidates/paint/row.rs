@@ -3,6 +3,8 @@
 //! 这里不借用 Server 的类型：TSF DLL 被加载进每个应用进程，多链一个 crate 就多一份体积，
 //! 这一层自己算一遍（规则与 `apps/windows/server/src/ui/candidates/row.rs` 相同）。
 
+use std::ops::Range;
+
 use yima_ipc::{Candidate, CandidateKind};
 
 /// 注记片段的配色语义。
@@ -40,7 +42,11 @@ pub(crate) struct Row {
     /// 序号；矩阵里只标高亮所在那一行，其余为空。
     pub(crate) index: String,
 
+    /// 仅用于候选窗测量和绘制，不回写协议候选。
     pub(crate) text: String,
+
+    /// 限宽矩阵截尾时保留的括号和目标字的 UTF-8 范围。
+    phrase_aux_marker: Option<Range<usize>>,
 
     /// 辅码，`[general] aux_code_show` 打开且候选带码时是 `[rbm]` 这种形状。
     pub(crate) code: Option<String>,
@@ -50,6 +56,33 @@ pub(crate) struct Row {
 
     /// 云端候选：前面画一朵小云。
     pub(crate) cloud: bool,
+}
+
+impl Row {
+    /// 只装饰绘制副本；协议下标按 Unicode 标量计数，而不是 UTF-8 或 UTF-16 单元。
+    pub(crate) fn mark_phrase_aux(&mut self, index: usize) {
+        let Some((start, ch)) = self.text.char_indices().nth(index) else {
+            return;
+        };
+        let end = start + ch.len_utf8();
+        const OPEN: char = '〔';
+        const CLOSE: char = '〕';
+        self.text.insert(end, CLOSE);
+        self.text.insert(start, OPEN);
+        self.phrase_aux_marker = Some(start..end + OPEN.len_utf8() + CLOSE.len_utf8());
+    }
+
+    /// 没空间画完整候选时，保留目标字和括号，并标出被省略的一侧。
+    pub(crate) fn phrase_aux_excerpt(&self) -> Option<String> {
+        let range = self.phrase_aux_marker.as_ref()?;
+        let left = if range.start == 0 { "" } else { "…" };
+        let right = if range.end == self.text.len() {
+            ""
+        } else {
+            "…"
+        };
+        Some(format!("{left}{}{right}", &self.text[range.clone()]))
+    }
 }
 
 /// `position` 是页内下标（从 0 起）。`show_code` 是 `[general] aux_code_show`；
@@ -145,6 +178,7 @@ pub(crate) fn from_candidate(
     Row {
         index: yima_ipc::slot_label(position),
         text: candidate.text.clone(),
+        phrase_aux_marker: None,
         code,
         annotation,
         cloud: candidate.kind == CandidateKind::Cloud,

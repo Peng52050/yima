@@ -15,8 +15,7 @@ pub fn test_connection(settings: &CloudSettings) -> Result<String, String> {
         .and_then(ConnectionTest::wait)
         .map_err(|error| describe(&error))?;
     Ok(format!(
-        "连上了：{}，用时 {} 毫秒",
-        report.model,
+        "连上了：{} 毫秒内收到回复",
         report.elapsed.as_millis()
     ))
 }

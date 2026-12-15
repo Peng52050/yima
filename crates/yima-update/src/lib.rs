@@ -18,4 +18,4 @@ pub use target::Target;
 pub use version::Version;
 
 /// 下载页，提示里点开的就是它。
-pub const DOWNLOAD_URL: &str = "https://github.com/Peng52050/yima/download";
+pub const DOWNLOAD_URL: &str = "https://github.com/Peng52050/yima/releases/latest";

@@ -2,7 +2,7 @@
 
 use bamboo_slip::TextEdit;
 use yima_core::CustomPhrase;
-use yima_core::custom_phrase::{DEFAULT_WEIGHT, merge_imported, parse_weight};
+use yima_core::custom_phrase::{DEFAULT_WEIGHT, merge_imported, parse_weight, resolve_phrase_code};
 use yima_platform::{Config, export_phrases, import_phrases};
 
 use super::Settings;
@@ -10,7 +10,27 @@ use crate::i18n::{tr, tr_args};
 use crate::message::FieldId;
 use crate::phrase_editor::PhraseEditor;
 
+const PAGE_SIZE: usize = 50;
+
+fn phrase_page(count: usize, requested: usize) -> (usize, usize, std::ops::Range<usize>) {
+    let pages = count.div_ceil(PAGE_SIZE).max(1);
+    let index = requested.min(pages - 1);
+    let start = index * PAGE_SIZE;
+    (
+        index,
+        pages,
+        start..start.saturating_add(PAGE_SIZE).min(count),
+    )
+}
+
 impl Settings {
+    pub(crate) fn visible_phrases(&self) -> (usize, usize, std::ops::Range<usize>) {
+        phrase_page(self.config.custom_phrases.len(), self.phrase_page)
+    }
+
+    pub(super) fn set_phrase_page(&mut self, index: usize) {
+        self.phrase_page = phrase_page(self.config.custom_phrases.len(), index).0;
+    }
     pub(super) fn open_phrase(&mut self, index: Option<usize>) {
         let (editor, code, weight, text) =
             match index.and_then(|i| Some((i, self.config.custom_phrases.get(i)?))) {
@@ -74,9 +94,10 @@ impl Settings {
                 .map(|edit: &TextEdit| edit.text().to_owned())
                 .unwrap_or_default()
         };
+        let text = field(FieldId::PhraseText);
         Ok(CustomPhrase {
-            code: field(FieldId::PhraseCode).trim().to_owned(),
-            text: field(FieldId::PhraseText),
+            code: resolve_phrase_code(field(FieldId::PhraseCode).trim(), &text)?,
+            text,
             weight: parse_weight(&field(FieldId::PhraseWeight))?,
             enabled: editor.enabled,
         })
@@ -87,14 +108,16 @@ impl Settings {
         let Some(source) = self
             .file_dialog()
             .set_title(tr("phrases.import_title"))
-            .add_filter(tr("phrases.file_filter"), &["toml", "txt", "tsv"])
+            .add_filter(
+                tr("phrases.file_filter"),
+                &["toml", "txt", "tsv", "yaml", "yml"],
+            )
             .add_filter(tr("import.all_files"), &["*"])
             .pick_file()
         else {
             return;
         };
-        let result = std::fs::read_to_string(&source)
-            .map_err(|error| tr_args("phrases.cant_read", &[("error", &error)]))
+        let result = read_phrase_import(&source)
             .and_then(|text| import_phrases(&text))
             .and_then(|(imported, skipped)| {
                 let total = imported.len();
@@ -153,6 +176,36 @@ impl Settings {
     pub(super) fn write_phrases(&mut self, list: &[CustomPhrase]) -> Result<(), String> {
         Config::set_custom_phrases(&self.path, list)?;
         self.reload();
+        self.set_phrase_page(self.phrase_page);
         Ok(())
+    }
+}
+
+fn read_phrase_import(source: &std::path::Path) -> Result<String, String> {
+    use std::io::Read;
+
+    let read = (|| -> std::io::Result<String> {
+        let mut text = String::new();
+        std::fs::File::open(source)?
+            .take(yima_platform::MAX_PHRASE_IMPORT_BYTES as u64 + 1)
+            .read_to_string(&mut text)?;
+        Ok(text)
+    })();
+    read.map_err(|error| tr_args("phrases.cant_read", &[("error", &error)]))
+}
+
+#[cfg(test)]
+mod page_tests {
+    use super::phrase_page;
+
+    #[test]
+    fn bounds_rows_and_preserves_absolute_editor_indexes() {
+        assert_eq!(phrase_page(0, 3), (0, 1, 0..0));
+        assert_eq!(phrase_page(50, 1), (0, 1, 0..50));
+        assert_eq!(phrase_page(101, 1), (1, 3, 50..100));
+        assert_eq!(phrase_page(101, 2), (2, 3, 100..101));
+        assert_eq!(phrase_page(100, 2), (1, 2, 50..100));
+        let (i, pages, rows) = phrase_page(100_001, usize::MAX);
+        assert_eq!((i, pages, rows), (2000, 2001, 100_000..100_001));
     }
 }

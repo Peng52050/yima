@@ -41,6 +41,26 @@ const GENERATE_MAX_CHARS: usize = 32;
 const GENERATED_CANDIDATES: usize = 2;
 
 impl Engine {
+    /// 私密输入和纯形码不发送请求；辅码筛选的明确候选也由查表决定。
+    pub(super) fn allows_neural_reranking(&self) -> bool {
+        !self.private
+            && !self.uses_shape_only()
+            && self.aux_filter().is_none()
+            && self.phrase_aux_focus().is_none()
+            && !(self.direct_aux_active() && self.composition.scope().len() >= 3)
+    }
+
+    /// 输入、会话或显式选择改变后，丢弃尚未发出或未被接收的旧打分。
+    pub fn cancel_rescoring(&self) {
+        if let Some(choice) = &self.choice {
+            choice.cancel();
+        }
+        if let Some(worker) = &self.rescorer {
+            worker.invalidate();
+        }
+        *self.neural_cache.borrow_mut() = NeuralCache::default();
+    }
+
     /// 接了重打分器（同步或异步）。
     pub fn has_sentence_scorer(&self) -> bool {
         self.sentence_scorer.is_some()
@@ -49,12 +69,12 @@ impl Engine {
 
     /// 接了打分器、且它是拿来重排词图路径的（不是生成器）。
     pub(super) fn reranks_paths(&self) -> bool {
-        self.has_sentence_scorer() && !self.generative
+        self.allows_neural_reranking() && self.has_sentence_scorer() && !self.generative
     }
 
     /// 接了生成器（含章·通变）：整句以它生成的为主。
     pub(in crate::engine) fn generates_sentences(&self) -> bool {
-        self.has_sentence_scorer() && self.generative
+        self.allows_neural_reranking() && self.has_sentence_scorer() && self.generative
     }
 
     /// 给模型看的前文：壳给了应用里的光标前文就用它（[`Self::set_rescoring_context`]），
@@ -71,8 +91,10 @@ impl Engine {
 
     /// 壳告知应用里光标前的文本（每次查询前给；应用给不出就 `None`，退回本会话历史）。
     pub fn set_rescoring_context(&mut self, before: Option<String>) {
-        self.rescoring_before = before;
-        self.invalidate_choice_snapshot();
+        if self.rescoring_before != before {
+            self.cancel_rescoring();
+            self.rescoring_before = before;
+        }
     }
 
     /// 把几条整句路径按「路径分 + λ·(神经分 − 静态分)」重排。缓存里缺分的：同步打分器当场补，异步的先记下等壳来取；
@@ -153,7 +175,7 @@ impl Engine {
         keys: &str,
         mode: GenerationMode,
     ) -> Vec<(String, f64)> {
-        if keys.is_empty() || !self.has_sentence_scorer() {
+        if keys.is_empty() || !self.allows_neural_reranking() || !self.has_sentence_scorer() {
             return Vec::new();
         }
         let mut cache = self.neural_cache.borrow_mut();
@@ -178,7 +200,7 @@ impl Engine {
         mode: GenerationMode,
         texts: &[&str],
     ) -> Vec<Option<f64>> {
-        if texts.is_empty() || !self.has_sentence_scorer() {
+        if texts.is_empty() || !self.allows_neural_reranking() || !self.has_sentence_scorer() {
             return vec![None; texts.len()];
         }
         let context = self.rescoring_context();
@@ -210,7 +232,7 @@ impl Engine {
     /// 异步打分器还在等这段按键的生成结果时，把可能进联合排序的词图整句一并记下补分，
     /// 生成结果回来的那次查询就有同口径的分可比，不必再等一轮。
     pub(super) fn prefetch_p2c_scores(&self, keys: &str, mode: GenerationMode, texts: &[&str]) {
-        if self.sentence_scorer.is_some() || texts.is_empty() {
+        if !self.allows_neural_reranking() || self.sentence_scorer.is_some() || texts.is_empty() {
             return;
         }
         let context = self.rescoring_context();
@@ -225,17 +247,22 @@ impl Engine {
 
     /// 最近一次查询里有整句路径还没拿到神经分、或有整段还没生成：壳该在用户停顿后调 [`Self::request_rescoring`]。
     pub fn rescoring_pending(&self) -> bool {
-        self.choice_pending()
-            || self.rescorer.is_some() && {
-                let cache = self.neural_cache.borrow();
-                cache.has_wanted()
-                    || cache.wanted_generation().is_some()
-                    || cache.mode_scores().has_wanted()
-            }
+        self.allows_neural_reranking()
+            && (self.choice_pending()
+                || self.rescorer.is_some() && {
+                    let cache = self.neural_cache.borrow();
+                    cache.has_wanted()
+                        || cache.wanted_generation().is_some()
+                        || cache.mode_scores().has_wanted()
+                })
     }
 
     /// 把攒着的文本送去后台打分。没接异步打分器或没什么要打的返回 `false`。
     pub fn request_rescoring(&mut self) -> bool {
+        if !self.allows_neural_reranking() {
+            self.cancel_rescoring();
+            return false;
+        }
         let chose = self.request_choice();
         let Some(worker) = &self.rescorer else {
             return chose;
@@ -270,13 +297,20 @@ impl Engine {
     /// 更早的请求的结果也照样收进缓存，但不返回 `true`：打字比模型快时上一次的结果会先到，
     /// 壳要是把它当成这一轮的、停了轮询，晚几十毫秒到的这次整句就没人取了（macOS 上 `firefoxliulanqi` 上屏成「覅」）。
     pub fn poll_rescoring(&mut self) -> bool {
+        if !self.allows_neural_reranking() {
+            self.cancel_rescoring();
+            return false;
+        }
         let mut updated = self.poll_choice();
         let Some(worker) = &self.rescorer else {
             return updated;
         };
         let latest = worker.latest();
         while let Some(scored) = worker.poll() {
-            updated |= scored.serial == latest;
+            if scored.serial != latest {
+                continue;
+            }
+            updated = true;
             let mut cache = self.neural_cache.borrow_mut();
             if let Some((context, keys, mode, texts)) = scored.generated
                 && context == self.rescoring_context()

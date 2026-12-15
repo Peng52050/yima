@@ -1,7 +1,7 @@
 //! Linux 面板的显示注释；原始译文保持不变，译词快捷键只提交原文。
+use serde_json::{Value, json};
 use yima_core::Sense;
 use yima_platform::protocol::Frame;
-use serde_json::{Value, json};
 
 pub(super) fn annotate_frame(frame: &Frame, value: &mut Value) {
     let Some(items) = value["candidates"]["items"].as_array_mut() else {

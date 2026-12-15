@@ -2,16 +2,22 @@
 //! 结构体与构造在这里，各职责的 `impl` 在子模块。
 
 mod app;
+pub(crate) mod aux_preview;
 mod clipboard;
 mod config;
-mod shortcodes;
 mod fields;
 mod library;
 mod navigation;
 mod ollama;
 mod phrases;
+mod reverse_pool;
+pub(crate) mod rime_punctuation;
 mod search;
+mod shortcodes;
+mod single_codes;
+pub use single_codes::SingleCodesAction;
 mod shortcuts;
+pub(crate) mod spelling;
 mod themes;
 mod transfer;
 mod vocabulary;
@@ -76,6 +82,8 @@ pub struct Settings {
 
     pub previews: RefCell<Previews>,
 
+    reverse_pool: reverse_pool::ReversePool,
+
     pub logo: Option<Arc<SvgImage>>,
 
     /// 侧栏品牌字用的宋体字族。
@@ -99,6 +107,12 @@ pub struct Settings {
     /// 输入框的编辑状态；回车或离开时才存进配置。
     pub fields: HashMap<FieldId, TextEdit>,
 
+    pub aux_preview: aux_preview::AuxPreview,
+
+    pub tolerant_spelling_editor: spelling::SpellingEditor,
+    pub spelling_editor: spelling::SpellingEditor,
+    pub rime_punctuation_editor: Option<TextEdit>,
+
     pub cloud_test: CloudTest,
 
     pub ollama: ollama::OllamaManager,
@@ -115,9 +129,17 @@ pub struct Settings {
     /// 词库与码表的清单，进词库页、导入、移除后重扫。
     pub library: Library,
 
+    pub dictionary_removal: Option<crate::library::removal::Removal>,
+
+    pub removed_dictionary: Option<crate::library::removal::Removed>,
+
     pub import: ImportJob,
 
     pub export: ExportJob,
+
+    shortcode_job: Option<shortcodes::ShortcodeJob>,
+
+    pub scheme_dict_rebuild: Option<std::sync::mpsc::Receiver<(String, Result<(), String>)>>,
 
     /// 正在下的模型或词库，一次一个。
     pub download: Downloads,
@@ -154,6 +176,7 @@ pub struct Settings {
 
     /// 开着的短语编辑卡片。
     pub phrase: Option<PhraseEditor>,
+    phrase_page: usize,
 
     /// 统计页的数，进统计页时读。
     pub stats: Option<Stats>,
@@ -227,10 +250,15 @@ impl Settings {
             .ok();
         let download_config = config.download.clone();
         let octagram_status = inspect_octagram(&config.model.octagram_dir);
-        let mut ollama = ollama::OllamaManager::default();
-        if config.model.ollama_enabled {
-            ollama.refresh(&config.model.ollama_host);
-        }
+        let ollama = ollama::OllamaManager::default();
+        let spelling_editor = spelling::SpellingEditor::new(
+            spelling::SpellingKind::Correction,
+            &config.spelling_rules.rules,
+        );
+        let tolerant_spelling_editor = spelling::SpellingEditor::new(
+            spelling::SpellingKind::Tolerant,
+            &config.tolerant_spelling_rules.rules,
+        );
         Self {
             path,
             config,
@@ -242,6 +270,7 @@ impl Settings {
             system_dark: false,
             backdrop: false,
             previews: RefCell::new(Previews::new()),
+            reverse_pool: reverse_pool::ReversePool::default(),
             logo,
             serif: FamilyId::default(),
             menu: None,
@@ -251,6 +280,10 @@ impl Settings {
             sources_open: false,
             expanded: Vec::new(),
             fields: HashMap::new(),
+            aux_preview: aux_preview::AuxPreview::default(),
+            spelling_editor,
+            tolerant_spelling_editor,
+            rime_punctuation_editor: None,
             cloud_test: CloudTest::default(),
             ollama,
             octagram_status,
@@ -258,8 +291,12 @@ impl Settings {
             update: UpdateCheck::load(),
             recording: None,
             library: Library::scan(),
+            dictionary_removal: None,
+            removed_dictionary: None,
             import: ImportJob::default(),
             export: ExportJob::default(),
+            shortcode_job: None,
+            scheme_dict_rebuild: None,
             download: Downloads::with_config(downloads_dir(), download_config),
             dict_index: DictIndex::new(cache_dir()),
             model_index: ModelIndex::new(cache_dir()),
@@ -272,6 +309,7 @@ impl Settings {
             offline_import: OfflineModelJob::default(),
             download_source_open: false,
             phrase: None,
+            phrase_page: 0,
             stats: None,
             stats_cloud: false,
             vocabulary: None,
@@ -351,7 +389,13 @@ fn inspect_octagram(configured_dir: &str) -> yima_lm::OctagramStatus {
     if let Some(dirs) = crate::system::paths::user_dirs() {
         let fallback = dirs.models();
         let status = yima_lm::OctagramModel::inspect_dir(&fallback);
-        if status.is_ready() {
+        if status.is_ready()
+            || matches!(
+                status,
+                yima_lm::OctagramStatus::Unverified { .. }
+                    | yima_lm::OctagramStatus::Invalid { .. }
+            )
+        {
             return status;
         }
     }

@@ -1,9 +1,20 @@
 //! 导入的简码源表是唯一事实来源。缓存指纹与源和内容绑定，损坏时只重建缓存。
 use super::ShortcodeTable;
-use crate::storage::write_atomic;
+use crate::storage::write_atomic_strict as write_atomic;
 use sha2::{Digest, Sha256};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+pub type ShortcodeStamp = (Option<SystemTime>, u64, Vec<u8>);
+
+/// 撤销确认窗口所看到的版本；内容变化会使过期的确认失效。
+#[derive(Debug, PartialEq, Eq)]
+pub struct ShortcodeUndoGeneration {
+    source: PathBuf,
+    current: Option<[u8; 32]>,
+    previous: [u8; 32],
+}
 
 const MAGIC: &[u8; 8] = b"YMSC0001";
 const MAX_SOURCE: u64 = 16 * 1024 * 1024;
@@ -84,6 +95,7 @@ impl ShortcodeTable {
             && !["global", "off", "none", "shortcodes", "build"]
                 .iter()
                 .any(|name| name.eq_ignore_ascii_case(id))
+            && !reserved_device_name(id)
             && !id
                 .chars()
                 .any(|c| c.is_control() || "/\\:*?\"<>|".contains(c))
@@ -105,47 +117,216 @@ impl ShortcodeTable {
                 "没有有效的简码条目",
             ));
         }
-        if source.try_exists()? {
-            if source.metadata()?.len() > MAX_SOURCE {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "旧表过大，请先手工备份",
-                ));
-            }
-            let previous = std::fs::read(&source)?;
-            write_atomic(&source.with_extension("previous"), |w| {
-                w.write_all(&previous)
-            })?;
+        Self::save_import(&source, &cache, &table, text)
+    }
+
+    pub fn import_previewed(
+        root: &Path,
+        id: &str,
+        mut table: Self,
+        merge: bool,
+    ) -> io::Result<usize> {
+        if table.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "No valid shortcodes",
+            ));
         }
-        let bytes = encode(&table, text.as_bytes());
-        write_atomic(&cache, |w| w.write_all(&bytes))?;
-        write_atomic(&source, |w| w.write_all(text.as_bytes()))?;
+        if merge {
+            let mut existing = Self::read_scheme(root, id, false);
+            existing.merge(table);
+            table = existing;
+        }
+        let (source, cache) = paths(root, id)?;
+        let text = table.canonical_source();
+        if text.len() as u64 > MAX_SOURCE {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Shortcode source is too large",
+            ));
+        }
+        Self::save_import(&source, &cache, &table, &text)
+    }
+
+    /// 确认前记录当前表和备份；即使同长度覆盖也能检测内容变更。
+    pub fn undo_generation(root: &Path, id: &str) -> io::Result<Option<ShortcodeUndoGeneration>> {
+        let (source, _) = paths(root, id)?;
+        let Some(previous) = source_digest(&source.with_extension("previous"))? else {
+            return Ok(None);
+        };
+        Ok(Some(ShortcodeUndoGeneration {
+            current: source_digest(&source)?,
+            source,
+            previous,
+        }))
+    }
+
+    /// 确认期间发生变化则返回 None，保留当前源表、缓存与备份。
+    pub fn undo_if_unchanged(
+        root: &Path,
+        id: &str,
+        expected: &ShortcodeUndoGeneration,
+    ) -> io::Result<Option<usize>> {
+        let (source, cache) = paths(root, id)?;
+        if source != expected.source {
+            return Ok(None);
+        }
+        let Some(text) = read_optional_source(&source.with_extension("previous"))? else {
+            return Ok(None);
+        };
+        if expected.current != source_digest(&source)?
+            || expected.previous != <[u8; 32]>::from(Sha256::digest(text.as_bytes()))
+        {
+            return Ok(None);
+        }
+        Self::restore_text(&source, &cache, &text).map(Some)
+    }
+
+    pub fn undo_import(root: &Path, id: &str) -> io::Result<usize> {
+        let (source, cache) = paths(root, id)?;
+        let previous = source.with_extension("previous");
+        let text = read_source(&previous)?;
+        Self::restore_text(&source, &cache, &text)
+    }
+
+    fn restore_text(source: &Path, cache: &Path, text: &str) -> io::Result<usize> {
+        let table = Self::parse_text(text);
+        if table.is_empty() && !super::import::is_canonical(text) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Previous table is invalid",
+            ));
+        }
+        Self::save_import(source, cache, &table, text)
+    }
+
+    /// 只读取固定上限的表头；设置端写入的内容指纹不依赖盘符或 mtime 精度。
+    pub fn source_stamp(root: &Path, id: &str) -> io::Result<Option<ShortcodeStamp>> {
+        let (path, _) = paths(root, id)?;
+        let file = match std::fs::File::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let meta = file.metadata()?;
+        let mut header = Vec::new();
+        file.take(96).read_to_end(&mut header)?;
+        Ok(Some((meta.modified().ok(), meta.len(), header)))
+    }
+
+    fn save_import(source: &Path, cache: &Path, table: &Self, text: &str) -> io::Result<usize> {
+        let previous = match read_source(source) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let dir = source.parent().expect("source path has a scheme directory");
+                let id = dir
+                    .file_name()
+                    .and_then(|id| id.to_str())
+                    .unwrap_or_default();
+                let root = dir.parent().expect("scheme path has a root");
+                Self::load_from_dir(&root.join("shortcodes"), Some(id)).canonical_source()
+            }
+            Err(error) => return Err(error),
+        };
+        if previous == text && source.try_exists()? {
+            return Ok(table.len());
+        }
+        if previous.len() as u64 > MAX_SOURCE {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Previous table is too large",
+            ));
+        }
+        let bytes = encode(table, text.as_bytes());
+        write_atomic(cache, |w| w.write_all(&bytes))?;
+        write_atomic(&source.with_extension("previous"), |w| {
+            w.write_all(previous.as_bytes())
+        })?;
+        write_atomic(source, |w| w.write_all(text.as_bytes()))?;
         Ok(table.len())
     }
 
     pub fn for_scheme(root: &Path, id: &str) -> Self {
+        Self::read_scheme(root, id, true)
+    }
+
+    pub fn existing_count(root: &Path, id: &str) -> usize {
+        Self::read_scheme(root, id, false).len()
+    }
+
+    fn read_scheme(root: &Path, id: &str, rebuild_cache: bool) -> Self {
         let Ok((source, cache)) = paths(root, id) else {
             return Self::default();
         };
-        let Ok(meta) = source.metadata() else {
-            return Self::load_from_dir(&root.join("shortcodes"), Some(id));
+        let meta = match source.metadata() {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Self::load_from_dir(&root.join("shortcodes"), Some(id));
+            }
+            Err(_) => return Self::default(),
         };
         if meta.len() > MAX_SOURCE {
             return Self::default();
         }
-        let Ok(text) = std::fs::read_to_string(&source) else {
+        let Ok(text) = read_source(&source) else {
             return Self::default();
         };
         if let Some(table) = read_cache(&cache, text.as_bytes()) {
             return table;
         }
         let table = Self::parse_text(&text);
-        if !table.is_empty() {
+        if rebuild_cache && !table.is_empty() {
             let buf = encode(&table, text.as_bytes());
             if let Err(error) = write_atomic(&cache, |w| w.write_all(&buf)) {
-                tracing::warn!(%error,"无法更新简码缓存，使用源表");
+                tracing::warn!(%error,"Could not update shortcode cache; using source");
             }
         }
         table
     }
+}
+
+fn read_optional_source(path: &Path) -> io::Result<Option<String>> {
+    match read_source(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn source_digest(path: &Path) -> io::Result<Option<[u8; 32]>> {
+    read_optional_source(path).map(|text| text.map(|text| Sha256::digest(text.as_bytes()).into()))
+}
+
+fn read_source(path: &Path) -> io::Result<String> {
+    let file = std::fs::File::open(path)?;
+    let mut text = String::new();
+    file.take(MAX_SOURCE + 1).read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_SOURCE {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Shortcode source is too large",
+        ));
+    }
+    Ok(text)
+}
+
+fn reserved_device_name(id: &str) -> bool {
+    let stem = id
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|suffix| {
+            matches!(
+                suffix,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
 }

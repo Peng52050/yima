@@ -1,17 +1,17 @@
 use std::fmt;
 
-use yima_core::{AuxCodeMode, DelimiterSingleCharMode, ModeKeys};
 use serde::{Deserialize, Serialize};
+use yima_core::{AuxCodeMode, DelimiterSingleCharMode, ModeKeys};
 
 use crate::scheme_manifest::SchemeOverlay;
 
-use super::{Config, PAGE_KEY_OPTIONS, PageKeys};
 use super::commit_key::{CommitKey, CommitKeys};
 use super::highlight_keys::HighlightKeys;
 use super::key_combo::KeyCombo;
 use super::modifiers::Modifiers;
 use super::quick_select::QuickSelectKeys;
 use super::switch_key::SwitchKeys;
+use super::{Config, PAGE_KEY_OPTIONS, PageKeys};
 
 /// 配置文件 `[shortcut]` 分节：前缀模式键（Core 的 [`ModeKeys`]）加壳层的修饰键组合。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,8 +131,22 @@ pub struct ShortcutConfig {
     pub commit_make_word: Option<KeyCombo>,
 
     /// 顶功 42顶 ↔ 3定 热切换快捷键（缺省 `ctrl+shift+d`，仅激活形码方案时生效）。
-    #[serde(default = "default_toggle_ding_mode", with = "super::optional_key_combo")]
+    #[serde(
+        default = "default_toggle_ding_mode",
+        with = "super::optional_key_combo"
+    )]
     pub toggle_ding_mode: Option<KeyCombo>,
+
+    /// 精确删除当前高亮的个人形码词；空串关闭，缺省 Ctrl+Shift+S。
+    #[serde(
+        default = "default_delete_user_code_word",
+        with = "super::optional_key_combo"
+    )]
+    pub delete_user_code_word: Option<KeyCombo>,
+}
+
+const fn default_delete_user_code_word() -> Option<KeyCombo> {
+    Some(KeyCombo::DELETE_USER_CODE_WORD_DEFAULT)
 }
 
 const fn default_toggle_ding_mode() -> Option<KeyCombo> {
@@ -191,6 +205,7 @@ impl Default for ShortcutConfig {
             shift_quick_select: false,
             commit_make_word: Some(KeyCombo::COMMIT_MAKE_WORD_DEFAULT),
             toggle_ding_mode: Some(KeyCombo::TOGGLE_DING_MODE_DEFAULT),
+            delete_user_code_word: default_delete_user_code_word(),
         }
     }
 }
@@ -333,6 +348,7 @@ pub enum KeyBinding {
     PickCharKeys,
     SuperTipsCommitKey,
     ToggleDingMode,
+    DeleteUserCodeWord,
     CommitCandidate,
     CommitRaw,
     SymbolGuideKey,
@@ -372,7 +388,8 @@ fn shifted_combo(mut combo: KeyCombo) -> KeyCombo {
 }
 
 fn combos_collide(a_id: KeyBinding, a: KeyCombo, b_id: KeyBinding, b: KeyCombo) -> bool {
-    let eq = |x: KeyCombo, y: KeyCombo| x.virtual_key() == y.virtual_key() && x.modifiers == y.modifiers;
+    let eq =
+        |x: KeyCombo, y: KeyCombo| x.virtual_key() == y.virtual_key() && x.modifiers == y.modifiers;
     if eq(a, b) {
         return true;
     }
@@ -460,7 +477,14 @@ pub fn validate_key_bindings(config: &Config, overlay: Option<&SchemeOverlay>) -
         (KeyBinding::CharsetFilter, shortcut.charset_filter),
         (KeyBinding::CommitMakeWord, shortcut.commit_make_word),
         (KeyBinding::ToggleDingMode, shortcut.toggle_ding_mode),
-        (KeyBinding::SuperTipsToggle, config.super_tips.toggle_shortcut),
+        (
+            KeyBinding::DeleteUserCodeWord,
+            shortcut.delete_user_code_word,
+        ),
+        (
+            KeyBinding::SuperTipsToggle,
+            config.super_tips.toggle_shortcut,
+        ),
     ] {
         if let Some(combo) = maybe {
             composing_combos.push((id, combo));
@@ -498,9 +522,7 @@ pub fn validate_key_bindings(config: &Config, overlay: Option<&SchemeOverlay>) -
     }
 
     // 译词修饰键 + 数字
-    if !shortcut.translation.is_empty()
-        && shortcut.translation == shortcut.translation_second
-    {
+    if !shortcut.translation.is_empty() && shortcut.translation == shortcut.translation_second {
         conflicts.push(KeyConflict {
             scope: KeyScope::ComposingCombo,
             primary: KeyBinding::Translation,
@@ -583,9 +605,11 @@ pub fn validate_key_bindings(config: &Config, overlay: Option<&SchemeOverlay>) -
         None => {}
     }
     if config.aux_code.enabled && config.general.aux_code_mode() == AuxCodeMode::Direct {
-        let ch = single_symbol_char(&config.general.aux_code_gather_key)
-            .unwrap_or_else(|| config.general.aux_code_gather_key());
-        composing_chars.push((KeyBinding::AuxCodeGatherKey, ch, false));
+        let configured = overlay
+            .and_then(|o| o.aux_code_gather_key.as_deref())
+            .and_then(single_symbol_char);
+        let ch = configured.unwrap_or_else(|| config.general.aux_code_gather_key());
+        composing_chars.push((KeyBinding::AuxCodeGatherKey, ch, configured.is_some()));
     }
 
     if shortcut.commit_candidate == shortcut.commit_raw {
@@ -888,6 +912,38 @@ mod tests {
         ] {
             assert!(toml::from_str::<ShortcutConfig>(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn personal_code_word_deletion_defaults_resets_and_conflicts_are_distinct() {
+        let mut config = crate::Config::default();
+        assert_eq!(
+            config.shortcut.delete_user_code_word,
+            Some(KeyCombo::DELETE_USER_CODE_WORD_DEFAULT)
+        );
+        assert_ne!(
+            config.shortcut.delete_user_code_word,
+            config.shortcut.toggle_ding_mode
+        );
+        let parsed: crate::Config =
+            toml::from_str("[shortcut]\ndelete_user_code_word = \"\"\n").unwrap();
+        assert!(parsed.shortcut.delete_user_code_word.is_none());
+        assert!(
+            !"shift+s"
+                .parse::<KeyCombo>()
+                .unwrap()
+                .valid_user_code_deletion()
+        );
+
+        config.shortcut.delete_user_code_word = config.shortcut.toggle_ding_mode;
+        let conflicts = validate_key_bindings(&config, None);
+        assert!(conflicts.iter().any(|conflict| {
+            matches!(
+                (conflict.primary, conflict.secondary),
+                (KeyBinding::ToggleDingMode, KeyBinding::DeleteUserCodeWord)
+                    | (KeyBinding::DeleteUserCodeWord, KeyBinding::ToggleDingMode)
+            )
+        }));
     }
 
     #[test]

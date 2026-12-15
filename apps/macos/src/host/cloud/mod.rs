@@ -1,10 +1,10 @@
 //! 云端：测试连接的起停与轮询，联想的等待 / 取消 / 轮询与结果套用到当前页。
 
+mod connection_monitor;
 mod predict_monitor;
-mod test_monitor;
 
+pub(super) use connection_monitor::CloudTestMonitor;
 pub(super) use predict_monitor::PredictMonitor;
-pub(super) use test_monitor::CloudTestMonitor;
 
 use std::time::Instant;
 
@@ -52,10 +52,7 @@ impl Host {
             Ok(test) => {
                 self.cloud_test = Some(test);
                 self.cloud_test_monitor.start();
-                self.preferences.set_status(&format!(
-                    "正在测试云服务连接：{} · {} …",
-                    config.base_url, config.model
-                ));
+                self.preferences.set_status("正在测试云服务连接…");
             }
             Err(error) => {
                 self.preferences.set_status(&format!(
@@ -85,8 +82,7 @@ impl Host {
         self.cloud_test_monitor.stop();
         match outcome {
             Ok(report) => self.preferences.set_status(&format!(
-                "云服务连接正常：{} 在 {} ms 内回复",
-                report.model,
+                "云服务连接正常：{} ms 内收到回复",
                 report.elapsed.as_millis()
             )),
             Err(error) => self.preferences.set_status(&format!(
@@ -271,7 +267,7 @@ pub(super) fn cloud_slots_untouched(
     page == 0 && (local_empty || highlighted < page_size.saturating_sub(capacity))
 }
 
-/// 连通性测试的错误换成给用户看的中文；接口返回的原话保留，方便对着服务商文档查。
+/// 云服务错误换成给用户看的中文；连通性测试不返回接口的原话。
 pub(super) fn describe_predict_error(error: &PredictError) -> String {
     match error {
         PredictError::MissingApiKey(env) => {
@@ -287,6 +283,7 @@ pub(super) fn describe_predict_error(error: &PredictError) -> String {
         PredictError::Encode(error) => format!("请求编码失败：{error}"),
         PredictError::Runtime(error) => format!("起不了后台线程：{error}"),
         PredictError::Api(error) => format!("请求失败：{error}"),
+        PredictError::ConnectionUnavailable => "请求失败，请检查服务地址、模型和凭据".to_owned(),
     }
 }
 

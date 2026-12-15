@@ -142,10 +142,12 @@ fn launch_portable_server(args: &[&str]) -> Result<(), String> {
     if let Some(dir) = server.parent() {
         cmd.current_dir(dir);
     }
-    cmd.args(args)
-        .spawn()
-        .map(drop)
-        .map_err(|error| tr_args("action.cant_launch", &[("program", &"YimaServer.exe"), ("error", &error)]))
+    cmd.args(args).spawn().map(drop).map_err(|error| {
+        tr_args(
+            "action.cant_launch",
+            &[("program", &"YimaServer.exe"), ("error", &error)],
+        )
+    })
 }
 
 fn run_portable_server(args: &[&str]) -> Result<(), String> {
@@ -154,10 +156,12 @@ fn run_portable_server(args: &[&str]) -> Result<(), String> {
     if let Some(dir) = server.parent() {
         cmd.current_dir(dir);
     }
-    let status = cmd
-        .args(args)
-        .status()
-        .map_err(|error| tr_args("action.cant_launch", &[("program", &"YimaServer.exe"), ("error", &error)]))?;
+    let status = cmd.args(args).status().map_err(|error| {
+        tr_args(
+            "action.cant_launch",
+            &[("program", &"YimaServer.exe"), ("error", &error)],
+        )
+    })?;
     if !status.success() {
         return Err(tr_args(
             "action.cant_launch",

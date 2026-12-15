@@ -1,8 +1,8 @@
 //! 释义兜底的提示词与回复解析。
 
-use yima_core::{FilledGloss, Language, PartOfSpeech, Sense, Translation};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use yima_core::{FilledGloss, Language, PartOfSpeech, Sense, Translation};
 
 use crate::reply::{self, ReplySchema};
 

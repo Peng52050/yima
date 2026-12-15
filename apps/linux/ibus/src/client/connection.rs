@@ -12,13 +12,11 @@ use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use yima_platform::protocol::linux::{
-    Capabilities, LINUX_UI_PROTOCOL, LinuxEvent, socket_path,
-};
+use serde_json::{Value, json};
+use yima_platform::protocol::linux::{Capabilities, LINUX_UI_PROTOCOL, LinuxEvent, socket_path};
 use yima_platform::protocol::{
     ClientMessage, KeyEvent, PROTOCOL_VERSION, SessionId, read_message, write_message,
 };
-use serde_json::{Value, json};
 
 use super::Reply;
 use crate::error::IbusError;
@@ -52,12 +50,17 @@ impl Connection {
         Self::connect_at(&socket_path())
     }
 
-    /// 连指定路径上的 Server。测试用假 Server 时走这条，不去动进程级的环境变量。
+    /// 连指定路径上的 Server。
     pub fn connect_at(path: &std::path::Path) -> Result<Self, IbusError> {
         let stream = UnixStream::connect(path).map_err(|source| IbusError::Connect {
             path: path.display().to_string(),
             source,
         })?;
+        Self::from_stream(stream)
+    }
+
+    /// 为已连接的 Unix 流设置超时并验证对端。协议测试用 socketpair，不依赖文件系统监听。
+    pub(super) fn from_stream(stream: UnixStream) -> Result<Self, IbusError> {
         stream.set_read_timeout(Some(TIMEOUT)).ok();
         stream.set_write_timeout(Some(TIMEOUT)).ok();
         if !same_user(&stream) {

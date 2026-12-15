@@ -60,7 +60,6 @@ fn run() -> Result<(), CliError> {
     tracing::info!(total_ms = started.elapsed().as_millis(), "Engine 就绪");
     engine.set_english_mode(args.english_mode);
     engine.set_chinese_first(args.chinese_first);
-    engine.set_spelling_correction(!args.no_spelling_correction);
     engine.set_zero_initial_abbreviation(args.zero_initial_abbreviation);
     engine.set_show_tones(args.show_tones);
     engine.set_emoji_limit(usize::from(args.emoji_limit));
@@ -268,7 +267,8 @@ fn build_engine(args: &Args) -> Result<Engine, CliError> {
         path.is_file().then_some(path)
     });
     let english_ipa = args.english_ipa.clone().or_else(|| {
-        let path = Path::new("data/generated").join(ENGLISH_PRONUNCIATIONS_FILE);
+        let fallback = Path::new("data/generated").join(ENGLISH_PRONUNCIATIONS_FILE);
+        let path = yima_platform::resources::find_compatible_file(&fallback).unwrap_or(fallback);
         path.is_file().then_some(path)
     });
     let started = Instant::now();
@@ -295,10 +295,10 @@ fn build_engine(args: &Args) -> Result<Engine, CliError> {
         .with_learner(Box::new(learner));
     // 回放按日志逐键重喂：日志里选词之后的退格删的是字母，不是撤回选择
     engine.set_hold_selections(false);
-    let general = args
-        .general_dict
-        .clone()
-        .unwrap_or_else(|| PathBuf::from(format!("data/generated/dicts/{GENERAL_DICTIONARY}.qj")));
+    let general = args.general_dict.clone().unwrap_or_else(|| {
+        let fallback = PathBuf::from(format!("data/generated/dicts/{GENERAL_DICTIONARY}.qj"));
+        yima_platform::resources::find_compatible_file(&fallback).unwrap_or(fallback)
+    });
     let mut extras = Vec::new();
     if general.as_os_str() != "none" && general.is_file() {
         let mut dictionary = Dictionary::from_path(&general)?;
@@ -478,6 +478,12 @@ fn build_engine(args: &Args) -> Result<Engine, CliError> {
     if config.fuzzy.any() {
         tracing::info!(rules = ?config.fuzzy, "fuzzy pinyin enabled");
     }
+    engine.set_spelling_correction(
+        config.general.spelling_correction && !args.no_spelling_correction,
+    );
+    yima_platform::apply_spelling_rules(&mut engine, &config);
+    engine.set_next_marks_per_page(config.model.next_marks_per_page);
+    engine.set_choice_confidence_gate(f64::from(config.model.confidence_gate.0));
     engine.set_blocked_words(config.dictionaries.blocked.clone());
     engine.set_base_words(config.dictionaries.base);
     engine.set_traditional(config.general.traditional());
@@ -555,7 +561,7 @@ fn build_engine(args: &Args) -> Result<Engine, CliError> {
         // CLI 没有配置开关：给了码表即开辅码（缺省关），replay 统计不哑
         engine.set_aux_enabled(true);
     }
-    if config.predict.enabled {
+    if config.predict.prediction_allowed() {
         let predictor = CloudPredictor::new(&config.predict)?;
         engine = engine.with_predictor(Box::new(predictor));
     }

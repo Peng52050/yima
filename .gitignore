@@ -26,17 +26,5 @@ docs/plan/
 docs/notes/
 Todo/
 
-# Test files, test fixtures, and local test scripts (not uploaded)
-**/tests/
-**/tests.rs
-**/*_tests.rs
-**/*_test.rs
-**/test_*.rs
-**/testdata/
-**/fixtures/
+# Operator-specific Windows integration script; repository tests are tracked.
 apps/windows/scripts/test-local.ps1
-
-# Keep the portable regression suite in the repository.
-!crates/yima-platform/tests/
-crates/yima-platform/tests/*
-!crates/yima-platform/tests/portable_input.rs

@@ -11,7 +11,7 @@ use yima_platform::{
     preedit_mode_label,
 };
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_args};
 use crate::message::{Message, Popup, SizeKind};
 use crate::support::Feature;
 use crate::view::Page;
@@ -42,7 +42,7 @@ pub fn appearance(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
         .themes()
         .iter()
         .find(|t| t.id() == general.theme_id())
-        .map(|t| t.name().to_owned())
+        .map(|theme| themes::theme_name(theme).to_owned())
         .unwrap_or_else(|| general.theme_id().to_owned());
     let theme_count = page.settings.themes.themes().len();
     let import_theme = Button::new(tr("appearance.import_theme")).build(
@@ -51,11 +51,18 @@ pub fn appearance(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
         "import-theme",
         Message::ImportTheme,
     )?;
+    let count = theme_count.to_string();
+    let current = tr_args(
+        "appearance.theme_current",
+        &[("name", &current_theme_name), ("count", &count)],
+    );
+    let help = format!("{current} {}", tr("appearance.theme_import_help"));
     let themes_head = with_notice(
         ui,
         page,
         SettingRow::new(tr("appearance.theme"))
-            .info(&format!("当前：{current_theme_name}（共 {theme_count} 套，点击展开选择）"))
+            .detail(&help)
+            .stacked()
             .control(import_theme),
         "themes",
     )?;
@@ -64,7 +71,11 @@ pub fn appearance(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
         Ok(vec![cards])
     })?;
     out.push(section_title(ui, theme, tr("appearance.appearance"))?);
-    out.push(nested(ui, page, vec![Branch::leaf(appearance), themes_branch])?);
+    out.push(nested(
+        ui,
+        page,
+        vec![Branch::leaf(appearance), themes_branch],
+    )?);
 
     let layout = choice(
         ui,
@@ -111,6 +122,7 @@ pub fn appearance(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
     out.push(nested(ui, page, vec![layout, Branch::leaf(preedit)])?);
 
     let own = general.renderer == CandidateRenderer::Yima;
+    let high_contrast = themes::high_contrast(general.theme_id());
     let mut glass_rows = Vec::new();
     if Feature::GlassBackdrop.here() {
         glass_rows.push(toggle_info(
@@ -119,8 +131,8 @@ pub fn appearance(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
             tr("appearance.glass_backdrop"),
             Some(tr("appearance.glass_backdrop_info")),
             ("general", "glass_backdrop"),
-            general.glass_backdrop,
-            !own,
+            general.glass_backdrop && !high_contrast,
+            !own || high_contrast,
         )?);
     }
     if Feature::GlassOpacity.here() {
@@ -130,7 +142,7 @@ pub fn appearance(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
             (tr("appearance.glass_opacity"), ("general", "glass_opacity")),
             general.glass_opacity_ratio(),
             (20.0, 95.0),
-            !own || !general.glass_backdrop,
+            !own || !general.glass_backdrop || high_contrast,
         )?);
     }
     if Feature::CompactPanel.here() {
@@ -156,7 +168,11 @@ pub fn appearance(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
                 ui,
                 theme,
                 "corner-radius",
-                Message::set("general", "corner_radius", i64::from(radius.saturating_sub(2))),
+                Message::set(
+                    "general",
+                    "corner_radius",
+                    i64::from(radius.saturating_sub(2)),
+                ),
                 Message::set("general", "corner_radius", i64::from((radius + 2).min(32))),
             )?;
         glass_rows.push(
@@ -195,15 +211,30 @@ pub fn appearance(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
         .control(font)
         .build(ui, theme)?;
     let candidate = size(ui, page, SizeKind::Candidate, own)?;
-    let preset_17 = Button::new("紧凑 17")
+    let preset_17 = Button::new(tr("appearance.size_preset_compact"))
         .disabled(!own)
-        .build(ui, theme, "size-preset-17", Message::set("general", "candidate_font_size", 17.0))?;
-    let preset_19 = Button::new("推荐 19")
+        .build(
+            ui,
+            theme,
+            "size-preset-17",
+            Message::set("general", "candidate_font_size", 17.0),
+        )?;
+    let preset_19 = Button::new(tr("appearance.size_preset_normal"))
         .disabled(!own)
-        .build(ui, theme, "size-preset-19", Message::set("general", "candidate_font_size", 19.0))?;
-    let preset_22 = Button::new("大字 22")
+        .build(
+            ui,
+            theme,
+            "size-preset-19",
+            Message::set("general", "candidate_font_size", 19.0),
+        )?;
+    let preset_22 = Button::new(tr("appearance.size_preset_large"))
         .disabled(!own)
-        .build(ui, theme, "size-preset-22", Message::set("general", "candidate_font_size", 22.0))?;
+        .build(
+            ui,
+            theme,
+            "size-preset-22",
+            Message::set("general", "candidate_font_size", 22.0),
+        )?;
     let preset_bar = ui.scene().node(
         bamboo_slip::taffy::Style {
             flex_direction: bamboo_slip::taffy::FlexDirection::Row,

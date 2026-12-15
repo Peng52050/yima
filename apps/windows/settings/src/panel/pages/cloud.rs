@@ -2,12 +2,12 @@
 
 use std::path::PathBuf;
 
-use yima_predict::{ConnectionTest, PredictConfig};
 use windows_reactor::{
     Button, CancellationToken, ChildrenControl, ContentControl, LayoutControl, NumberBox,
     Orientation, PasswordBox, StackPanel, TextBlock, TextBox, TextWrapping, ToggleSwitch, View,
     ViewContext,
 };
+use yima_predict::{ConnectionTest, PredictConfig};
 
 use crate::panel::cloud_status::CloudStatus;
 use crate::panel::controls::{field, labeled, note, page, section};
@@ -27,13 +27,7 @@ pub(crate) fn run_test(
         }
         if let Some(result) = test.poll() {
             return result
-                .map(|report| {
-                    format!(
-                        "连接成功：模型 {}，耗时 {} ms",
-                        report.model,
-                        report.elapsed.as_millis()
-                    )
-                })
+                .map(|report| format!("连接成功：{} ms 内收到回复", report.elapsed.as_millis()))
                 .map_err(|error| error.to_string());
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -58,7 +52,7 @@ pub(crate) fn view(settings: &Settings, context: &mut ViewContext<Settings>) -> 
         ),
         field(
             "启用云联想",
-            "开启后组句时会把光标附近的几十个字发给下面的服务，让模型补全整句、联想下文；密钥框里的内容不发送。",
+            "云联想只发送当前拼音和候选提示；整句补全须按快捷键。翻译与本地服务的独立授权请用新版设置。",
             ToggleSwitch::new()
                 .is_on(p.enabled)
                 .on_toggled(context.callback(Message::CloudEnabled)),

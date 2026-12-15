@@ -196,3 +196,7 @@ theme.json + Frame 数据
 - 背景毛玻璃只有 macOS 与 Windows 11 有（`material`，壳垫系统材质）；Windows 10 与预览图照旧画 `fill`。
 - 主题只能以目录形式安装，`extends` 只能继承内置主题。
 - Linux 上候选窗由 Fcitx5 / IBus 画，主题不生效。
+
+### 高对比预设
+
+`high-contrast-light` 与 `high-contrast-dark` 是普通的内置主题文件，锁定各自的深浅色；不声明系统材质，不使用渐变，也不会对候选高亮做淡入过渡。短横排使用独立的释义行，竖排和候选条的选中释义在选中底色上绘制。可用 `cargo test -p yima-render --test high_contrast` 直接对合成位图中的正文、释义和选中描边取样，对照 [WCAG 2.2 文本和非文本对比度](https://www.w3.org/TR/WCAG22/#contrast-minimum)。

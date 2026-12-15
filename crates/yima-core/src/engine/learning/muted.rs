@@ -60,6 +60,10 @@ impl Learner for MutedLearner {
         self.inner.set_app_profile(profile);
     }
 
+    fn set_scene_global_fallback(&mut self, enabled: bool) -> bool {
+        self.inner.set_scene_global_fallback(enabled)
+    }
+
     fn record(&mut self, candidate: &Candidate) {
         if !self.muted() {
             self.inner.record(candidate);

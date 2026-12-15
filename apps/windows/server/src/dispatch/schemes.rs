@@ -3,7 +3,6 @@
 //! 随包方案在安装目录的 `data/generated/schemes/`（词库仓库发的 `<id>.qj`），用户方案在 `%APPDATA%\Yima\schemes\<id>\`，
 //! 找法与「没变不重读」见 [`yima_platform::SchemeSlot`]。
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use yima_platform::Config;
@@ -54,26 +53,37 @@ impl Router {
         self.reload_schemes_in(config, None);
     }
 
-    fn reload_schemes_in(
-        &mut self,
-        config: &Config,
-        user_dirs: Option<&yima_platform::UserDirs>,
-    ) {
+    fn reload_schemes_in(&mut self, config: &Config, user_dirs: Option<&yima_platform::UserDirs>) {
         let custom = user_dirs
             .cloned()
             .or_else(|| self.resolve_user_dirs())
             .map(|dirs| dirs.custom());
-        if let Some(root) = &custom {
-            config.apply_shortcodes(&mut self.engine, root);
-        } else {
-            self.engine.set_shortcodes(yima_core::ShortcodeTable::default());
-        }
-        self.scheme_slot.apply(
-            &mut self.engine,
+        let prepared = self.scheme_slot.prepare(
             config,
             custom.as_deref(),
             self.bundled_schemes.as_deref(),
+            self.engine.code_scheme().is_some(),
         );
+        self.apply_prepared_scheme(config, custom.as_deref(), prepared);
+    }
+
+    fn apply_prepared_scheme(
+        &mut self,
+        config: &Config,
+        custom: Option<&Path>,
+        prepared: yima_platform::PreparedScheme,
+    ) {
+        if let Some(root) = custom {
+            config.apply_shortcodes(&mut self.engine, root);
+        } else {
+            self.engine
+                .set_shortcodes(yima_core::ShortcodeTable::default());
+        }
+        let was_shape_only = self.engine.uses_shape_only();
+        self.scheme_slot.apply_prepared(&mut self.engine, prepared);
+        if was_shape_only != self.engine.uses_shape_only() {
+            self.sync_scheme_local_model();
+        }
     }
 
     /// 若当前方案选了 `user/schemes/<id>` 下的 Rime `;` 辅码方案（如 `pinyin_simp`），
@@ -96,11 +106,8 @@ impl Router {
 
         // 双拼/主方案轴与独立辅码轴正交解耦：仅当用户未在 `[aux_code]` 显式指定独立辅码方案时，
         // 才兼容旧版 `scheme = "<rime_aux_id>"` 自动挂载。
-        let has_explicit_aux =
-            config.aux_code.enabled && !config.aux_code.scheme.trim().is_empty();
-        if !has_explicit_aux
-            && let Some(custom_id) = config.general.custom_shuangpin()
-        {
+        let has_explicit_aux = config.aux_code.enabled && !config.aux_code.scheme.trim().is_empty();
+        if !has_explicit_aux && let Some(custom_id) = config.general.custom_shuangpin() {
             let scheme_dir = manifest
                 .find(&custom_id, yima_platform::aux_schemes::KIND)
                 .and_then(|m| m.resolve_path(&schemes_dir))
@@ -134,6 +141,11 @@ impl Router {
             }
         }
 
+        if let Some(reload) = &mut self.reload {
+            reload.scheme_dict_sources.clear();
+            reload.scheme_dict_snapshot = None;
+            reload.scheme_dict_scan = None;
+        }
         // 应用 `schemes.toml` 中的 `dicts` 逐表独立增量缓存与方案级 `[scheme.overlay]` 覆盖
         let active_scheme_id = if config.general.scheme().is_on() {
             let trimmed = config.general.scheme.trim();
@@ -148,18 +160,28 @@ impl Router {
         if !active_scheme_id.is_empty()
             && let Some(m) = manifest
                 .find(&active_scheme_id, yima_platform::aux_schemes::KIND)
-                .or_else(|| manifest.find(&active_scheme_id, yima_platform::shuangpin_schemes::KIND))
+                .or_else(|| {
+                    manifest.find(&active_scheme_id, yima_platform::shuangpin_schemes::KIND)
+                })
         {
             let dict_paths = m.resolve_dict_paths(&schemes_dir);
             if !dict_paths.is_empty() {
+                if let Some(reload) = &mut self.reload {
+                    reload.scheme_dict_sources.clone_from(&dict_paths);
+                    reload.scheme_dict_snapshot =
+                        Some(super::reload::fingerprint_scheme_dicts(&dict_paths));
+                }
                 let dict_dir = m
                     .resolve_path(&schemes_dir)
+                    .filter(|path| path.is_dir())
                     .unwrap_or_else(|| schemes_dir.join(&active_scheme_id));
-                let scheme_dicts = load_scheme_extra_dicts(&dict_dir, &dict_paths);
+                let scheme_dicts = load_scheme_extra_dicts(&dict_dir, &m.name, &dict_paths);
                 if !scheme_dicts.is_empty() {
                     let mut all = self.load_base_dictionaries(config, &user_dirs);
+                    let scheme_count = scheme_dicts.len();
                     all.extend(scheme_dicts);
-                    self.engine.set_extra_dictionaries(all);
+                    self.engine
+                        .set_extra_dictionaries_with_scheme_tail(all, scheme_count);
                     if let Some(reload) = &mut self.reload {
                         reload.scheme_dicts_active = true;
                     }
@@ -191,8 +213,28 @@ impl Router {
             .as_deref()
             .and_then(|s| s.trim().chars().next())
         {
-            self.engine.set_aux_code_key(key, config.general.page_keys());
+            self.engine
+                .set_aux_code_key(key, config.general.page_keys());
             self.config.aux_code_key = self.engine.aux_code_key();
+        }
+        if let Some(raw) = &overlay.aux_code_gather_key {
+            let mut keys = raw.trim().chars();
+            if let (Some(key), None) = (keys.next(), keys.next())
+                && yima_core::is_valid_aux_code_key(key, config.general.page_keys())
+            {
+                let conflict = yima_platform::validate_key_bindings(config, Some(overlay))
+                    .into_iter()
+                    .find(|item| {
+                        use yima_platform::KeyBinding::AuxCodeGatherKey;
+                        item.primary == AuxCodeGatherKey || item.secondary == AuxCodeGatherKey
+                    });
+                if let Some(conflict) = conflict {
+                    tracing::warn!(?conflict, "Ignored conflicting scheme auxiliary gather key");
+                } else {
+                    self.engine
+                        .set_aux_gather_key(key, config.general.page_keys());
+                }
+            }
         }
         if let Some(alpha) = &overlay.aux_alphabet {
             self.engine.set_aux_alphabet(alpha);
@@ -231,6 +273,10 @@ impl Router {
         self.config.themes_stamp = themes_stamp;
 
         self.engine.set_aux_mode(config.general.aux_code_mode());
+        self.engine.set_aux_gather_key(
+            config.general.aux_code_gather_key(),
+            config.general.page_keys(),
+        );
         let aux_key = if !config.aux_code.separator.trim().is_empty() {
             config.aux_code.separator_char()
         } else {
@@ -260,7 +306,7 @@ impl Router {
         }
     }
 
-    /// 快捷键一键轮切方案（默认全拼 ↔ `schemes.toml` 已登记可见方案），写入配置并触发即时热重载。
+    /// 快捷键一键轮切方案，共用设置页的可用形码列表，并保留可见的清单配置。
     pub(super) fn cycle_scheme(&mut self) -> Option<String> {
         let user_dirs = self.resolve_user_dirs()?;
         let cfg_path = self
@@ -282,52 +328,83 @@ impl Router {
             is_code: bool,
         }
 
-        let manifest = yima_platform::scheme_manifest::SchemeManifest::load(
-            &user_dirs.custom().join("schemes"),
-        );
+        let custom = user_dirs.custom();
+        let manifest =
+            yima_platform::scheme_manifest::SchemeManifest::load(&custom.join("schemes"));
+        let code_schemes =
+            yima_platform::code_schemes::list(Some(&custom), self.bundled_schemes.as_deref());
         let mut ring: Vec<RingEntry> = vec![RingEntry {
             id: "pinyin".to_owned(),
             label: "全拼".to_owned(),
             is_code: false,
         }];
-        for entry in manifest.schemes.iter().filter(|s| s.visible) {
-            let id = entry.id.trim().to_owned();
+        let mut visible: Vec<_> = manifest
+            .schemes
+            .iter()
+            .filter(|entry| entry.visible)
+            .collect();
+        visible.sort_by_key(|entry| entry.order);
+        for entry in visible {
+            let id = entry.id.trim();
             if id.is_empty() || ring.iter().any(|e| e.id == id) {
                 continue;
             }
+            if entry.matches_kind(yima_platform::code_schemes::KIND)
+                && let Some(code) = code_schemes.iter().find(|code| code.id == id)
+            {
+                ring.push(RingEntry {
+                    id: code.id.clone(),
+                    label: code.label.clone(),
+                    is_code: true,
+                });
+                continue;
+            }
+            // 明确写为形码却不在共同的可用列表：隐藏、缺表或无法读取，不当作拼音方案。
+            if entry
+                .kind
+                .trim()
+                .eq_ignore_ascii_case(yima_platform::code_schemes::KIND)
+            {
+                continue;
+            }
             let label = if entry.name.trim().is_empty() {
-                id.clone()
+                id
             } else {
-                entry.name.trim().to_owned()
+                entry.name.trim()
             };
-            let kind = entry.kind.trim();
-            let is_code = kind.eq_ignore_ascii_case(yima_platform::code_schemes::KIND)
-                || (kind.is_empty()
-                    && yima_platform::code_schemes::find(
-                        &id,
-                        Some(&user_dirs.custom()),
-                        self.bundled_schemes.as_deref(),
-                    )
-                    .is_some());
-            ring.push(RingEntry { id, label, is_code });
+            ring.push(RingEntry {
+                id: id.to_owned(),
+                label: label.to_owned(),
+                is_code: false,
+            });
+        }
+        for code in code_schemes {
+            if !ring.iter().any(|entry| entry.id == code.id) {
+                ring.push(RingEntry {
+                    id: code.id,
+                    label: code.label,
+                    is_code: true,
+                });
+            }
         }
         if ring.len() <= 1 {
             return None;
         }
-        let current_cfg = yima_platform::Config::load(cfg_path).ok();
-        let current_code = current_cfg
-            .as_ref()
-            .and_then(|c| c.general.code())
-            .unwrap_or_default();
-        let current_scheme = current_cfg
-            .as_ref()
-            .map(|c| c.general.scheme.trim().to_owned())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "pinyin".to_owned());
+        let current_cfg = Config::load(cfg_path).ok()?;
+        let current_code = current_cfg.general.code().unwrap_or_default();
+        let current_scheme = current_cfg.general.scheme.trim();
+        let current_scheme = if current_scheme.is_empty() {
+            "pinyin"
+        } else {
+            current_scheme
+        };
         let pos = if !current_code.is_empty() {
             ring.iter()
                 .position(|e| e.is_code && e.id == current_code)
-                .or_else(|| ring.iter().position(|e| !e.is_code && e.id == current_scheme))
+                .or_else(|| {
+                    ring.iter()
+                        .position(|e| !e.is_code && e.id == current_scheme)
+                })
                 .unwrap_or(0)
         } else {
             ring.iter()
@@ -340,172 +417,75 @@ impl Router {
         } else {
             (next.id.as_str(), "off")
         };
-        let new_cfg = yima_platform::Config::set_scheme_pair(cfg_path, scheme, code).ok()?;
+        let (new_cfg, prepared) =
+            Config::set_scheme_pair_if_prepared(cfg_path, scheme, code, |candidate| {
+                let prepared = self.scheme_slot.prepare(
+                    candidate,
+                    Some(&custom),
+                    self.bundled_schemes.as_deref(),
+                    self.engine
+                        .code_scheme()
+                        .is_some_and(|code| !code.table.is_empty()),
+                );
+                let ready = if next.is_code {
+                    prepared.has_usable_code()
+                } else if prepared.pinyin() == yima_platform::Scheme::Custom
+                    && !prepared.has_custom_shuangpin()
+                {
+                    // 旧配置可以用辅码方案名作为拼音轴；真正有可装载的表才保留这条兼容路。
+                    let sources = yima_platform::code_tables::AuxCodeSources {
+                        bundled_codes: None,
+                        user_codes: Some(user_dirs.code_tables()),
+                        bundled_schemes: self.bundled_schemes.clone(),
+                        user_dir: Some(custom.clone()),
+                    };
+                    prepared.pinyin().is_on()
+                        && sources.options().iter().any(|(id, _)| id == &next.id)
+                        && {
+                            let mut aux = candidate.aux_code.clone();
+                            aux.enabled = true;
+                            aux.scheme.clone_from(&next.id);
+                            !sources.load(&aux).is_empty()
+                        }
+                } else {
+                    prepared.pinyin().is_on()
+                };
+                ready.then_some(prepared)
+            })
+            .map_err(|error| tracing::warn!(%error, "Scheme switch could not be committed"))
+            .ok()??;
+        self.reset_composition();
         self.restore_scheme_baseline(&new_cfg, user_dirs);
-        self.configure_schemes_in(&new_cfg, self.bundled_schemes.clone(), Some(user_dirs));
+        self.apply_prepared_scheme(&new_cfg, Some(&custom), prepared);
+        self.apply_custom_rime_aux_in(&new_cfg, Some(user_dirs));
+        self.apply_reverse_tables_in(&new_cfg, Some(user_dirs));
         Some(next.label.clone())
     }
 }
 
-/// 拼音/辅码方案的 `dicts` 逐表独立编译缓存到 `<scheme_dir>/build/<stem>-<hash>.qj` 并以零拷贝 `mmap` 挂载，
-/// 按相对路径 + 文件长度/mtime 计算稳定哈希以避开 Windows `mmap` 写锁与同 stem 碰撞，并清理旧版孤儿缓存。
+/// 拼音/辅码方案的 `dicts` 使用与设置页相同的内容寻址缓存。
 fn load_scheme_extra_dicts(
     scheme_dir: &Path,
+    scheme_name: &str,
     dict_paths: &[PathBuf],
 ) -> Vec<yima_dictionary::Dictionary> {
-    let build_dir = scheme_dir.join("build");
-    let mut loaded = Vec::new();
-    let mut keep = HashSet::new();
-    let mut stems = HashSet::new();
-    for src in dict_paths {
-        if src
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("ym") || e.eq_ignore_ascii_case("qj"))
-        {
-            if let Ok(mut dict) = yima_dictionary::Dictionary::from_path(src) {
+    dict_paths.iter().filter_map(|source| {
+        let request = yima_platform::scheme_dict_cache::Source {
+            scheme_name: scheme_name.to_owned(),
+            scheme_dir: scheme_dir.to_owned(),
+            source: source.clone(),
+        };
+        match request.load() {
+            Ok(mut dict) => {
                 dict.set_user(true);
-                loaded.push(dict);
-            }
-            continue;
-        }
-        let stem = scheme_dict_stem(src);
-        stems.insert(stem.to_owned());
-        let hash = scheme_dict_cache_hash(scheme_dir, src);
-        let cached = build_dir.join(format!("{stem}-{hash}.ym"));
-        if cached.is_file() {
-            if let Ok(mut dict) = yima_dictionary::Dictionary::from_path(&cached) {
-                dict.set_user(true);
-                keep.insert(cached);
-                loaded.push(dict);
-                continue;
-            }
-            let _ = std::fs::remove_file(&cached);
-        }
-        let staging = build_dir.join(format!(".staging-{}-{hash}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&staging);
-        let import_result = yima_dictionary::import::import(src, &staging);
-        match import_result {
-            Ok(imported) => {
-                let moved = std::fs::rename(&imported.path, &cached).is_ok()
-                    || std::fs::copy(&imported.path, &cached).is_ok();
-                let _ = std::fs::remove_dir_all(&staging);
-                if moved {
-                    match yima_dictionary::Dictionary::from_path(&cached) {
-                        Ok(mut dict) => {
-                            dict.set_user(true);
-                            tracing::info!(
-                                src = %src.display(),
-                                cached = %cached.display(),
-                                entries = dict.len(),
-                                "方案附加词库已增量编译并挂载"
-                            );
-                            keep.insert(cached);
-                            loaded.push(dict);
-                        }
-                        Err(error) => {
-                            let _ = std::fs::remove_file(&cached);
-                            tracing::warn!(src = %src.display(), %error, "加载编译后的方案词库失败");
-                        }
-                    }
-                } else {
-                    tracing::warn!(src = %src.display(), cached = %cached.display(), "移动方案词库缓存失败，跳过");
-                }
+                Some(dict)
             }
             Err(error) => {
-                let _ = std::fs::remove_dir_all(&staging);
-                tracing::warn!(src = %src.display(), %error, "编译方案附加词库失败，跳过");
+                tracing::warn!(source = %source.display(), %error, "Could not load scheme dictionary");
+                None
             }
         }
-    }
-    cleanup_stale_scheme_dict_caches(&build_dir, &stems, &keep);
-    loaded
-}
-
-fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash
-}
-
-fn scheme_dict_stem(src: &Path) -> &str {
-    src.file_name()
-        .and_then(|n| n.to_str())
-        .map(|n| {
-            n.strip_suffix(".dict.yaml")
-                .or_else(|| n.strip_suffix(".yaml"))
-                .or_else(|| n.strip_suffix(".yml"))
-                .or_else(|| n.strip_suffix(".tsv"))
-                .or_else(|| n.strip_suffix(".txt"))
-                .unwrap_or(n)
-        })
-        .filter(|s| !s.is_empty())
-        .unwrap_or("dict")
-}
-
-fn scheme_dict_cache_hash(scheme_dir: &Path, src: &Path) -> String {
-    let rel = src
-        .strip_prefix(scheme_dir)
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_else(|_| {
-            scheme_dir
-                .parent()
-                .and_then(|root| src.strip_prefix(root).ok())
-                .map(|p| format!("../{}", p.to_string_lossy().replace('\\', "/")))
-                .unwrap_or_else(|| src.to_string_lossy().replace('\\', "/"))
-        });
-    let (len, secs, nanos) = match std::fs::metadata(src) {
-        Ok(meta) => {
-            let (secs, nanos) = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or((0, 0), |d| (d.as_secs(), d.subsec_nanos()));
-            (meta.len(), secs, nanos)
-        }
-        Err(_) => (0, 0, 0),
-    };
-    let mut input = Vec::with_capacity(rel.len() + 24);
-    input.extend_from_slice(rel.as_bytes());
-    input.push(0);
-    input.extend_from_slice(&len.to_le_bytes());
-    input.extend_from_slice(&secs.to_le_bytes());
-    input.extend_from_slice(&nanos.to_le_bytes());
-    format!("{:016x}", fnv1a_64(&input))
-}
-
-fn cleanup_stale_scheme_dict_caches(
-    build_dir: &Path,
-    stems: &HashSet<String>,
-    keep: &HashSet<PathBuf>,
-) {
-    let Ok(entries) = std::fs::read_dir(build_dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if keep.contains(&path) || !path.is_file() {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        let Some(without_ext) = name.strip_suffix(".ym").or_else(|| name.strip_suffix(".qj")) else {
-            continue;
-        };
-        let is_stale = stems.iter().any(|stem| {
-            without_ext
-                .strip_prefix(stem.as_str())
-                .and_then(|rest| rest.strip_prefix('-'))
-                .is_some_and(|suffix| !suffix.is_empty() && !suffix.contains('-'))
-        });
-        if is_stale {
-            let _ = std::fs::remove_file(&path);
-        }
-    }
+    }).collect()
 }
 
 impl super::Router {
@@ -722,65 +702,6 @@ mod tests {
     }
 
     #[test]
-    fn load_scheme_extra_dicts_hashes_by_relpath_and_cleans_stale() {
-        let dir = temp_test_dir("hash-cache");
-        let scheme_dir = dir.join("schemes/demo");
-        let dir_a = scheme_dir.join("dicts/a");
-        let dir_b = scheme_dir.join("dicts/b");
-        let build_dir = scheme_dir.join("build");
-        std::fs::create_dir_all(&dir_a).unwrap();
-        std::fs::create_dir_all(&dir_b).unwrap();
-        std::fs::create_dir_all(&build_dir).unwrap();
-
-        let src_a = dir_a.join("shared.dict.yaml");
-        let src_b = dir_b.join("shared.dict.yaml");
-        std::fs::write(&src_a, "---\nname: a\n...\n甲词\tjia ci\t100\n").unwrap();
-        std::fs::write(&src_b, "---\nname: b\n...\n乙词\tyi ci\t100\n").unwrap();
-
-        let stale = build_dir.join("shared-0000000000000000.qj");
-        std::fs::write(&stale, b"stale").unwrap();
-
-        let loaded = load_scheme_extra_dicts(&scheme_dir, &[src_a.clone(), src_b.clone()]);
-        assert_eq!(loaded.len(), 2);
-        assert_eq!(loaded[0].lookup(&["jia", "ci"], false)[0].text, "甲词");
-        assert_eq!(loaded[1].lookup(&["yi", "ci"], false)[0].text, "乙词");
-        assert!(!stale.exists(), "孤儿缓存应被清理");
-        assert!(!build_dir.join("shared.qj").exists(), "不应写固定名 shared.qj");
-
-        let cache_files: Vec<_> = std::fs::read_dir(&build_dir)
-            .unwrap()
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "ym"))
-            .collect();
-        assert_eq!(cache_files.len(), 2, "同 stem 不同目录应各自生成哈希缓存");
-
-        // 模拟 Windows 下旧缓存仍被 mmap 持有时，更新 src_a 仍可编译新哈希版本而不冲突
-        std::fs::write(
-            &src_a,
-            "---\nname: a\n...\n甲词\tjia ci\t100\n丙词\tbing ci\t200\n",
-        )
-        .unwrap();
-        let reloaded = load_scheme_extra_dicts(&scheme_dir, &[src_a.clone(), src_b.clone()]);
-        assert_eq!(reloaded.len(), 2);
-        assert_eq!(reloaded[0].lookup(&["bing", "ci"], false)[0].text, "丙词");
-        assert_eq!(reloaded[1].lookup(&["yi", "ci"], false)[0].text, "乙词");
-
-        drop(loaded);
-        let _ = load_scheme_extra_dicts(&scheme_dir, &[src_a, src_b]);
-        let final_files: Vec<_> = std::fs::read_dir(&build_dir)
-            .unwrap()
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "ym"))
-            .collect();
-        assert_eq!(final_files.len(), 2, "释放旧 mmap 后应清理过期版本缓存");
-
-        drop(reloaded);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn cycle_scheme_restores_baseline_and_routes_code_scheme() {
         let dir = temp_test_dir("cycle");
         let user = UserDirs::at(dir.clone());
@@ -792,7 +713,11 @@ mod tests {
         yima_dictionary::import_aux_code_table(&stroke_src, &user.code_tables()).unwrap();
 
         let base_dict_src = dir.join("base.dict.yaml");
-        std::fs::write(&base_dict_src, "---\nname: base\n...\n基础词\tji chu ci\t100\n").unwrap();
+        std::fs::write(
+            &base_dict_src,
+            "---\nname: base\n...\n基础词\tji chu ci\t100\n",
+        )
+        .unwrap();
         yima_dictionary::import::import(&base_dict_src, &user.custom_dicts()).unwrap();
 
         // 2) 准备通过 `path` 映射到 `pinyin_simp` 的辅码方案，以及形码方案 `tiger`
@@ -823,6 +748,12 @@ mod tests {
         std::fs::write(
             schemes_dir.join("schemes.toml"),
             r#"
+[[scheme]]
+id = "missing_table"
+name = "不应轮切"
+type = "code"
+order = -99
+
 [[scheme]]
 id = "my_aux"
 path = "pinyin_simp"
@@ -877,13 +808,11 @@ scheme = "stroke"
             ..DataDirs::default()
         };
         let mut engine = Engine::new(Dictionary::default());
-        engine.set_extra_dictionaries(
-            yima_platform::extra_dictionaries::load(
-                None,
-                &[user.custom_dicts().as_path()],
-                &cfg.dictionaries,
-            ),
-        );
+        engine.set_extra_dictionaries(yima_platform::extra_dictionaries::load(
+            None,
+            &[user.custom_dicts().as_path()],
+            &cfg.dictionaries,
+        ));
         engine.set_aux_codes(data_dirs.aux_sources().load(&cfg.aux_code));
         engine.set_aux_enabled(true);
         engine.set_aux_code_key(';', cfg.general.page_keys());
@@ -904,7 +833,11 @@ scheme = "stroke"
         assert_eq!(router.config.aux_code_key, ':');
         assert_eq!(router.engine.aux_code_key(), ':');
         assert_eq!(router.engine.extra_dictionaries().len(), 2);
-        assert!(router.engine.aux_codes()[0].code_with_prefix("爱", "iv").is_some());
+        assert!(
+            router.engine.aux_codes()[0]
+                .code_with_prefix("爱", "iv")
+                .is_some()
+        );
 
         // 切到 tiger（kind = "code"）：写 general.code 而非 general.scheme，还原基线并应用 auto_commit/top overlay
         let label = router.cycle_scheme().unwrap();
@@ -918,7 +851,11 @@ scheme = "stroke"
         assert_eq!(router.config.aux_code_key, ';');
         assert_eq!(router.engine.aux_code_key(), ';');
         assert_eq!(router.engine.extra_dictionaries().len(), 1);
-        assert!(router.engine.aux_codes()[0].code_with_prefix("木", "h").is_some());
+        assert!(
+            router.engine.aux_codes()[0]
+                .code_with_prefix("木", "h")
+                .is_some()
+        );
         let code_scheme = router.engine.code_scheme().expect("应加载形码方案");
         assert!(!code_scheme.auto_commit);
         assert!(!code_scheme.top);
@@ -936,7 +873,11 @@ scheme = "stroke"
         assert_eq!(router.engine.aux_code_key(), ';');
         assert!(router.engine.code_scheme().is_none());
         assert_eq!(router.engine.extra_dictionaries().len(), 1);
-        assert!(router.engine.aux_codes()[0].code_with_prefix("木", "h").is_some());
+        assert!(
+            router.engine.aux_codes()[0]
+                .code_with_prefix("木", "h")
+                .is_some()
+        );
 
         drop(router);
         let _ = std::fs::remove_dir_all(&dir);
@@ -997,12 +938,94 @@ top = true
         router.configure_schemes_in(&cfg, None, Some(&user));
 
         assert!(!router.engine.aux_codes().is_empty());
-        assert!(router.engine.aux_codes()[0].code_with_prefix("好", "nz").is_some());
+        assert!(
+            router.engine.aux_codes()[0]
+                .code_with_prefix("好", "nz")
+                .is_some()
+        );
         let code_scheme = router.engine.code_scheme().expect("应挂载形码方案");
         assert!(code_scheme.auto_commit);
         assert!(code_scheme.top);
 
         drop(router);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn cycle_includes_discovered_shape_schemes_when_manifest_is_absent() {
+        let dir = temp_test_dir("cycle-discovered");
+        let user = UserDirs::at(dir.clone());
+        user.prepare();
+        let scheme = user.custom().join("schemes/sample-shape");
+        std::fs::create_dir_all(&scheme).unwrap();
+        std::fs::write(
+            scheme.join("scheme.toml"),
+            "type = \"code\"\nname = \"测试形码\"",
+        )
+        .unwrap();
+        std::fs::write(scheme.join("table.tsv"), "字\tabc\t1\n").unwrap();
+        let cfg_path = dir.join("config.toml");
+        std::fs::write(&cfg_path, "[general]\nscheme = \"pinyin\"").unwrap();
+        let cfg = Config::load(&cfg_path).unwrap();
+        let mut router = Router::new(Engine::new(Dictionary::default()), RouterConfig::from(&cfg));
+        assert_eq!(
+            router.cycle_scheme_in(&user, &cfg_path).as_deref(),
+            Some("测试形码")
+        );
+        let selected = Config::load(&cfg_path).unwrap();
+        assert_eq!(selected.general.code().as_deref(), Some("sample-shape"));
+        assert_eq!(router.scheme_name(), "测试形码");
+        assert_eq!(
+            router.cycle_scheme_in(&user, &cfg_path).as_deref(),
+            Some("全拼")
+        );
+        drop(router);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn failed_cycle_keeps_active_scheme_configuration_and_composition() {
+        let dir = temp_test_dir("cycle-rollback");
+        let user = UserDirs::at(dir.clone());
+        user.prepare();
+        let scheme = user.custom().join("schemes/bad-shape");
+        std::fs::create_dir_all(&scheme).unwrap();
+        std::fs::write(
+            scheme.join("scheme.toml"),
+            "type = \"code\"\nname = \"不可用\"",
+        )
+        .unwrap();
+        let config_path = dir.join("config.toml");
+        let original = "# keep this comment\n[general]\nscheme = \"pinyin\"\ncode = \"off\"\n";
+        std::fs::write(&config_path, original).unwrap();
+        std::fs::write(scheme.join("table.tsv"), "只写词条\n").unwrap();
+        let config = Config::load(&config_path).unwrap();
+        let dictionary = Dictionary::parse("你\tni\t100\n").unwrap();
+        let mut router = Router::new(Engine::new(dictionary), RouterConfig::from(&config));
+        router.configure_schemes_in(&config, None, Some(&user));
+        router.engine.push('n');
+        router.engine.push('i');
+        assert!(router.cycle_scheme_in(&user, &config_path).is_none());
+        assert_eq!(std::fs::read_to_string(&config_path).unwrap(), original);
+        assert_eq!(router.config.scheme, yima_platform::Scheme::Pinyin);
+        assert!(router.engine.code_scheme().is_none());
+        assert_eq!(
+            router.engine.query().unwrap().candidates.items[0].text,
+            "你"
+        );
+
+        std::fs::write(scheme.join("table.tsv"), "字\tabc\t1\n").unwrap();
+        assert!(router.cycle_scheme_in(&user, &config_path).is_some());
+        assert_eq!(
+            Config::load(&config_path)
+                .unwrap()
+                .general
+                .code()
+                .as_deref(),
+            Some("bad-shape")
+        );
+        assert!(router.engine.code_scheme().is_some());
+        assert!(router.engine.composition().is_empty());
+        drop(router);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

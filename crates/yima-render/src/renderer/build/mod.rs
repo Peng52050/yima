@@ -52,6 +52,10 @@ pub(super) struct Builder<'a> {
     /// 拼音行的节点与各字之间那道缝离行首的 x（像素），排版后换成 [`super::PreeditHit`]。
     pub(super) preedit_node: Option<(NodeId, Vec<f32>)>,
 
+    pub(super) cue_target: Option<super::cue::CueTarget<'a>>,
+
+    pub(super) cue_glyph: Option<super::cue::GlyphCue>,
+
     /// 壳在窗口底下垫了系统材质：根节点的底色换成这个着色（`None` 不着色）、不画投影。实例化根节点时取走。
     pub(super) material_root: Option<Option<ColorSpec>>,
 
@@ -83,6 +87,8 @@ impl<'a> Builder<'a> {
             sense_nodes: Vec::new(),
             action_nodes: Vec::new(),
             preedit_node: None,
+            cue_target: None,
+            cue_glyph: None,
             material_root: None,
             material_corner: None,
             root_radius: 0.0,

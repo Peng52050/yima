@@ -8,7 +8,9 @@ mod input;
 mod menu;
 mod navigation;
 mod panel;
+mod phrase_aux;
 mod shortcut;
+mod user_code_edit;
 mod vietnamese;
 
 pub(super) use self::codes::{ESCAPE, RETURN};

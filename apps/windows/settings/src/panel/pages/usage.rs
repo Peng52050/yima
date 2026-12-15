@@ -1,14 +1,14 @@
 //! 「统计」页：累计 API 用量、输入量与词汇等级；从本机数据文件读取，支持手动刷新。
 
 use jiff::ZonedDateTime;
-use yima_core::{Language, Usage, UsageSummary, VocabularySummary, book_scale};
-use yima_learning::{UsageStats, VocabularyBook};
-use yima_predict::{API_USAGE_FILE, ApiUsageStats};
-use yima_translate::LevelTable;
 use windows_reactor::{
     Button, ChildrenControl, ContentControl, FontWeight, KeyedView, LayoutControl, Orientation,
     StackPanel, TextBlock, TextWrapping, View, ViewContext,
 };
+use yima_core::{Language, Usage, UsageSummary, VocabularySummary, book_scale};
+use yima_learning::{UsageStats, VocabularyBook};
+use yima_predict::{API_USAGE_FILE, ApiUsageStats};
+use yima_translate::LevelTable;
 
 use crate::panel::controls::{note, page, repo_resource};
 use crate::panel::{Message, Settings};

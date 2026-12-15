@@ -45,7 +45,7 @@ class CloudServices(private val context: Context, private val engine: Engine) {
         val cloud by lazy { CloudConfig.load(context) }
         engine.setGlossFill(if (settings.glossFill) cloud else null)
         val predict = settings.cloudPredict && (!settings.cloudWifiOnly || Network.onWifi(context))
-        if (!predict && !translate && !engine.predicting) return engine.cloudConnected
-        return engine.setCloud(cloud, predict)
+        if (!predict && !translate && !engine.predicting && !engine.cloudConnected) return false
+        return engine.setCloud(cloud, predict, translate)
     }
 }

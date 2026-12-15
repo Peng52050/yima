@@ -38,9 +38,7 @@ impl BundleInfo {
             connection_name,
             identifier,
             version,
-            build: option_env!("YIMA_BUILD")
-                .unwrap_or("本地构建")
-                .to_owned(),
+            build: option_env!("YIMA_BUILD").unwrap_or("本地构建").to_owned(),
         }
     }
 }

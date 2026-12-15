@@ -13,7 +13,7 @@ const DEFAULT_TABLE: &str = "table.tsv";
 #[serde(default)]
 pub(super) struct Descriptor {
     /// 必须是 [`super::KIND`]。
-    #[serde(rename = "type")]
+    #[serde(rename = "type", alias = "kind")]
     pub kind: String,
 
     /// 设置里显示的名字；空着时用目录名。

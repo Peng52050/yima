@@ -10,12 +10,14 @@
 
 mod descriptor;
 mod entry;
+mod single;
+pub use single::{SingleTable, single_table_snapshot};
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use yima_dictionary::import::code_words_scheme;
-use yima_format::{Container, Kind};
+use yima_format::{Container, Kind, is_dict_ext};
 
 use self::descriptor::Descriptor;
 pub use self::entry::CodeSchemeEntry;
@@ -47,7 +49,8 @@ pub fn is_valid_id(id: &str) -> bool {
         && id != "."
         && id != ".."
         && id.chars().all(|c| {
-            c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '(' | ')' | '（' | '）' | '【' | '】')
+            c.is_alphanumeric()
+                || matches!(c, '-' | '_' | '.' | '(' | ')' | '（' | '）' | '【' | '】')
         })
         && id != "wubi"
         && id.to_ascii_lowercase().parse::<Scheme>().is_err()
@@ -77,13 +80,17 @@ pub fn list(user_dir: Option<&Path>, bundled: Option<&Path>) -> Vec<CodeSchemeEn
                 continue;
             }
             let id = m.id.trim();
-            if entries.iter().any(|e| e.id == id) {
+            if !is_valid_id(id) || entries.iter().any(|e| e.id == id) {
                 continue;
             }
             if let Some(target) = m.resolve_path(&schemes_dir) {
                 let loaded = if target.is_dir() {
                     read(&target, false)
-                } else if target.extension().is_some_and(|e| e == "qj") {
+                } else if target
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(is_dict_ext)
+                {
                     read_packed(&target, false)
                 } else {
                     None
@@ -104,6 +111,23 @@ pub fn list(user_dir: Option<&Path>, bundled: Option<&Path>) -> Vec<CodeSchemeEn
                 for dict_path in m.resolve_dict_paths(&schemes_dir) {
                     if !entry.words.contains(&dict_path) {
                         entry.words.push(dict_path);
+                    }
+                }
+            }
+        }
+        for entry in &mut entries {
+            if entry.bundled && SingleTable::supports(&entry.id) {
+                for variant in [SingleTable::Primary, SingleTable::Fixed3] {
+                    if let Some(path) = variant.user_path(user_dir, &entry.id)
+                        && path.is_file()
+                    {
+                        match variant {
+                            SingleTable::Primary => entry.table_override = Some(path),
+                            SingleTable::Fixed3 if entry.fixed3_table.is_some() => {
+                                entry.fixed3_override = Some(path);
+                            }
+                            SingleTable::Fixed3 => {}
+                        }
                     }
                 }
             }
@@ -200,14 +224,36 @@ fn scan(dir: &Path, bundled: bool) -> Vec<CodeSchemeEntry> {
         .filter_map(|path| {
             if path.is_dir() {
                 read(&path, bundled)
-            } else if path.extension().is_some_and(|ext| ext == "qj") {
+            } else if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(is_dict_ext)
+            {
                 read_packed(&path, bundled)
             } else {
                 None
             }
         })
         .collect();
-    entries.sort_by(|a, b| a.id.cmp(&b.id));
+    entries.sort_by(|a, b| {
+        a.id.cmp(&b.id).then_with(|| {
+            let priority = |entry: &CodeSchemeEntry| match entry.table.parent() {
+                Some(parent) if parent != dir => 0,
+                _ if entry
+                    .table
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case(yima_format::DICT_EXTENSION)) =>
+                {
+                    1
+                }
+                _ => 2,
+            };
+            priority(a)
+                .cmp(&priority(b))
+                .then_with(|| a.table.cmp(&b.table))
+        })
+    });
+    entries.dedup_by(|a, b| a.id == b.id);
     entries
 }
 
@@ -253,32 +299,48 @@ fn read(dir: &Path, bundled: bool) -> Option<CodeSchemeEntry> {
         tracing::warn!(file = %table.display(), "code scheme table missing, skipped");
         return None;
     }
+    let fixed3_table = descriptor
+        .fixed3_table
+        .as_deref()
+        .and_then(|name| {
+            let path = Path::new(name);
+            (path.components().count() == 1 && path.file_name().is_some()).then(|| dir.join(path))
+        })
+        .filter(|path| path.is_file());
     let label = match descriptor.name.trim() {
         "" => id.clone(),
         name => name.to_owned(),
     };
-    Some(CodeSchemeEntry {
-        id,
-        label,
-        meta: descriptor.meta,
-        table,
-        words: Vec::new(),
-        auto_commit: descriptor.auto_commit,
-        top: descriptor.top,
-        mixed_auto_commit: false,
-        mixed_top: false,
-        show_code: false,
-        clear_on_empty: false,
-        code_length: descriptor.code_length,
-        phrase_rule: descriptor.phrase_rule,
-        input_mode: Default::default(),
-        ding_rule: Default::default(),
-        empty_action: Default::default(),
-        bundled,
-    })
+    Some(
+        CodeSchemeEntry {
+            id,
+            label,
+            meta: descriptor.meta,
+            table,
+            fixed3_table,
+            table_override: None,
+            fixed3_override: None,
+            words: Vec::new(),
+            auto_commit: descriptor.auto_commit,
+            top: descriptor.top,
+            mixed_auto_commit: false,
+            mixed_top: false,
+            show_code: false,
+            clear_on_empty: false,
+            code_length: descriptor.code_length,
+            phrase_rule: descriptor.phrase_rule,
+            input_mode: Default::default(),
+            ding_rule: Default::default(),
+            empty_action: Default::default(),
+            bundled,
+            toggle_ding_mode: descriptor.toggle_ding_mode,
+            ding_42: descriptor.ding_42,
+        }
+        .with_rules(descriptor.rules),
+    )
 }
 
-/// 读一个打包成 `.qj` 的形码方案（文件主干就是 id）；同时支持随包目录与 `user\schemes\*.qj` 单文件直读。
+/// 读一个打包成 `.ym` 或旧 `.qj` 的形码方案（文件主干就是 id）。
 fn read_packed(path: &Path, bundled: bool) -> Option<CodeSchemeEntry> {
     let id = path.file_stem()?.to_str()?.to_owned();
     if !is_valid_id(&id) {
@@ -292,35 +354,46 @@ fn read_packed(path: &Path, bundled: bool) -> Option<CodeSchemeEntry> {
             return None;
         }
     };
-    let descriptor = Descriptor::default();
+    let descriptor = descriptor::packed_defaults(&id, bundled);
     let phrase_rule = if id == WUBI86 { WUBI86 } else { "" }.to_owned();
-    Some(CodeSchemeEntry {
-        label: match metadata.name.trim() {
-            "" => id.clone(),
-            name => name.to_owned(),
-        },
-        id,
-        meta: SchemeMeta {
-            author: metadata.attribution,
-            version: metadata.version,
-            description: metadata.description,
-            license: metadata.license,
-        },
-        table: path.to_path_buf(),
-        words: Vec::new(),
-        auto_commit: descriptor.auto_commit,
-        top: descriptor.top,
-        mixed_auto_commit: false,
-        mixed_top: false,
-        show_code: false,
-        clear_on_empty: false,
-        code_length: descriptor.code_length,
-        phrase_rule,
-        input_mode: Default::default(),
-        ding_rule: Default::default(),
-        empty_action: Default::default(),
-        bundled,
-    })
+    Some(
+        CodeSchemeEntry {
+            label: if !descriptor.name.trim().is_empty() {
+                descriptor.name
+            } else if metadata.name.trim().is_empty() {
+                id.clone()
+            } else {
+                metadata.name
+            },
+            id,
+            meta: SchemeMeta {
+                author: metadata.attribution,
+                version: metadata.version,
+                description: metadata.description,
+                license: metadata.license,
+            },
+            table: path.to_path_buf(),
+            fixed3_table: None,
+            table_override: None,
+            fixed3_override: None,
+            words: Vec::new(),
+            auto_commit: descriptor.auto_commit,
+            top: descriptor.top,
+            mixed_auto_commit: false,
+            mixed_top: false,
+            show_code: false,
+            clear_on_empty: false,
+            code_length: descriptor.code_length,
+            phrase_rule,
+            input_mode: Default::default(),
+            ding_rule: Default::default(),
+            empty_action: Default::default(),
+            bundled,
+            toggle_ding_mode: descriptor.toggle_ding_mode,
+            ding_42: descriptor.ding_42,
+        }
+        .with_rules(descriptor.rules),
+    )
 }
 
 #[cfg(test)]

@@ -254,10 +254,7 @@ pub(super) fn bounds(rendered: &yima_render::Rendered) -> ViewBounds {
 }
 
 /// 预乘 RGBA 位图 → NSImage（尺寸按点，位图按像素，Retina 自然对上）。
-pub(super) fn to_image(
-    pixmap: &yima_render::Pixmap,
-    size: NSSize,
-) -> Option<Retained<NSImage>> {
+pub(super) fn to_image(pixmap: &yima_render::Pixmap, size: NSSize) -> Option<Retained<NSImage>> {
     let (width, height) = (pixmap.width(), pixmap.height());
     // SAFETY: planes 传空让 AppKit 自己分配；参数描述的是 8 位 × 4 通道、预乘 alpha 在后的连续 RGBA，
     // 与 tiny-skia 的内存布局一致；随后按 bytesPerRow 逐行拷进去，不越界。

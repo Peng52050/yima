@@ -5,7 +5,7 @@
 ## 目标与边界
 
 - 用户不用再从群里拿包：发了新版，已装的逸码一天内自己知道。测试者把渠道切到「测试版」就能收到 beta / rc。
-- 输入法不替换自己：只提示，点了打开 [下载页](https://github.com/Peng52050/yima/download)，安装仍由系统安装程序完成。
+- 输入法不替换自己：只提示，点了打开 [下载页](https://github.com/Peng52050/yima/releases/latest)，安装仍由系统安装程序完成。
 - 更新通道等于远程代码执行通道，所以索引从第一版起就签名；客户端只认签过名的索引。
 - 隐私：请求是对静态文件的 GET，不带账号、设备标识或输入内容；`[update] check = false` 关掉后不联网。
 
@@ -16,14 +16,12 @@
   releases_json.py → releases.json
   yima-release-sign sign → releases.json.sig      私钥：CI 密钥 YIMA_INDEX_SIGNING_KEY
   两个文件挂到本次 Release 与 GitHub latest
-官网构建（yima-web scripts/sync-releases.mjs）
-  原样拷到 static/ → https://github.com/Peng52050/yima/releases.json 与 .sig
+固定入口：GitHub /releases/latest/download/releases.json 与 .sig
 客户端（crates/yima-update）
   下载两者 → ed25519 验签 → 解析 → 按平台 / CPU / 渠道挑比当前新的最新版 → 写 update.json
 ```
 
-索引放官网域名而不是直连 GitHub：国内访问 GitHub 不稳，官网是 Cloudflare 上的静态站（非浏览器 User-Agent 实测不被拦）。
-签名是对文件字节的分离签名，所以官网必须原样拷贝，不能经 JSON 重排。
+索引必须是 HTTP 200 的 JSON 或静态附件，而不是 GitHub 仓库或发布列表页面。签名是对文件字节的分离签名，镜像必须原样传输。正文和签名有独立的读取上限。
 
 ## 渠道与版本
 
@@ -37,7 +35,7 @@
 ## 调度
 
 壳在已有的每秒定时器里调 `Checker::poll`：开关开着、上次成功超过 24 小时（或换了渠道）、上次尝试超过 1 小时、没有正在查的，才起一个一次性线程去查。
-失败（断网、验签不过、格式版本不认识）只记日志。结果落在数据目录的 `update.json`，装上新版后旧结果因为「不比当前新」自然失效。
+上次可信索引和签名一并保存在 `update.index.signed`。断网或超时时可重新验签读取缓存，但不前移在线成功时间。无效签名、错误响应或不支持的格式不能覆盖缓存。显示结果落在 `update.json`，装上新版后旧结果因为「不比当前新」自然失效。
 
 - macOS 菜单的坑（2026-09-17）：「有新版本」这一行是可点的条目，必须放在「打开日志目录」那一组里。第一版把它放在最后一条分隔线之后、
   夹在「配置文件有错误」与「逸码 x.y.z」两个纯展示条目之间，结果 IMK 每次按键后都 `deactivateServer` 再新建控制器，
@@ -58,3 +56,11 @@
 - 下载 + 校验 sha256（索引里已有）+ 调起安装程序（macOS 打开 pkg，Windows 静默跑安装包）。
 - 系统通知里的提示。
 - SignPath 要求「向非用户指定的系统发数据」的功能在安装时可关：安装向导里加一个「自动检查更新」勾选项。
+
+## 发布前门禁
+
+签名索引按指定草稿的实际附件生成。合并校验和、生成索引、签名、用内置公钥验签、上传签名和索引，全都成功后才转正草稿。预发布版本转正后，才可将同一份已验证的索引同步到稳定版入口。Windows 发布作业要求系统级 Authenticode 校验通过；当前安装脚本不能替代代码签名服务。
+
+Windows 便携包正式打包也检查四个 EXE/DLL 的 Authenticode。Linux 交叉编译可使用打包器的 `--unsigned-qa`，生成名称含 `UNSIGNED-QA`、附验收声明且关闭更新检查的本地测试包。它只用于隔离账户或虚拟机，不进入公开更新索引。ZIP 内的 SHA-256 校验与二进制数字签名分别记录，不能互相替代。
+
+已锁定的随包词库与模型可从青简上游等价回源，前提是所有锁定哈希均相同。不会从上游索引自动重写分支的资源锁。

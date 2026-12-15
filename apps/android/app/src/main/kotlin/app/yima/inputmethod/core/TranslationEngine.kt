@@ -36,7 +36,7 @@ class TranslationEngine(context: Context, private val onReady: (Boolean) -> Unit
 
     /** 接上云端并发出这段文字；没装好、没配好或发不出返回 false。 */
     fun translate(config: CloudConfig, text: String): Boolean =
-        handle != 0L && config.ready && Native.setCloud(handle, config.toJson()) && Native.translate(handle, text)
+        handle != 0L && config.ready && config.translationAllowed && Native.setCloud(handle, config.toJson(translate = true)) && Native.translate(handle, text)
 
     /** 译文：null 是还没到，空串是模型没给出内容。 */
     fun poll(): String? = if (handle != 0L) Native.pollTranslation(handle) else null

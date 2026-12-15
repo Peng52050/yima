@@ -15,6 +15,8 @@ mod error;
 mod file;
 pub mod hash;
 mod layout;
+mod migration;
+mod paths;
 pub mod qjz;
 mod view;
 
@@ -24,6 +26,8 @@ pub use layout::{
     FLAG_KEYS_CANONICAL, FORMAT_VERSION, Header, Kind, MAGIC, MAGIC_LEGACY, Metadata, SectionEntry,
     is_valid_magic,
 };
+pub use migration::{copy_owned_cache_to_stage, remove_replaced_owned_cache};
+pub use paths::find_compatible_file;
 pub use view::{Table, Text};
 
 /// 元数据分节的标签，每个文件的第一节。

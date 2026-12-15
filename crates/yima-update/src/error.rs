@@ -9,7 +9,13 @@ pub enum UpdateError {
     #[error("runtime failed: {0}")]
     Runtime(#[from] std::io::Error),
 
-    #[error("index is larger than {0} bytes")]
+    #[error("unexpected HTTP status {0}")]
+    UnexpectedStatus(reqwest::StatusCode),
+
+    #[error("unexpected update response content type")]
+    UnexpectedContentType,
+
+    #[error("update payload is larger than {0} bytes")]
     TooLarge(usize),
 
     #[error("signature is malformed")]

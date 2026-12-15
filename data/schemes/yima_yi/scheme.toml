@@ -1,9 +1,12 @@
 # 奕码（三码定长 / 四二顶）默认方案配置 — 挂载对应码表文件后开箱即用
 id = "yima_yi"
 name = "奕码"
-kind = "code"
+type = "code"
+toggle_ding_mode = true
+fixed3_table = "table-fixed3.tsv"
 ding_category = "hybrid"
 mode = "ding_set"
+ding_42 = true
 ding_major_keys = "bcdfghjklmnpqrstwxyz"
 ding_minor_keys = "aeiou"
 ding_pattern = "AUBB"

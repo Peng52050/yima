@@ -9,10 +9,11 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 use yima_platform::DownloadConfig;
 
-use crate::http::client_with;
+use crate::http::{client_with, pinned_client_with};
 use crate::manifest::{Manifest, Part};
+use crate::release_auth::{self, ModelRelease, Proof};
 use crate::shared::Shared;
-use crate::{DownloadError, Install, Stage, Target, path::is_safe_name};
+use crate::{DownloadError, Stage, Target, path::is_safe_name};
 
 /// 进度最多这么久报一次，免得每个数据块都重画界面。
 const REPORT_EVERY: Duration = Duration::from_millis(100);
@@ -42,15 +43,44 @@ pub(crate) fn run_with(
 ) -> Result<(), DownloadError> {
     // 拼路径之前就把清单里的落点校验掉
     target.install.check()?;
+    let destination = target.install.target(downloads);
+    let _lock = crate::install_lock::acquire(&destination)?;
+    if !is_safe_name(&target.tag) {
+        return Err(DownloadError::WrongManifest);
+    }
+    let proof = if matches!(&target.install, crate::Install::Archive { .. }) {
+        crate::install::recover_previous(&destination)?;
+        release_auth::installed(&destination)?
+    } else {
+        None
+    };
+    let enforce = matches!(&target.install, crate::Install::Archive { .. })
+        && (config.require_signed_models || proof.is_some());
+    let auth = if enforce {
+        let crate::Item::Model(model_id) = &target.item else {
+            return Err(DownloadError::WrongManifest);
+        };
+        if !is_safe_name(model_id) || destination != downloads.join("models").join(model_id) {
+            return Err(DownloadError::WrongManifest);
+        }
+        Some((model_id.as_str(), proof.as_ref()))
+    } else {
+        None
+    };
     let runtime = runtime()?;
     let work = target.work_dir(downloads);
     // 保留已校验的持久化分片与未完 `.part` 文件，支持断点续传（仅在安装成功后清理 work 目录）
     std::fs::create_dir_all(&work)
         .map_err(|error| DownloadError::CantCreateDir(error.to_string()))?;
-    let result = runtime.block_on(download(target, &work, shared, config));
-    let result = result.and_then(|archive| {
+    let result = runtime.block_on(download(target, &work, shared, config, auth));
+    let result = result.and_then(|(archive, proof)| {
+        if shared.cancelled() {
+            return Err(DownloadError::Cancelled);
+        }
         shared.set(Stage::Installing);
-        Install::run(&target.install, &archive, &work, downloads, &target.tag)
+        target
+            .install
+            .run_under_lock(&archive, &work, downloads, &target.tag, proof.as_ref())
     });
     if result.is_ok() {
         let _ = std::fs::remove_dir_all(&work);
@@ -85,27 +115,85 @@ fn runtime() -> Result<tokio::runtime::Runtime, DownloadError> {
         .map_err(|error| DownloadError::CantStart(error.to_string()))
 }
 
-/// 下载全部分块拼成一个文件，返回它的路径。
+/// 从一个来源取签名、元数据和清单；任何一步失败时可以改选另一个来源，但不能混用。
+async fn signed_manifest(
+    client: &reqwest::Client,
+    hosts: &[String],
+    model_id: &str,
+    tag: &str,
+    installed: Option<&ModelRelease>,
+) -> Result<(Manifest, String, Proof), DownloadError> {
+    let mut last = DownloadError::Unreachable;
+    for host in hosts {
+        let result = async {
+            let root = format!("{host}/{tag}");
+            let payload = get_small(client, &format!("{root}/release-auth.json")).await?;
+            let signature = get_small(client, &format!("{root}/release-auth.sig")).await?;
+            let proof = Proof::parse(&payload, &signature)?;
+            let metadata = proof.verify()?;
+            metadata.check(model_id, tag, installed)?;
+            let raw = get_small(client, &format!("{root}/manifest.json")).await?;
+            let manifest = check_manifest(&raw, tag)?;
+            if !metadata.binds(&raw, &manifest.archive.sha256) {
+                return Err(DownloadError::BadManifest(
+                    "manifest or archive does not match its signed release".into(),
+                ));
+            }
+            Ok((manifest, host.clone(), proof))
+        }
+        .await;
+        match result {
+            Ok(value) => return Ok(value),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
+
+/// 下载全部分块拼成一个文件，携带已验证的 Release 证明。
 async fn download(
     target: &Target,
     work: &Path,
     shared: &Shared,
     config: &DownloadConfig,
-) -> Result<PathBuf, DownloadError> {
-    let client = client_with(config)?;
-    let hosts = target.repo.release_hosts_for(config);
-    let urls = hosts
-        .iter()
-        .map(|host| format!("{host}/{}/manifest.json", target.tag))
-        .collect();
-    let (manifest, first) =
-        first_ok(&client, urls, |bytes| check_manifest(bytes, &target.tag)).await?;
-    // 先回来的那边在前，分块也先从它下
-    let mut order = hosts;
-    if !order.is_empty() {
-        let shift = first % order.len();
-        order.rotate_left(shift);
-    }
+    trust: Option<(&str, Option<&ModelRelease>)>,
+) -> Result<(PathBuf, Option<Proof>), DownloadError> {
+    let client = if trust.is_some() {
+        pinned_client_with(config)?
+    } else {
+        client_with(config)?
+    };
+    let mut hosts = target.repo.release_hosts_for(config);
+    let (manifest, order, proof) = if let Some((model_id, installed)) = trust {
+        let (manifest, selected_host, proof) = cancellable(
+            shared,
+            signed_manifest(&client, &hosts, model_id, &target.tag, installed),
+        )
+        .await?;
+        (manifest, vec![selected_host], Some(proof))
+    } else {
+        let urls = hosts
+            .iter()
+            .map(|host| format!("{host}/{}/manifest.json", target.tag))
+            .collect();
+        let (manifest, first) = cancellable(
+            shared,
+            first_ok(&client, urls, |bytes| check_manifest(bytes, &target.tag)),
+        )
+        .await?;
+        hosts.rotate_left(first);
+        (manifest, hosts, None)
+    };
+    // 已签任务还按通过验证的来源分隔断点：切源后不能继续旧来源的分片。
+    let work = if proof.is_some() {
+        work.join("signed")
+            .join(hex(&Sha256::digest(order[0].as_bytes())))
+            .join(&manifest.archive.sha256)
+    } else {
+        work.join(&manifest.archive.sha256)
+    };
+    std::fs::create_dir_all(&work)
+        .map_err(|error| DownloadError::CantCreateDir(error.to_string()))?;
     let archive_path = work.join("archive.download");
     let archive_file =
         File::create(&archive_path).map_err(|error| DownloadError::CantWrite(error.to_string()))?;
@@ -118,6 +206,9 @@ async fn download(
     shared.set(Stage::Downloading { done, total });
     let max_attempts = config.effective_max_retries().saturating_add(1);
     for part in &manifest.parts {
+        if shared.cancelled() {
+            return Err(DownloadError::Cancelled);
+        }
         let cached_part = work.join(format!("part-{}", part.name));
         let partial_part = work.join(format!("part-{}.part", part.name));
         if !has_valid_part(&cached_part, part.bytes, &part.sha256, &mut buf) {
@@ -159,7 +250,11 @@ async fn download(
                             return Err(DownloadError::Cancelled);
                         }
                         if attempt + 1 < max_attempts {
-                            tokio::time::sleep(Duration::from_millis(600)).await;
+                            cancellable(shared, async {
+                                tokio::time::sleep(Duration::from_millis(600)).await;
+                                Ok(())
+                            })
+                            .await?;
                         }
                     }
                     tracing::warn!(url, error = %last_error, "part failed, trying the next host");
@@ -179,7 +274,7 @@ async fn download(
     if hex(&whole.finalize()) != manifest.archive.sha256 {
         return Err(DownloadError::BadArchive);
     }
-    Ok(archive_path)
+    Ok((archive_path, proof))
 }
 
 fn has_valid_part(path: &Path, expected_bytes: u64, expected_sha256: &str, buf: &mut [u8]) -> bool {
@@ -260,7 +355,40 @@ fn check_sizes(manifest: &Manifest) -> Result<(), DownloadError> {
             manifest.archive.bytes
         )));
     }
+    let digest_ok = |value: &str| {
+        value.len() == 64
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    };
+    let mut names = std::collections::HashSet::new();
+    if manifest.parts.len() > 512
+        || !digest_ok(&manifest.archive.sha256)
+        || manifest
+            .parts
+            .iter()
+            .any(|part| !digest_ok(&part.sha256) || !names.insert(part.name.to_ascii_lowercase()))
+    {
+        return Err(DownloadError::BadManifest(
+            "invalid digest, duplicate part or too many parts".into(),
+        ));
+    }
     Ok(())
+}
+
+async fn cancellable<T>(
+    shared: &Shared,
+    future: impl std::future::Future<Output = Result<T, DownloadError>>,
+) -> Result<T, DownloadError> {
+    let mut future = std::pin::pin!(future);
+    loop {
+        if shared.cancelled() {
+            return Err(DownloadError::Cancelled);
+        }
+        if let Ok(result) = tokio::time::timeout(REPORT_EVERY, future.as_mut()).await {
+            return result;
+        }
+    }
 }
 
 /// 几个地址同时取一个小文件，返回第一个取到且 `parse` 通过的结果与它是第几个地址；全都失败时报最后一个错。
@@ -297,6 +425,9 @@ async fn get_small(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, Downl
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(describe)?;
+    if !response.status().is_success() {
+        return Err(DownloadError::Status(response.status().as_u16()));
+    }
     // 先看头，明显超了就一个字节都不读；没有长度的边读边卡，不攒一整个大响应再判
     if response
         .content_length()
@@ -337,11 +468,18 @@ fn accepts_ranges(headers: &reqwest::header::HeaderMap) -> Option<bool> {
     }
 }
 
-fn content_range_start(headers: &reqwest::header::HeaderMap) -> Option<u64> {
-    let val = headers.get(reqwest::header::CONTENT_RANGE)?.to_str().ok()?;
-    let rest = val.trim().strip_prefix("bytes")?.trim_start();
-    let (start, _) = rest.split_once('-')?;
-    start.trim().parse::<u64>().ok()
+fn content_range_matches(headers: &reqwest::header::HeaderMap, from: u64, bytes: u64) -> bool {
+    let parse = || {
+        let value = headers.get(reqwest::header::CONTENT_RANGE)?.to_str().ok()?;
+        let (span, total) = value.strip_prefix("bytes ")?.split_once('/')?;
+        let (start, end) = span.split_once('-')?;
+        Some((
+            start.parse::<u64>().ok()?,
+            end.parse::<u64>().ok()?,
+            total.parse::<u64>().ok()?,
+        ))
+    };
+    bytes > from && parse() == Some((from, bytes - 1, bytes))
 }
 
 /// 64KB 流式写入 `part-<name>.part` 并增量计算 SHA-256；支持 HTTP `Range` 续传，校验通过后原子改名为 `part-<name>`。
@@ -372,36 +510,48 @@ async fn fetch_part_to_disk(
         0
     };
 
-    let mut response = send_part_request(client, url, resume_from).await?;
+    let mut response = cancellable(shared, send_part_request(client, url, resume_from)).await?;
     if resume_from > 0 && response.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
         let _ = std::fs::remove_file(partial_path);
         resume_from = 0;
-        response = send_part_request(client, url, 0).await?;
+        response = cancellable(shared, send_part_request(client, url, 0)).await?;
     }
     let mut response = response.error_for_status().map_err(describe)?;
 
     let status = response.status();
     let accept_ranges = accepts_ranges(response.headers());
-    let resuming = if resume_from > 0 && status == reqwest::StatusCode::PARTIAL_CONTENT {
-        match content_range_start(response.headers()) {
-            Some(start) if start != resume_from => {
-                let _ = std::fs::remove_file(partial_path);
-                return Err(DownloadError::Network(format!(
-                    "unexpected Content-Range start {start}, expected {resume_from}"
-                )));
-            }
-            _ => true,
+    let resuming = match status {
+        reqwest::StatusCode::PARTIAL_CONTENT
+            if resume_from > 0
+                && content_range_matches(response.headers(), resume_from, part.bytes) =>
+        {
+            true
         }
-    } else {
-        if resume_from > 0 {
+        reqwest::StatusCode::OK => false, // 不支持 Range 时从头重下；绝不与旧字节拼接。
+        _ => {
             let _ = std::fs::remove_file(partial_path);
+            return Err(DownloadError::Network(
+                "invalid HTTP status or Content-Range for part".into(),
+            ));
         }
-        false
     };
+    let expected_response = if resuming {
+        part.bytes - resume_from
+    } else {
+        part.bytes
+    };
+    if response
+        .content_length()
+        .is_some_and(|length| length != expected_response)
+    {
+        return Err(DownloadError::Network(
+            "part response length differs from manifest".into(),
+        ));
+    }
 
     let (mut writer, mut hasher, mut written) = if resuming {
-        let mut reader = File::open(partial_path)
-            .map_err(|error| DownloadError::CantOpen(error.to_string()))?;
+        let mut reader =
+            File::open(partial_path).map_err(|error| DownloadError::CantOpen(error.to_string()))?;
         let mut hasher = Sha256::new();
         let hashed = hash_prefix(&mut reader, resume_from, &mut hasher, buf)?;
         drop(reader);
@@ -444,7 +594,7 @@ async fn fetch_part_to_disk(
     }
 
     let stream_res: Result<(), DownloadError> = loop {
-        match response.chunk().await {
+        match cancellable(shared, async { response.chunk().await.map_err(describe) }).await {
             Ok(Some(chunk)) => {
                 if shared.cancelled() {
                     break Err(DownloadError::Cancelled);
@@ -467,12 +617,13 @@ async fn fetch_part_to_disk(
                 }
             }
             Ok(None) => break Ok(()),
-            Err(error) => break Err(describe(error)),
+            Err(error) => break Err(error),
         }
     };
 
     let flush_res = writer
         .flush()
+        .and_then(|()| writer.get_ref().sync_all())
         .map_err(|error| DownloadError::CantWrite(error.to_string()));
     // Windows 上删除或重命名之前必须释放文件句柄
     drop(writer);
@@ -595,7 +746,7 @@ fn sha256(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -644,6 +795,45 @@ mod tests {
     }
 
     #[test]
+    fn requires_exact_range_before_appending_a_partial_file() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        assert!(!content_range_matches(&headers, 10, 25));
+        for wrong in [
+            "bytes 9-24/25",
+            "bytes 10-23/25",
+            "bytes 10-24/26",
+            "bytes 10-24/*",
+            "bytes 10-9/25",
+        ] {
+            headers.insert(reqwest::header::CONTENT_RANGE, wrong.parse().unwrap());
+            assert!(!content_range_matches(&headers, 10, 25));
+        }
+        headers.insert(
+            reqwest::header::CONTENT_RANGE,
+            "bytes 10-24/25".parse().unwrap(),
+        );
+        assert!(content_range_matches(&headers, 10, 25));
+    }
+
+    #[test]
+    fn cancellation_does_not_wait_for_a_stalled_response() {
+        let shared = Arc::new(Shared::new(None));
+        let copy = Arc::clone(&shared);
+        let thread = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            copy.cancel.store(true, Ordering::Relaxed);
+        });
+        let started = Instant::now();
+        let result = runtime().unwrap().block_on(cancellable(
+            &shared,
+            std::future::pending::<Result<(), DownloadError>>(),
+        ));
+        thread.join().unwrap();
+        assert_eq!(result, Err(DownloadError::Cancelled));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
     fn hashes_as_lowercase_hex() {
         assert_eq!(
             sha256(b"abc"),
@@ -657,10 +847,10 @@ mod tests {
   "model": "zhiyi",
   "version": "1.0.0",
   "tag": "zhiyi-v1.0.0",
-  "archive": {"bytes": 3, "sha256": "aa"},
+  "archive": {"bytes": 3, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
   "parts": [
-    {"name": "zhiyi-v1.0.0.tar.gz.part1", "bytes": 2, "sha256": "bb"},
-    {"name": "zhiyi-v1.0.0.tar.gz.part2", "bytes": 1, "sha256": "cc"}
+    {"name": "zhiyi-v1.0.0.tar.gz.part1", "bytes": 2, "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+    {"name": "zhiyi-v1.0.0.tar.gz.part2", "bytes": 1, "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}
   ]
 }"#;
         let manifest = check_manifest(text.as_bytes(), "zhiyi-v1.0.0").unwrap();
@@ -673,11 +863,11 @@ mod tests {
     fn manifest_with_parts(parts: usize, bytes: u64) -> String {
         let names: Vec<String> = (0..parts)
             .map(|index| {
-                format!(r#"{{"name": "x.part{index}", "bytes": {bytes}, "sha256": "aa"}}"#)
+                format!(r#"{{"name": "x.part{index}", "bytes": {bytes}, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"#)
             })
             .collect();
         format!(
-            r#"{{"tag": "x-v1", "archive": {{"bytes": {}, "sha256": "aa"}}, "parts": [{}]}}"#,
+            r#"{{"tag": "x-v1", "archive": {{"bytes": {}, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}, "parts": [{}]}}"#,
             bytes.saturating_mul(parts as u64),
             names.join(", ")
         )
@@ -716,11 +906,11 @@ mod tests {
   "model": "zhiyi/pumpkin",
   "version": "2026-12-02",
   "tag": "zhiyi-pumpkin-2026-12-02",
-  "archive": {"bytes": 203813436, "sha256": "aa"},
+  "archive": {"bytes": 203813436, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
   "parts": [
-    {"name": "zhiyi-pumpkin-2026-12-02.tar.gz.part1", "bytes": 95000000, "sha256": "bb"},
-    {"name": "zhiyi-pumpkin-2026-12-02.tar.gz.part2", "bytes": 95000000, "sha256": "cc"},
-    {"name": "zhiyi-pumpkin-2026-12-02.tar.gz.part3", "bytes": 13813436, "sha256": "dd"}
+    {"name": "zhiyi-pumpkin-2026-12-02.tar.gz.part1", "bytes": 95000000, "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+    {"name": "zhiyi-pumpkin-2026-12-02.tar.gz.part2", "bytes": 95000000, "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},
+    {"name": "zhiyi-pumpkin-2026-12-02.tar.gz.part3", "bytes": 13813436, "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}
   ]
 }"#;
         let manifest = check_manifest(text.as_bytes(), "zhiyi-pumpkin-2026-12-02").unwrap();
@@ -732,10 +922,10 @@ mod tests {
     fn parts_must_add_up_to_the_archive() {
         let text = r#"{
   "tag": "x-v1",
-  "archive": {"bytes": 3, "sha256": "aa"},
+  "archive": {"bytes": 3, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
   "parts": [
-    {"name": "x.part1", "bytes": 2, "sha256": "bb"},
-    {"name": "x.part2", "bytes": 2, "sha256": "cc"}
+    {"name": "x.part1", "bytes": 2, "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+    {"name": "x.part2", "bytes": 2, "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}
   ]
 }"#;
         assert_eq!(
@@ -763,11 +953,7 @@ mod tests {
         let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
         let mut first = String::new();
         let _ = reader.read_line(&mut first);
-        let path = first
-            .split_whitespace()
-            .nth(1)
-            .unwrap_or("/")
-            .to_owned();
+        let path = first.split_whitespace().nth(1).unwrap_or("/").to_owned();
         let mut range_start = None;
         loop {
             let mut line = String::new();
@@ -777,12 +963,67 @@ mod tests {
             }
             if let Some((k, v)) = line.split_once(':')
                 && k.trim().eq_ignore_ascii_case("range")
-                && let Some(start) = v.trim().strip_prefix("bytes=").and_then(|s| s.split('-').next())
+                && let Some(start) = v
+                    .trim()
+                    .strip_prefix("bytes=")
+                    .and_then(|s| s.split('-').next())
             {
                 range_start = start.trim().parse::<u64>().ok();
             }
         }
         (path, range_start)
+    }
+
+    #[test]
+    fn strict_model_auth_never_follows_redirection_or_falls_back_to_unsigned() {
+        let source = TcpListener::bind("127.0.0.1:0").unwrap();
+        let source_addr = source.local_addr().unwrap();
+        let foreign = TcpListener::bind("127.0.0.1:0").unwrap();
+        let foreign_addr = foreign.local_addr().unwrap();
+        foreign.set_nonblocking(true).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = source.accept().unwrap();
+            let (path, _) = parse_http_request(&mut stream);
+            assert_eq!(path, "/demo-v1/release-auth.json");
+            write!(
+                stream,
+                "HTTP/1.1 302 Found\r\nLocation: http://{foreign_addr}/payload\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+        });
+        let root = std::env::temp_dir().join(format!("yima-signed-origin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let installed = root.join("models/demo");
+        std::fs::create_dir_all(&installed).unwrap();
+        std::fs::write(installed.join("weights.bin"), b"previous").unwrap();
+        let target = Target {
+            item: Item::Model("demo".into()),
+            repo: Repo::Models,
+            tag: "demo-v1".into(),
+            install: Install::Archive {
+                archive_dir: "demo".into(),
+                install_dir: "models/demo".into(),
+            },
+        };
+        let cfg = DownloadConfig {
+            mirror: DownloadMirror::Custom,
+            custom_mirror_url: format!("http://{source_addr}"),
+            proxy: "none".into(),
+            require_signed_models: true,
+            ..DownloadConfig::default()
+        };
+        let error = run_with(&target, &root, &Shared::new(None), &cfg).unwrap_err();
+        assert_eq!(error, DownloadError::Status(302));
+        server.join().unwrap();
+        assert_eq!(
+            foreign.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert_eq!(
+            std::fs::read(installed.join("weights.bin")).unwrap(),
+            b"previous"
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -905,7 +1146,7 @@ mod tests {
                 install_dir: "models/demo".to_owned(),
             },
         };
-        let work = target.work_dir(&root);
+        let work = target.work_dir(&root).join(sha256(&archive));
         std::fs::create_dir_all(&work).unwrap();
         // 预先在磁盘写入 p2.bin 的前 10 字节 `.part`，验证跨次启动的 Range 续传
         let pre_len = part2.len().min(10);
@@ -916,6 +1157,7 @@ mod tests {
             custom_mirror_url: format!("http://{addr}"),
             proxy: "none".to_owned(),
             resume_enabled: true,
+            require_signed_models: false,
             max_retries: 2,
             connect_timeout_sec: 5,
             read_timeout_sec: 5,
@@ -984,6 +1226,7 @@ mod tests {
             custom_mirror_url: format!("http://{addr}"),
             proxy: "none".to_owned(),
             resume_enabled: true,
+            require_signed_models: false,
             max_retries: 0,
             connect_timeout_sec: 5,
             read_timeout_sec: 5,
@@ -997,7 +1240,7 @@ mod tests {
                 name: "p1.bin".to_owned()
             }
         );
-        let work = target.work_dir(&root);
+        let work = target.work_dir(&root).join(&expected_sha);
         assert!(!work.join("part-p1.bin.part").exists());
         assert!(!work.join("part-p1.bin").exists());
         let _ = std::fs::remove_dir_all(&root);

@@ -8,9 +8,9 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use yima_ipc::logs::daily::{self, KEEP_DAYS};
 use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::System::SystemInformation::GetLocalTime;
+use yima_ipc::logs::daily::{self, KEEP_DAYS};
 
 const PREFIX: &str = "tsf";
 

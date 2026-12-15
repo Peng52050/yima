@@ -32,7 +32,7 @@ pub struct ManifestScheme {
     pub name: String,
 
     /// 方案类型：`aux`（辅码）| `code`（形码）| `shuangpin`（双拼）| 留空自动识别。
-    #[serde(default)]
+    #[serde(default, rename = "type", alias = "kind")]
     pub kind: String,
 
     /// 是否在选择器中显示（缺省 `true`；设为 `false` 可隐藏对应方案）。
@@ -65,6 +65,7 @@ pub struct ManifestScheme {
 pub struct SchemeOverlay {
     pub page_size: Option<usize>,
     pub aux_code_key: Option<String>,
+    pub aux_code_gather_key: Option<String>,
     pub aux_alphabet: Option<String>,
     pub select_second: Option<String>,
     pub select_third: Option<String>,
@@ -88,9 +89,12 @@ impl ManifestScheme {
         }
         let rel_path = Path::new(rel);
         if rel_path.is_absolute()
-            || rel_path
-                .components()
-                .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
+            || rel_path.components().any(|c| {
+                matches!(
+                    c,
+                    Component::ParentDir | Component::RootDir | Component::Prefix(_)
+                )
+            })
         {
             return None;
         }
@@ -123,15 +127,16 @@ impl ManifestScheme {
                 continue;
             }
             // 允许单层 `../public/...` 指向 `schemes_dir` 同级公共目录，但禁止越出 `schemes_dir`
-            let candidate = if let Some(stripped) = rel
-                .strip_prefix("../")
-                .or_else(|| rel.strip_prefix("..\\"))
+            let candidate = if let Some(stripped) =
+                rel.strip_prefix("../").or_else(|| rel.strip_prefix("..\\"))
             {
                 let sub = Path::new(stripped);
-                if sub
-                    .components()
-                    .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
-                {
+                if sub.components().any(|c| {
+                    matches!(
+                        c,
+                        Component::ParentDir | Component::RootDir | Component::Prefix(_)
+                    )
+                }) {
                     continue;
                 }
                 schemes_dir.join(sub)
@@ -201,10 +206,7 @@ impl SchemeManifest {
         if self.schemes.is_empty() {
             return;
         }
-        entries.retain(|entry| {
-            self.find(id_of(entry), kind)
-                .is_none_or(|m| m.visible)
-        });
+        entries.retain(|entry| self.find(id_of(entry), kind).is_none_or(|m| m.visible));
         for entry in entries.iter_mut() {
             if let Some(m) = self.find(id_of(entry), kind) {
                 let name = m.name.trim();
@@ -251,6 +253,7 @@ keymap = "keymap.png"
 [scheme.overlay]
 page_size = 7
 aux_code_key = ";"
+aux_code_gather_key = "="
 aux_alphabet = "aeiuvo"
 select_second = ""
 
@@ -268,9 +271,12 @@ kind = "aux"
         assert_eq!(list[0].label, "简体拼音 · 四角辅码");
 
         let manifest = SchemeManifest::load(&schemes_dir);
-        let overlay = manifest.overlay_for("my_aux").expect("应解析 scheme.overlay");
+        let overlay = manifest
+            .overlay_for("my_aux")
+            .expect("应解析 scheme.overlay");
         assert_eq!(overlay.page_size, Some(7));
         assert_eq!(overlay.aux_code_key.as_deref(), Some(";"));
+        assert_eq!(overlay.aux_code_gather_key.as_deref(), Some("="));
         assert_eq!(overlay.aux_alphabet.as_deref(), Some("aeiuvo"));
         assert_eq!(overlay.select_second.as_deref(), Some(""));
 

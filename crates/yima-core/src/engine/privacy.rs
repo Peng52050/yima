@@ -12,6 +12,15 @@ impl Engine {
         if self.private == private {
             return;
         }
+        self.cancel_making_word();
+        self.ding_42_selection = None;
+        self.aux_code = None;
+        self.phrase_aux = None;
+        if self.active_rime_choices.take().is_some() {
+            self.composition.clear();
+        }
+        self.delimiter_single_first = false;
+        self.cancel_rescoring();
         self.private = private;
         self.chain.reset();
         self.learner.set_private(private);

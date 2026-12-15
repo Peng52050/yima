@@ -98,6 +98,9 @@ pub(crate) struct CandidateWindow {
     /// 最近一次贴图时窗口左上角的屏幕坐标；动画帧贴在同一处。
     position: Cell<(i32, i32)>,
 
+    /// 当前内容对应的 Server 显示代次。
+    generation: Cell<u64>,
+
     /// 主题写了 `material` 时垫在底下的系统亚克力。
     backdrop: Backdrop,
 
@@ -159,6 +162,7 @@ impl CandidateWindow {
             shared_reversed,
             painter,
             position: Cell::new((0, 0)),
+            generation: Cell::new(0),
             backdrop: Backdrop::new(hwnd),
             key_hint_window,
             key_hint: RefCell::new(None),
@@ -166,7 +170,14 @@ impl CandidateWindow {
     }
 
     /// 刷新内容（不定位、不显示）。
-    pub(crate) fn set_content(&self, frame: &Frame, mode: Mode, key_hint: Option<KeyHintView>) {
+    pub(crate) fn set_content(
+        &self,
+        frame: &Frame,
+        mode: Mode,
+        key_hint: Option<KeyHintView>,
+        generation: u64,
+    ) {
+        self.generation.set(generation);
         self.data.borrow_mut().set(frame, mode);
         *self.key_hint.borrow_mut() = key_hint;
     }
@@ -219,15 +230,16 @@ impl CandidateWindow {
                 );
                 self.position.set(position);
                 self.schedule(rendered.next_frame);
-                click::set_hits(rendered.hits.clone(), (content_x, content_y));
                 // 先垫材质再贴图：反过来的话刚换到玻璃主题那一帧会闪一下没底色的字
                 let opacity = self
                     .painter
                     .borrow()
                     .as_ref()
                     .map_or(yima_platform::DEFAULT_GLASS_OPACITY, |p| p.glass_opacity);
-                self.backdrop.update(rendered.material, self.dark.get(), opacity);
+                self.backdrop
+                    .update(rendered.material, self.dark.get(), opacity);
                 layered::present(self.hwnd, &rendered.pixmap, position).map(|()| {
+                    click::set_hits(rendered.hits, (content_x, content_y), self.generation.get());
                     Some(RECT {
                         left: content_x,
                         top: content_y,
@@ -238,12 +250,9 @@ impl CandidateWindow {
             }
             None => {
                 self.set_reversed(false);
-                click::set_hits(Vec::new(), (0, 0));
-                self.backdrop.update(
-                    None,
-                    self.dark.get(),
-                    yima_platform::DEFAULT_GLASS_OPACITY,
-                );
+                click::set_hits(Vec::new(), (0, 0), 0);
+                self.backdrop
+                    .update(None, self.dark.get(), yima_platform::DEFAULT_GLASS_OPACITY);
                 self.show_gdi(anchor).map(|()| None)
             }
         };
@@ -279,7 +288,13 @@ impl CandidateWindow {
             let material =
                 self.backdrop.supported() && painter.glass_backdrop && painter.material_allowed();
             painter.set_material_support(material);
-            painter.render_frame(&frame, data.layout, self.dark.get(), self.dpi.get())
+            let cue = data
+                .phrase_aux_index
+                .map(|scalar| yima_render::CharacterCue::Candidate {
+                    row: data.highlight,
+                    scalar: scalar + data.phrase_aux_prefix_scalars,
+                });
+            painter.render_frame(&frame, data.layout, self.dark.get(), self.dpi.get(), cue)
         })
     }
 
@@ -372,8 +387,9 @@ impl CandidateWindow {
         if let Some(window) = &self.key_hint_window {
             window.hide();
         }
-        click::set_hits(Vec::new(), (0, 0));
+        click::set_hits(Vec::new(), (0, 0), 0);
         self.stop_animation();
+        layered::release_large_canvas();
         if let Some(painter) = self.painter.borrow_mut().as_mut() {
             painter.forget();
         }

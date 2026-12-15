@@ -6,17 +6,17 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-use yima_render::ThemeLibrary;
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant, SystemTime};
+use yima_render::ThemeLibrary;
 
-use yima_core::{Engine, Language, NoGlossFiller, NoPredictor, NoTranslator};
+use yima_core::{Engine, Language, NoTranslator};
 use yima_platform::Config;
-use yima_predict::{API_USAGE_FILE, CloudGlossFiller, CloudPredictor, PredictConfig};
+use yima_predict::{API_USAGE_FILE, CloudServices, PredictConfig};
 
 pub(super) use self::state::ConfigReload;
 pub use self::state::DataDirs;
@@ -37,33 +37,7 @@ fn mtime(path: &Path) -> Option<SystemTime> {
 
 /// 按 `[predict]` 接云联想与释义兜底；关着或缺密钥就退回本地实现。启动与热加载共用。
 pub fn attach_cloud(engine: &mut Engine, predict: &PredictConfig, usage_path: Option<PathBuf>) {
-    if !predict.enabled {
-        tracing::info!("云联想未开启（[predict] enabled = false）");
-        engine.set_predictor(Box::new(NoPredictor));
-        engine.set_gloss_filler(Box::new(NoGlossFiller));
-        return;
-    }
-    match CloudPredictor::new_with_usage(predict, usage_path.clone()) {
-        Ok(predictor) => {
-            engine.set_predictor(Box::new(predictor));
-            tracing::info!(model = %predict.model, "云联想已接入");
-        }
-        Err(error) => {
-            tracing::warn!(%error, "云联想接入失败（缺 API key？），退回本地候选");
-            engine.set_predictor(Box::new(NoPredictor));
-        }
-    }
-    if predict.enabled {
-        match CloudGlossFiller::new_with_usage(predict, usage_path) {
-            Ok(filler) => engine.set_gloss_filler(Box::new(filler)),
-            Err(error) => {
-                tracing::warn!(%error, "释义兜底未启用");
-                engine.set_gloss_filler(Box::new(NoGlossFiller));
-            }
-        }
-    } else {
-        engine.set_gloss_filler(Box::new(NoGlossFiller));
-    }
+    CloudServices::load(predict, usage_path).install(engine);
 }
 
 /// 学习语言变了就换释义表：关是不翻译；换语言重装随包 + 个人释义表，没有这门语言的表或装不上就保持原样。
@@ -97,6 +71,49 @@ fn swap_translator(
             false
         }
     }
+}
+
+pub(in crate::dispatch) fn fingerprint_scheme_dicts(paths: &[PathBuf]) -> Vec<Option<u64>> {
+    paths
+        .iter()
+        .map(|path| yima_platform::scheme_dict_cache::content_fingerprint(path).ok())
+        .collect()
+}
+
+fn poll_scheme_dicts(reload: &mut ConfigReload) -> bool {
+    if reload.scheme_dict_sources.is_empty() {
+        return false;
+    }
+    if let Some(pending) = reload.scheme_dict_scan.as_ref() {
+        return match pending.try_recv() {
+            Ok(snapshot) => {
+                reload.scheme_dict_scan = None;
+                let changed = reload.scheme_dict_snapshot.as_ref() != Some(&snapshot);
+                reload.scheme_dict_snapshot = Some(snapshot);
+                changed
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                reload.scheme_dict_scan = None;
+                false
+            }
+        };
+    }
+    if reload.last_scheme_dict_scan.elapsed() >= std::time::Duration::from_secs(5) {
+        reload.last_scheme_dict_scan = Instant::now();
+        let paths = reload.scheme_dict_sources.clone();
+        let (send, receive) = std::sync::mpsc::channel();
+        if std::thread::Builder::new()
+            .name("yima-scheme-dictionary-scan".to_owned())
+            .spawn(move || {
+                let _ = send.send(fingerprint_scheme_dicts(&paths));
+            })
+            .is_ok()
+        {
+            reload.scheme_dict_scan = Some(receive);
+        }
+    }
+    false
 }
 
 impl Router {
@@ -139,6 +156,15 @@ impl Router {
                 env!("CARGO_PKG_VERSION"),
             )
         });
+        let shortcode_scope = config.shortcode_scope();
+        let shortcode_stamp = dirs.user.as_ref().and_then(|user| {
+            yima_core::ShortcodeTable::source_stamp(
+                &user.custom().join("schemes"),
+                &shortcode_scope,
+            )
+            .ok()
+            .flatten()
+        });
         self.reload = Some(ConfigReload {
             config_path,
             last_check: Instant::now(),
@@ -146,6 +172,9 @@ impl Router {
             dirs,
             code_files,
             symbol_files,
+            symbol_probe: None,
+            shortcode_scope,
+            shortcode_stamp,
             code_word_files,
             last_mtime,
             applied_predict: config.predict.clone(),
@@ -160,6 +189,10 @@ impl Router {
             last_webdav_sync: Instant::now(),
             webdav_busy: Arc::new(AtomicBool::new(false)),
             scheme_dicts_active: config.general.custom_shuangpin().is_some(),
+            scheme_dict_sources: Vec::new(),
+            scheme_dict_snapshot: None,
+            scheme_dict_scan: None,
+            last_scheme_dict_scan: Instant::now(),
         });
     }
 
@@ -173,14 +206,38 @@ impl Router {
             return;
         }
         reload.last_check = Instant::now();
-        // 只换符号表，不重新加载方案。组字时保留快照，下一次空闲轮询再应用。
-        if self.engine.composition().is_empty() {
-            let current = reload.dirs.symbol_snapshot();
-            if current != reload.symbol_files {
-                if let Some(user) = &reload.dirs.user {
-                    self.engine.reload_symbols_dir(&user.root().join("schemes"));
+        // Only apply a symbol swap outside composition. Reading and hashing
+        // a large, unchanged table never blocks the input dispatch thread.
+        if self.engine.composition().is_empty() && reload.dirs.user.is_some() {
+            if let Some(probe) = &reload.symbol_probe {
+                match probe.try_recv() {
+                    Ok(current) => {
+                        reload.symbol_probe = None;
+                        if current != reload.symbol_files {
+                            if let Some(user) = &reload.dirs.user {
+                                self.engine.reload_symbols_dir(&user.root().join("schemes"));
+                            }
+                            reload.symbol_files = current;
+                        }
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        reload.symbol_probe = None;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 }
-                reload.symbol_files = current;
+            }
+            if reload.symbol_probe.is_none() {
+                let dirs = reload.dirs.clone();
+                let (sender, receiver) = std::sync::mpsc::channel();
+                if std::thread::Builder::new()
+                    .name("yima-symbol-files".into())
+                    .spawn(move || {
+                        let _ = sender.send(dirs.symbol_snapshot());
+                    })
+                    .is_ok()
+                {
+                    reload.symbol_probe = Some(receiver);
+                }
             }
         }
         if let Some(updates) = &reload.updates {
@@ -203,13 +260,14 @@ impl Router {
                     };
                     let busy = Arc::clone(&reload.webdav_busy);
                     std::thread::spawn(move || {
-                        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            yima_download::webdav::run(
-                                yima_download::webdav::WebDavAction::Sync,
-                                &creds,
-                                &user_dir,
-                            )
-                        }));
+                        let outcome =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                yima_download::webdav::run(
+                                    yima_download::webdav::WebDavAction::Sync,
+                                    &creds,
+                                    &user_dir,
+                                )
+                            }));
                         match outcome {
                             Ok(Ok(msg)) => tracing::info!("{msg}"),
                             Ok(Err(err)) => tracing::warn!("WebDAV 定时同步失败：{err}"),
@@ -229,7 +287,7 @@ impl Router {
         if files != reload.dictionary_files {
             // 配置损坏也继续使用上次有效的词库开关；文件变化不触发配置重试。
             self.engine
-                .set_extra_dictionaries(reload.load_dictionaries());
+                .replace_base_extra_dictionaries(reload.load_dictionaries());
             reload.dictionary_files = files;
         }
         // 设置页下载装上（或更新了）释义表：英→中表与配置里的学习语言都按新文件重装
@@ -250,9 +308,7 @@ impl Router {
             }
             due
         };
-        if should_poll_themes
-            && let Some(dir) = yima_platform::dirs::themes_dir()
-        {
+        if should_poll_themes && let Some(dir) = yima_platform::dirs::themes_dir() {
             let stamp = ThemeLibrary::stamp(&dir);
             if stamp != self.config.themes_stamp {
                 self.config.themes_stamp = stamp;
@@ -262,6 +318,8 @@ impl Router {
         let Some(reload) = &mut self.reload else {
             return;
         };
+        let scheme_dicts_changed =
+            self.engine.composition().is_empty() && poll_scheme_dicts(reload);
         let config_changed = {
             let current = mtime(&reload.config_path);
             let changed = current != reload.last_mtime;
@@ -275,7 +333,7 @@ impl Router {
             reload.code_files = current;
             changed
         };
-        let words_changed = {
+        let words_changed = self.engine.composition().is_empty() && {
             let current = reload.dirs.code_word_snapshot();
             let changed = current != reload.code_word_files;
             reload.code_word_files = current;
@@ -286,8 +344,36 @@ impl Router {
             self.reload_aux_codes();
         }
         self.reload_model_if_files_changed();
+        let shortcodes_changed = !config_changed
+            && self.engine.composition().is_empty()
+            && self.reload.as_mut().is_some_and(|reload| {
+                let Some(user) = reload.dirs.user.as_ref() else {
+                    return false;
+                };
+                let Ok(current) = yima_core::ShortcodeTable::source_stamp(
+                    &user.custom().join("schemes"),
+                    &reload.shortcode_scope,
+                ) else {
+                    // 改名或被其他进程临时占用时保留当前表，下一轮重试。
+                    return false;
+                };
+                let changed = current != reload.shortcode_stamp;
+                reload.shortcode_stamp = current;
+                changed
+            });
         if !config_changed {
-            if (words_changed || codes_changed) && let Ok(config) = Config::load(&path) {
+            if shortcodes_changed
+                && let Ok(config) = Config::load(&path)
+                && let Some(user) = self
+                    .reload
+                    .as_ref()
+                    .and_then(|reload| reload.dirs.user.as_ref())
+            {
+                config.apply_shortcodes(&mut self.engine, &user.custom());
+            }
+            if (words_changed || codes_changed || scheme_dicts_changed)
+                && let Ok(config) = Config::load(&path)
+            {
                 if let Some(reload) = &mut self.reload
                     && reload.scheme_dicts_active
                 {
@@ -303,6 +389,17 @@ impl Router {
         }
         match Config::load(&path) {
             Ok(config) => {
+                if let Some(reload) = &mut self.reload {
+                    reload.shortcode_scope = config.shortcode_scope();
+                    reload.shortcode_stamp = reload.dirs.user.as_ref().and_then(|user| {
+                        yima_core::ShortcodeTable::source_stamp(
+                            &user.custom().join("schemes"),
+                            &reload.shortcode_scope,
+                        )
+                        .ok()
+                        .flatten()
+                    });
+                }
                 self.apply_config(&config);
                 tracing::info!("配置已热加载");
             }
@@ -366,6 +463,8 @@ impl Router {
         self.engine
             .set_aux_keep_empty(config.general.aux_code_keep_empty);
         self.engine.set_aux_enabled(config.aux_code.enabled);
+        self.engine
+            .set_phrase_aux_enabled(config.general.phrase_aux_enabled);
         self.engine.set_aux_alphabet(&config.aux_code.alphabet);
         self.engine.set_aux_show(config.general.aux_code_show);
         self.engine
@@ -380,6 +479,7 @@ impl Router {
         self.engine.set_chinese_first(config.general.chinese_first);
         self.engine
             .set_spelling_correction(config.general.spelling_correction);
+        yima_platform::apply_spelling_rules(&mut self.engine, config);
         self.engine
             .set_zero_initial_abbreviation(config.general.zero_initial_abbreviation);
         self.engine
@@ -428,6 +528,8 @@ impl Router {
         let (pair_disabled, pair_custom) = config.general.parse_pair_rules();
         self.engine.set_pair_rules(pair_disabled, pair_custom);
         self.engine
+            .set_rime_punctuation(&config.general.rime_punctuation);
+        self.engine
             .set_shuangpin_raw_preedit(config.general.shuangpin_raw_preedit);
         self.engine
             .set_shuangpin_raw_window(config.general.shuangpin_raw_window);
@@ -437,6 +539,8 @@ impl Router {
             .set_hold_selections(config.general.hold_selections);
         self.engine
             .set_context_memory(config.model.context_memory_seconds);
+        self.engine
+            .set_scene_global_fallback(config.model.scene_global_fallback);
         let previous = self.config.render_settings();
         let next = RouterConfig::from(config);
         self.reload_mode(&next);

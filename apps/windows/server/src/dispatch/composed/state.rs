@@ -1,7 +1,7 @@
 //! 组句展示状态的枚举。
 
 use yima_core::{CandidateLayout, Query};
-use yima_platform::protocol::PreeditSegment;
+use yima_platform::protocol::{PreeditSegment, SessionId};
 
 /// 当前组句缓冲对应的展示状态。缓冲变化时重建，导航只挪高亮，云端词异步并进 `layout`。
 pub(crate) enum Composed {
@@ -28,6 +28,9 @@ pub(crate) enum Composed {
 
         /// 这轮查询的结果（候选已挪进 `layout`）：高亮候选的读音切法不同时拼音行按它重切，见 [`Query::follow`]。
         spelling: Box<Query>,
+
+        /// 删除个人词只接受该会话和形码方案产生的当前候选。
+        shape_edit_scope: Option<(SessionId, String)>,
 
         /// 正在等待的手动请求序号，收到后消费；重建输入时清除。
         manual_sequence: Option<u64>,

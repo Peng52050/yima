@@ -19,13 +19,40 @@
     候选窗在那几个系统界面里会被盖住，但任何机器都能起。
 #>
 [CmdletBinding()]
-param([switch]$SkipBuild, [switch]$Sign)
+param(
+    [switch]$SkipBuild,
+    [switch]$Sign,
+    [string]$ReviewMigratedRoot,
+    [string]$ReviewCache
+)
 
 $ErrorActionPreference = 'Stop'
 
 # 仓库根：本脚本在 apps\windows\installer 下，往上三层是 ime\。
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $Iss  = Join-Path $PSScriptRoot 'yima.iss'
+if ($ReviewCache -and -not $ReviewMigratedRoot) {
+    throw '-ReviewCache 只用于迁移预演'
+}
+$reviewVerifyArgs = @()
+if ($ReviewMigratedRoot) {
+    if ($Sign -or $SkipBuild) {
+        throw '迁移预演必须重编未签名组件，不可与 -Sign 或 -SkipBuild 合用'
+    }
+    $ReviewMigratedRoot = [System.IO.Path]::GetFullPath(
+        $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReviewMigratedRoot)
+    )
+    if ($ReviewMigratedRoot.IndexOfAny([char[]]'{}') -ge 0) {
+        throw '预演路径不可包含 Inno 常量花括号'
+    }
+    $reviewVerifyArgs = @(
+        (Join-Path $Repo 'tools\release\stage-asset-migration.py'),
+        'verify', '--platform', 'windows', '--output', $ReviewMigratedRoot
+    )
+    if ($ReviewCache) {
+        $reviewVerifyArgs += @('--cache', $ReviewCache)
+    }
+}
 
 # uiAccess 跟着 -Sign 走（server\build.rs 读这个变量，改了会自动重编 Server）；理由见 -Sign 的说明。
 $env:YIMA_UIACCESS = if ($Sign) { '1' } else { '0' }
@@ -37,24 +64,45 @@ if ($Sign) {
 
 # 0) 产品数据缺一样就停：与 .iss 的 [Files] 一致，免得编译几分钟后才在 iscc 那步报错，
 #    更免得少了码表的包照样能装（以前它标了 skipifsourcedoesntexist，缺了也悄悄打包）。本地整句模型不随包。
-python (Join-Path $Repo 'tools\release\models-fetch.py') --platform windows
-if ($LASTEXITCODE -ne 0) { throw "取随包模型失败（退出码 $LASTEXITCODE）" }
-python (Join-Path $Repo 'tools\release\dicts-fetch.py')
-if ($LASTEXITCODE -ne 0) { throw "取随包词库失败（退出码 $LASTEXITCODE）" }
+if ($ReviewMigratedRoot) {
+    python (Join-Path $Repo 'tools\release\test_windows_migration_layout.py')
+    if ($LASTEXITCODE -ne 0) { throw "迁移安装布局未覆盖当前锁定资源（退出码 $LASTEXITCODE）" }
+    & python @reviewVerifyArgs
+    if ($LASTEXITCODE -ne 0) { throw "迁移候选未通过锁定资源校验（退出码 $LASTEXITCODE）" }
+} else {
+    python (Join-Path $Repo 'tools\release\models-fetch.py') --platform windows
+    if ($LASTEXITCODE -ne 0) { throw "取随包模型失败（退出码 $LASTEXITCODE）" }
+    python (Join-Path $Repo 'tools\release\dicts-fetch.py')
+    if ($LASTEXITCODE -ne 0) { throw "取随包词库失败（退出码 $LASTEXITCODE）" }
+}
+
 $data = @(
-    'data\generated\dict.qj',
-    'data\generated\zhangju-full.qjm',
-    'data\generated\glossary-en.qj',
-    'data\generated\glossary-zh.qj',
-    'data\generated\english.qj',
-    'data\generated\english-ipa.qj',
-    'data\generated\vietnamese.qj',
-    'data\generated\vietnamese-chinese.qj',
-    'data\generated\dicts\idioms.qj',
-    'data\generated\dicts\general.qj',
-    'data\generated\schemes\wubi86.qj',
-    'data\generated\codes\*.qj'
+    'data\schemes\yima\scheme.toml',
+    'data\schemes\yima\table.tsv',
+    'data\schemes\yima_easy\scheme.toml',
+    'data\schemes\yima_easy\table.tsv',
+    'data\schemes\yima_easy_fixed3\scheme.toml',
+    'data\schemes\yima_easy_fixed3\table.tsv',
+    'data\schemes\yima_yi\scheme.toml',
+    'data\schemes\yima_yi\table.tsv',
+    'data\schemes\yima_yi\table-fixed3.tsv'
 )
+if (-not $ReviewMigratedRoot) {
+    $data += @(
+        'data\generated\dict.qj',
+        'data\generated\zhangju-full.qjm',
+        'data\generated\glossary-en.qj',
+        'data\generated\glossary-zh.qj',
+        'data\generated\english.qj',
+        'data\generated\english-ipa.qj',
+        'data\generated\vietnamese.qj',
+        'data\generated\vietnamese-chinese.qj',
+        'data\generated\dicts\idioms.qj',
+        'data\generated\dicts\general.qj',
+        'data\generated\schemes\wubi86.qj',
+        'data\generated\codes\*.qj'
+    )
+}
 $absent = @($data | Where-Object { -not (Test-Path (Join-Path $Repo $_)) })
 if ($absent.Count -gt 0) {
     throw "缺产品数据：$($absent -join ', ')"
@@ -170,8 +218,19 @@ if (-not $iscc) { throw '找不到 ISCC.exe：装 Inno Setup 7 或用 YIMA_ISCC 
 Write-Host "用 $iscc" -ForegroundColor Cyan
 
 # 4) 编安装包。
-& $iscc "/DAppVersion=$Version" "/DAppVersionNumeric=$VersionNumeric" $Iss
+$issArgs = @("/DAppVersion=$Version", "/DAppVersionNumeric=$VersionNumeric")
+if ($ReviewMigratedRoot) {
+    # 重验候选，避免构建过程中被替换；脚本读取的就是校验后同一目录。
+    & python @reviewVerifyArgs
+    if ($LASTEXITCODE -ne 0) { throw "迁移候选复验失败（退出码 $LASTEXITCODE）" }
+    $issArgs += "--define=ReviewMigratedRoot=$ReviewMigratedRoot"
+}
+& $iscc @issArgs $Iss
 if ($LASTEXITCODE -ne 0) { throw "iscc 失败（退出码 $LASTEXITCODE）" }
 
-$out = Join-Path $Repo "target\installer\yima-$Version-windows-x86_64-setup.exe"
+$out = if ($ReviewMigratedRoot) {
+    Join-Path $Repo "target\installer\migration-review\review-only-yima-$Version-windows-x86_64-MIGRATION-UNSIGNED.exe"
+} else {
+    Join-Path $Repo "target\installer\yima-$Version-windows-x86_64-setup.exe"
+}
 Write-Host "完成：$out" -ForegroundColor Green

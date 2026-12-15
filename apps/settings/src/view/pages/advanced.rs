@@ -53,7 +53,9 @@ pub fn advanced(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
         ui,
         page,
         SettingRow::new(tr("advanced.transfer"))
+            .detail(tr("advanced.transfer_info"))
             .info(tr("advanced.transfer_info"))
+            .stacked()
             .control(transfer),
         "config-transfer",
     )?;
@@ -99,10 +101,37 @@ pub fn advanced(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
         ui,
         page,
         "定时自动双向同步",
-        Some("后台每 30 分钟静默合并上传设定、短语、自造词与手动排序"),
+        Some("后台只同步界面偏好和下方明确授权的数据"),
         ("webdav", "auto_sync"),
         webdav.auto_sync,
         false,
+    )?;
+    let dav_words = toggle_info(
+        ui,
+        page,
+        tr("advanced.sync_user_words"),
+        None,
+        ("webdav", "sync_user_words"),
+        webdav.sync_user_words,
+        busy,
+    )?;
+    let dav_frequency = toggle_info(
+        ui,
+        page,
+        tr("advanced.sync_frequency"),
+        None,
+        ("webdav", "sync_frequency"),
+        webdav.sync_frequency,
+        busy,
+    )?;
+    let dav_scenes = toggle_info(
+        ui,
+        page,
+        tr("advanced.sync_scenes"),
+        None,
+        ("webdav", "sync_scenes"),
+        webdav.sync_scenes,
+        busy,
     )?;
     let btn_test = Button::new("测试连接").disabled(busy).build(
         ui,
@@ -141,7 +170,7 @@ pub fn advanced(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
         ui,
         page,
         SettingRow::new("同步操作")
-            .info("拉取前自动备份 config.toml.bak；词组与手动排序按条目去重合并，不互相覆盖")
+            .info("拉取会备份被修改的配置；旧远端配置保留，不自动迁移")
             .control(dav_btns),
         "webdav",
     )?;
@@ -149,7 +178,16 @@ pub fn advanced(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
     out.push(group(
         ui,
         theme,
-        &[dav_url, dav_user, dav_pass, dav_auto, dav_actions],
+        &[
+            dav_url,
+            dav_user,
+            dav_pass,
+            dav_auto,
+            dav_words,
+            dav_frequency,
+            dav_scenes,
+            dav_actions,
+        ],
     )?);
 
     let verbose = general.log_level == LogLevel::Debug;
@@ -229,7 +267,10 @@ pub fn advanced(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
             &[
                 (tr("advanced.start_server"), Action::StartPortableServer),
                 (tr("advanced.register_portable"), Action::RegisterPortable),
-                (tr("advanced.unregister_portable"), Action::UnregisterPortable),
+                (
+                    tr("advanced.unregister_portable"),
+                    Action::UnregisterPortable,
+                ),
             ],
         )?;
         let portable_row = with_notice(

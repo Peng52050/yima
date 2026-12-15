@@ -50,8 +50,13 @@ MinVersion=10.0.17763
 PrivilegesRequired=admin
 ; 别让 Restart Manager 去关所有加载了 DLL 的应用（那是每一个有文本框的应用）。
 CloseApplications=no
+#ifdef ReviewMigratedRoot
+OutputDir={#Repo}\target\installer\migration-review
+OutputBaseFilename=review-only-yima-{#AppVersion}-windows-x86_64-MIGRATION-UNSIGNED
+#else
 OutputDir={#Repo}\target\installer
 OutputBaseFilename=yima-{#AppVersion}-windows-x86_64-setup
+#endif
 SetupIconFile={#Repo}\apps\windows\tsf\resources\yima.ico
 UninstallDisplayIcon={app}\yima.ico
 Compression=lzma2
@@ -85,6 +90,20 @@ Source: "{#Repo}\target\installer\settings-runtime\*"; DestDir: "{app}"; Flags: 
 Source: "{#Repo}\apps\windows\tsf\resources\yima.ico"; DestDir: "{app}"; Flags: ignoreversion
 ; —— 随包生成数据（只装运行时要的 .qj / .tsv，不装 dev 中间产物）——
 ; 随包词库从词库仓库取（tools\release\dicts.lock，data-fetch.sh 解到 data\generated），换随包词库要同步这几行与 build.ps1
+#ifdef ReviewMigratedRoot
+Source: "{#ReviewMigratedRoot}\data\generated\dict.ym";               DestDir: "{app}\data\generated"; Flags: ignoreversion
+Source: "{#ReviewMigratedRoot}\data\generated\zhangju-full.ymm";      DestDir: "{app}\data\generated"; Flags: ignoreversion
+Source: "{#ReviewMigratedRoot}\data\generated\glossary-en.ym";        DestDir: "{app}\data\generated"; Flags: ignoreversion
+Source: "{#ReviewMigratedRoot}\data\generated\glossary-zh.ym";        DestDir: "{app}\data\generated"; Flags: ignoreversion
+Source: "{#ReviewMigratedRoot}\data\generated\english.ym";            DestDir: "{app}\data\generated"; Flags: ignoreversion
+Source: "{#ReviewMigratedRoot}\data\generated\english-ipa.ym";        DestDir: "{app}\data\generated"; Flags: ignoreversion
+Source: "{#ReviewMigratedRoot}\data\generated\vietnamese.ym";         DestDir: "{app}\data\generated"; Flags: ignoreversion
+Source: "{#ReviewMigratedRoot}\data\generated\vietnamese-chinese.ym"; DestDir: "{app}\data\generated"; Flags: ignoreversion
+Source: "{#ReviewMigratedRoot}\data\generated\dicts\idioms.ym";        DestDir: "{app}\data\generated\dicts"; Flags: ignoreversion
+Source: "{#ReviewMigratedRoot}\data\generated\dicts\general.ym";       DestDir: "{app}\data\generated\dicts"; Flags: ignoreversion
+Source: "{#ReviewMigratedRoot}\data\generated\schemes\wubi86.ym";      DestDir: "{app}\data\generated\schemes"; Flags: ignoreversion
+Source: "{#ReviewMigratedRoot}\data\generated\codes\stroke.ym"; DestDir: "{app}\data\generated\codes"; Flags: ignoreversion
+#else
 Source: "{#Repo}\data\generated\dict.qj";               DestDir: "{app}\data\generated"; Flags: ignoreversion
 Source: "{#Repo}\data\generated\zhangju-full.qjm";      DestDir: "{app}\data\generated"; Flags: ignoreversion
 Source: "{#Repo}\data\generated\glossary-en.qj";        DestDir: "{app}\data\generated"; Flags: ignoreversion
@@ -97,9 +116,21 @@ Source: "{#Repo}\data\generated\dicts\idioms.qj";        DestDir: "{app}\data\ge
 Source: "{#Repo}\data\generated\dicts\general.qj";       DestDir: "{app}\data\generated\dicts"; Flags: ignoreversion
 ; 随包形码方案（五笔），Server 的 `dispatch::find_bundled_schemes` 在 data\generated\schemes 找
 Source: "{#Repo}\data\generated\schemes\wubi86.qj";      DestDir: "{app}\data\generated\schemes"; Flags: ignoreversion
+#endif
+Source: "{#Repo}\data\schemes\yima\scheme.toml"; DestDir: "{app}\data\generated\schemes\yima"; Flags: ignoreversion
+Source: "{#Repo}\data\schemes\yima\table.tsv"; DestDir: "{app}\data\generated\schemes\yima"; Flags: ignoreversion
+Source: "{#Repo}\data\schemes\yima_easy\scheme.toml"; DestDir: "{app}\data\generated\schemes\yima_easy"; Flags: ignoreversion
+Source: "{#Repo}\data\schemes\yima_easy\table.tsv"; DestDir: "{app}\data\generated\schemes\yima_easy"; Flags: ignoreversion
+Source: "{#Repo}\data\schemes\yima_easy_fixed3\scheme.toml"; DestDir: "{app}\data\generated\schemes\yima_easy_fixed3"; Flags: ignoreversion
+Source: "{#Repo}\data\schemes\yima_easy_fixed3\table.tsv"; DestDir: "{app}\data\generated\schemes\yima_easy_fixed3"; Flags: ignoreversion
+Source: "{#Repo}\data\schemes\yima_yi\scheme.toml"; DestDir: "{app}\data\generated\schemes\yima_yi"; Flags: ignoreversion
+Source: "{#Repo}\data\schemes\yima_yi\table.tsv"; DestDir: "{app}\data\generated\schemes\yima_yi"; Flags: ignoreversion
+Source: "{#Repo}\data\schemes\yima_yi\table-fixed3.tsv"; DestDir: "{app}\data\generated\schemes\yima_yi"; Flags: ignoreversion
 ; —— 随包辅码码表（笔画，开箱可用）：Server 扫 data\generated\codes\；CNS11643 筆順資料派生，署名见「关于」页 ——
 ;    产品数据一律不加 skipifsourcedoesntexist：缺了就编不过，不悄悄打出少数据的包（build.ps1 编译前先查一遍）
+#ifndef ReviewMigratedRoot
 Source: "{#Repo}\data\generated\codes\*.qj";   DestDir: "{app}\data\generated\codes"; Flags: ignoreversion
+#endif
 Source: "{#Repo}\assets\stroke\LICENSE-CNS11643.txt"; DestDir: "{app}\data\generated\codes"; Flags: ignoreversion
 ; 本地整句模型不随包：含章·通变与知意都在设置的「实验功能」里下载到用户目录 %APPDATA%\Yima\models
 ; —— 随 git 的资源 ——
@@ -157,6 +188,7 @@ Filename: "{sys}\regsvr32.exe"; Parameters: "/u /s ""{app}\{#TsfDll}"""; \
 Filename: "{syswow64}\regsvr32.exe"; Parameters: "/u /s ""{app}\{#TsfDll32}"""; \
   Flags: runhidden; RunOnceId: "UnregDll32"
 
+#ifndef ReviewMigratedRoot
 [InstallDelete]
 ; 更早版本装在当前用户「启动」文件夹里的自启快捷方式：与机器级那份并存会起两个 Server（两条状态条）。
 Type: files; Name: "{userstartup}\Yima Server.lnk"
@@ -185,6 +217,8 @@ Type: files; Name: "{app}\data\generated\vietnamese-zh.tsv"
 ; 0.3.3 及更早的 DLL 运行日志逐键记了打的字，新版不再记：升级时删掉旧的，不等它按天过期。
 ; 以后的升级也照删，只是丢掉升级前几天的 DLL 排查记录。只清得到运行安装程序的这个用户；升级时还开着的应用里旧 DLL 没退出，当天可能再写一点，按天过期。
 Type: files; Name: "{localappdata}\Yima\logs\tsf.*.log"
+
+#endif
 
 [UninstallDelete]
 ; 历次升级留下的旧版本 DLL（正常在升级时就删了；仍被占用的会留到这里）。
