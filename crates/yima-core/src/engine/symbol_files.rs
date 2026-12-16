@@ -14,7 +14,9 @@ const YAML_BACKUP: &str = "symbols.yaml.previous";
 const PUNCTUATION_YAML: &str = "punctuation.yaml";
 const SYMBOLS_LOCK: &str = ".symbols.lock";
 
+mod punctuation;
 mod watch;
+pub use punctuation::SharedPunctuationWatcher;
 pub use watch::SharedSymbolRecompiler;
 /// 方案共用的本地符号目录，不是网络共享。
 pub const SYMBOLS_SHARED_DIR: &str = "public";

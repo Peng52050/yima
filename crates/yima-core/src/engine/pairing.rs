@@ -31,16 +31,34 @@ impl Engine {
         let parsed = RimePunctuation::parse(source).unwrap_or_default();
         if self.rime_punctuation != parsed {
             self.rime_punctuation = parsed;
-            if self.active_rime_choices.take().is_some() {
-                self.composition.clear();
-            }
-            self.punctuation.pairs().clear();
+            self.reset_rime_punctuation_state();
         }
+    }
+
+    /// 安装后台已验证的文件覆盖层；空表回退到设置里的规则。
+    pub fn apply_rime_punctuation_file(&mut self, next: RimePunctuation) {
+        if self.rime_punctuation_file != next {
+            self.rime_punctuation_file = next;
+            self.reset_rime_punctuation_state();
+        }
+    }
+
+    fn reset_rime_punctuation_state(&mut self) {
+        if self.active_rime_choices.take().is_some() {
+            self.composition.clear();
+        }
+        self.punctuation.pairs().clear();
+    }
+
+    fn rime_rule(&self, ch: char, full: bool) -> Option<&RimePunctuationRule> {
+        self.rime_punctuation_file
+            .get(ch, full)
+            .or_else(|| self.rime_punctuation.get(ch, full))
     }
 
     pub fn has_rime_punctuation(&self, c: char, full: bool) -> bool {
         let full = full && !self.half_width_symbols.contains(&c);
-        self.rime_punctuation.get(c, full).is_some()
+        self.rime_rule(c, full).is_some()
     }
 
     /// 一个带多个可选值的标点键进入既有候选选择界面。
@@ -48,7 +66,7 @@ impl Engine {
         let full = full && !self.half_width_symbols.contains(&key);
         if !self.composition.is_empty()
             || !matches!(
-                self.rime_punctuation.get(key, full),
+                self.rime_rule(key, full),
                 Some(RimePunctuationRule::Choices(_))
             )
         {
@@ -65,7 +83,7 @@ impl Engine {
         if current.next() != Some(key) || current.next().is_some() {
             return None;
         }
-        let RimePunctuationRule::Choices(choices) = self.rime_punctuation.get(key, full)? else {
+        let RimePunctuationRule::Choices(choices) = self.rime_rule(key, full)? else {
             return None;
         };
         Some(choices)
@@ -94,7 +112,7 @@ impl Engine {
         if c == '.' && self.punctuation.after_ascii_digit() {
             return None;
         }
-        let rule = self.rime_punctuation.get(c, full)?.clone();
+        let rule = self.rime_rule(c, full)?.clone();
         let enabled = if english {
             self.pair_punctuation.1
         } else {

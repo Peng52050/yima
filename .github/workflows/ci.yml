@@ -387,6 +387,9 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc -p yima-windows-launcher -p yima-windows-server -p yima-windows-tsf -p yima-windows-settings -p yima-settings -p yima-clipboard-app --no-deps --locked
 
+      - name: Test (manual punctuation reload)
+        run: cargo test -p yima-windows-server --locked manual_punctuation_file_reloads_without_config_changes
+
       - name: Test (Server, TSF DLL, Settings, platform)
         run: cargo test -p yima-platform -p yima-windows-launcher -p yima-windows-server -p yima-windows-tsf -p yima-windows-settings -p yima-settings -p yima-clipboard-app --locked
 

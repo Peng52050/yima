@@ -129,6 +129,7 @@ impl Router {
             symbol_files: None,
             symbol_recompiler: Default::default(),
             symbol_probe: None,
+            punctuation_watcher: Default::default(),
             shortcode_scope,
             shortcode_stamp,
             last_mtime,
@@ -164,10 +165,14 @@ impl Router {
         if self.engine.composition().is_empty() && reload.dirs.user.is_some() {
             if let Some(probe) = &reload.symbol_probe {
                 match probe.try_recv() {
-                    Ok((current, prepared)) => {
+                    Ok(probe) => {
                         reload.symbol_probe = None;
-                        reload.symbol_files = current;
-                        if let Some(prepared) = prepared {
+                        reload.symbol_files = probe.files;
+                        reload.punctuation_watcher = probe.punctuation_watcher;
+                        if let Some(punctuation) = probe.punctuation {
+                            self.engine.apply_rime_punctuation_file(punctuation);
+                        }
+                        if let Some(prepared) = probe.guide {
                             self.engine.apply_prepared_symbol_guide(prepared);
                         }
                     }
@@ -182,12 +187,17 @@ impl Router {
                 let previous = reload.symbol_files.clone();
                 let scope = reload.shortcode_scope.clone();
                 let recompiler = Arc::clone(&reload.symbol_recompiler);
+                let mut punctuation_watcher = reload.punctuation_watcher.clone();
                 let (sender, receiver) = std::sync::mpsc::channel();
                 if std::thread::Builder::new()
                     .name("yima-symbol-files".into())
                     .spawn(move || {
                         let Some(user) = &dirs.user else { return };
                         let schemes = user.root().join("schemes");
+                        let punctuation = punctuation_watcher.refresh(&schemes).unwrap_or_else(|error| {
+                            tracing::debug!(%error, "Punctuation file refresh failed; keeping the current rules");
+                            None
+                        });
                         let (global, scoped) = {
                             let mut pair = recompiler.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                             (pair.0.refresh(&schemes), pair.1.refresh_for_scheme(&schemes, &scope))
@@ -199,7 +209,12 @@ impl Router {
                             error.kind() == std::io::ErrorKind::WouldBlock
                         }) {
                             // 正在保存 YAML 与二进制，不观察半次写入，也不记作已处理。
-                            let _ = sender.send((previous, None));
+                            let _ = sender.send(state::SymbolProbe {
+                                files: previous,
+                                guide: None,
+                                punctuation,
+                                punctuation_watcher,
+                            });
                             return;
                         }
                         let current = dirs.symbol_snapshot(&scope);
@@ -213,7 +228,12 @@ impl Router {
                                 None
                             }
                         };
-                        let _ = sender.send((current, prepared));
+                        let _ = sender.send(state::SymbolProbe {
+                            files: current,
+                            guide: prepared,
+                            punctuation,
+                            punctuation_watcher,
+                        });
                     })
                     .is_ok()
                 {

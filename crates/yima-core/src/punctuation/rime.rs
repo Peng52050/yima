@@ -22,6 +22,15 @@ pub struct RimePunctuation {
 impl RimePunctuation {
     /// 支持顶层、punctuator 下及 Rime patch 的两个形态块，不求值 YAML 指令或读取其他文件。
     pub fn parse(source: &str) -> Result<Self, &'static str> {
+        Self::parse_impl(source, false)
+    }
+
+    /// 手工热更新不接受半截标点规则；普通导入维持原有宽容模式。
+    pub(crate) fn parse_live_file(source: &str) -> Result<Self, &'static str> {
+        Self::parse_impl(source, true)
+    }
+
+    fn parse_impl(source: &str, strict: bool) -> Result<Self, &'static str> {
         if source.len() > MAX_RIME_PUNCTUATION_BYTES {
             return Err("punctuation source exceeds 1 MiB");
         }
@@ -35,6 +44,9 @@ impl RimePunctuation {
             }
             let indent = clean.len() - line.len();
             let Some((key, value)) = split_unquoted(line, ':') else {
+                if strict && section.is_some_and(|(start, _)| indent > start) {
+                    return Err("incomplete punctuation rule");
+                }
                 continue;
             };
             let mut key = scalar(key).unwrap_or_default();
@@ -73,6 +85,9 @@ impl RimePunctuation {
                 continue;
             }
             let Some(rule) = parse_value(value) else {
+                if strict {
+                    return Err("invalid punctuation rule");
+                }
                 parsed.skipped += 1;
                 continue;
             };

@@ -31,7 +31,13 @@ pub struct DataDirs {
 }
 
 type SymbolFiles = Option<yima_core::SymbolFileSnapshot>;
-pub(super) type SymbolProbe = (SymbolFiles, Option<yima_core::PreparedSymbolGuide>);
+
+pub(super) struct SymbolProbe {
+    pub(super) files: SymbolFiles,
+    pub(super) guide: Option<yima_core::PreparedSymbolGuide>,
+    pub(super) punctuation: Option<yima_core::punctuation::RimePunctuation>,
+    pub(super) punctuation_watcher: yima_core::SharedPunctuationWatcher,
+}
 
 impl DataDirs {
     /// 观察共用目录和旧位置；读取与摘要计算由后台线程执行。
@@ -114,6 +120,7 @@ pub(crate) struct ConfigReload {
     >,
 
     pub(super) symbol_probe: Option<mpsc::Receiver<SymbolProbe>>,
+    pub(super) punctuation_watcher: yima_core::SharedPunctuationWatcher,
 
     /// 上次看到的形码词库快照：变了就按当前配置重装形码方案。
     pub(super) shortcode_scope: String,

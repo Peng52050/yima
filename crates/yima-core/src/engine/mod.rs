@@ -50,10 +50,10 @@ mod slash_symbols;
 mod symbol_files;
 pub use slash_symbols::SYMBOLS_BIN_FILE;
 pub use symbol_files::{
-    PreparedSymbolGuide, SYMBOLS_SHARED_DIR, SharedSymbolRecompiler, SymbolFileIssue,
-    SymbolFileIssueKind, SymbolFileSnapshot, compile_symbols_to_bin, import_scheme_symbols,
-    import_shared_symbols, restore_symbols_backup, scheme_symbol_directory, symbol_file_issues,
-    symbol_file_snapshot, symbol_files_for_scheme, symbol_shortcut_conflicts,
+    PreparedSymbolGuide, SYMBOLS_SHARED_DIR, SharedPunctuationWatcher, SharedSymbolRecompiler,
+    SymbolFileIssue, SymbolFileIssueKind, SymbolFileSnapshot, compile_symbols_to_bin,
+    import_scheme_symbols, import_shared_symbols, restore_symbols_backup, scheme_symbol_directory,
+    symbol_file_issues, symbol_file_snapshot, symbol_files_for_scheme, symbol_shortcut_conflicts,
 };
 mod spacing;
 mod statistics;
@@ -186,6 +186,7 @@ pub struct Engine {
     /// 成对符号开关：中文与日文模式一份、英文模式一份（见 [`Self::pair_punctuation`]）。
     pair_punctuation: (bool, bool),
     rime_punctuation: crate::punctuation::RimePunctuation,
+    rime_punctuation_file: crate::punctuation::RimePunctuation,
     active_rime_choices: Option<(char, bool, bool)>,
 
     /// 用户定义的短语，按输入码精确匹配、按权重排在最前。
@@ -757,6 +758,7 @@ impl Engine {
             half_width_symbols: Vec::new(),
             pair_punctuation: (true, false),
             rime_punctuation: crate::punctuation::RimePunctuation::default(),
+            rime_punctuation_file: crate::punctuation::RimePunctuation::default(),
             active_rime_choices: None,
             custom_phrases: Vec::new(),
             blocked: Vec::new(),

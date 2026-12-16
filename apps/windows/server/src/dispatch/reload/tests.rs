@@ -5,6 +5,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use yima_core::Engine;
 use yima_dictionary::{Dictionary, import};
+use yima_platform::protocol::{
+    ClientMessage, KeyEvent, KeyModifiers, PROTOCOL_VERSION, ServerMessage, SessionId,
+};
 use yima_platform::{Config, NumpadDigit, UserDirs};
 
 use super::CONFIG_POLL_INTERVAL;
@@ -22,6 +25,109 @@ fn modified_at(path: &Path, seconds: u64) {
         .unwrap()
         .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds))
         .unwrap();
+}
+
+#[test]
+fn manual_punctuation_file_reloads_without_config_changes() {
+    use std::{io, sync::mpsc};
+
+    fn finish_punctuation_probe(router: &mut Router) {
+        router.reload.as_mut().unwrap().symbol_probe = None;
+        poll(router);
+        let probe = router
+            .reload
+            .as_mut()
+            .unwrap()
+            .symbol_probe
+            .take()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        let (send, receive) = mpsc::channel();
+        send.send(probe)
+            .unwrap_or_else(|_| panic!("symbol probe disconnected"));
+        router.reload.as_mut().unwrap().symbol_probe = Some(receive);
+        poll(router);
+    }
+
+    fn text(router: &mut Router, key: char) -> Option<String> {
+        let (vkey, shift) = match key {
+            '!' => (0x31, true),
+            ',' => (0xbc, false),
+            _ => unreachable!(),
+        };
+        let modifiers = KeyModifiers {
+            shift,
+            ..Default::default()
+        };
+        match router.handle(ClientMessage::Key {
+            session: SessionId(1),
+            event: KeyEvent::new(vkey, Some(key), modifiers),
+        }) {
+            Some(ServerMessage::KeyResult { commit, .. }) => commit,
+            _ => None,
+        }
+    }
+
+    let dir = std::env::temp_dir().join(format!("yima-punctuation-reload-{}", std::process::id()));
+    let public = dir.join("schemes/public");
+    std::fs::create_dir_all(&public).unwrap();
+    let yaml = public.join("punctuation.yaml");
+    let config_path = dir.join("config.toml");
+    let config_source = "[general]\nfull_width_punctuation = false\nrime_punctuation = '''\nhalf_shape:\n  '!': '底'\n  ',': '，'\n'''\n";
+    std::fs::write(&config_path, config_source).unwrap();
+    let config = Config::load(&config_path).unwrap();
+    let mut engine = Engine::new(Dictionary::default());
+    engine.set_rime_punctuation(&config.general.rime_punctuation);
+    let mut router = Router::new(engine, RouterConfig::from(&config));
+    router.handle(ClientMessage::OpenSession {
+        session: SessionId(1),
+        app: None,
+        protocol: PROTOCOL_VERSION,
+    });
+    router.watch_config(
+        &config,
+        config_path.clone(),
+        dir.clone(),
+        DataDirs {
+            user: Some(UserDirs::at(dir.clone())),
+            ..DataDirs::default()
+        },
+    );
+
+    std::fs::write(&yaml, "half_shape:\n  '!': '甲'\n").unwrap();
+    modified_at(&yaml, 100);
+    finish_punctuation_probe(&mut router);
+    assert_eq!(text(&mut router, '!').as_deref(), Some("甲"));
+    assert_eq!(text(&mut router, ',').as_deref(), Some("，"));
+
+    // 字节数和 mtime 一样仍需识别。
+    std::fs::write(&yaml, "half_shape:\n  '!': '乙'\n").unwrap();
+    modified_at(&yaml, 100);
+    finish_punctuation_probe(&mut router);
+    assert_eq!(text(&mut router, '!').as_deref(), Some("乙"));
+
+    std::fs::write(&yaml, "half_shape:\n  '!': '丙'\n  '?': [").unwrap();
+    finish_punctuation_probe(&mut router);
+    assert_eq!(text(&mut router, '!').as_deref(), Some("乙"));
+
+    std::fs::remove_file(&yaml).unwrap();
+    finish_punctuation_probe(&mut router);
+    assert_eq!(text(&mut router, '!').as_deref(), Some("底"));
+    assert_eq!(
+        std::fs::read_to_string(&config_path).unwrap(),
+        config_source
+    );
+
+    if let Some(probe) = router.reload.as_mut().unwrap().symbol_probe.take() {
+        probe.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+    drop(router);
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => panic!("{error}"),
+    }
 }
 
 #[test]
