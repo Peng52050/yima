@@ -80,6 +80,9 @@ impl Router {
             return self.translation_frame(translation);
         }
         let mut frame = self.composed_frame();
+        if let Some((notice, _)) = &self.word_notice {
+            frame.notice = Some(notice.clone());
+        }
         frame.symbol_panel = self.panel_open();
         if frame.symbol_panel {
             frame.phrase_aux_index = None;
@@ -114,7 +117,10 @@ impl Router {
 
     fn composed_frame(&self) -> Frame {
         match &self.composed {
-            None => Frame::default(),
+            None => Frame {
+                preedit_mode: self.config.preedit,
+                ..Frame::default()
+            },
             Some(Composed::Vietnamese { text, candidates }) => Frame {
                 preedit: vec![PreeditSegment {
                     text: text.clone(),

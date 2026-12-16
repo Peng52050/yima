@@ -37,6 +37,9 @@ pub struct Search {
 
     /// 跳过去要醒目标出的元素与撤掉的时刻。
     pub spotlight: Option<(Key, Instant)>,
+
+    /// 同一结果连续选两次时，第二次仍然要重新定位。
+    pub spotlight_revision: u64,
 }
 
 impl Search {
@@ -72,8 +75,14 @@ impl Search {
             .iter()
             .filter_map(|entry| rank(entry).map(|rank| (rank, entry)))
             .collect();
-        // 稳定排序：同一档里保持页序
-        ranked.sort_by_key(|(rank, _)| *rank);
+        // 完全同名优先，否则保留同档页序；同名页标题与设置行优先选能定位的行。
+        ranked.sort_by_cached_key(|(rank, entry)| {
+            (
+                *rank,
+                entry.title.to_lowercase() != query,
+                entry.key.is_none(),
+            )
+        });
         let mut hits: Vec<Hit> = Vec::new();
         for (rank, entry) in ranked {
             let seen = hits
@@ -93,7 +102,7 @@ impl Search {
                     key: entry.key,
                     title: entry.title.clone(),
                     snippet,
-                    region: entry.region,
+                    regions: entry.regions.clone(),
                 });
             }
             if hits.len() == LIMIT {
@@ -118,6 +127,7 @@ impl Search {
     pub fn clear(&mut self) {
         *self = Self {
             spotlight: self.spotlight,
+            spotlight_revision: self.spotlight_revision,
             ..Self::default()
         };
     }
@@ -168,8 +178,26 @@ mod tests {
             title: title.to_owned(),
             detail: detail.map(str::to_owned),
             keywords: Vec::new(),
-            region: None,
+            regions: Vec::new(),
         }
+    }
+
+    #[test]
+    fn same_title_prefers_the_revealable_row_over_the_page() {
+        let key = Key::ROOT.child("row");
+        let region = Key::ROOT.child("collapsed");
+        let mut row = entry(PageId::Input, "标签", None);
+        row.key = Some(key);
+        row.regions = vec![region];
+        let mut search = Search {
+            index: Some(vec![entry(PageId::Input, "标签", None), row]),
+            edit: TextEdit::new("标签"),
+            ..Search::default()
+        };
+        search.refresh();
+        assert_eq!(search.hits.len(), 1);
+        assert_eq!(search.hits[0].key, Some(key));
+        assert_eq!(search.hits[0].regions, [region]);
     }
 
     #[test]
@@ -233,7 +261,7 @@ mod tests {
                     key: None,
                     title: "甲".to_owned(),
                     snippet: None,
-                    region: None,
+                    regions: Vec::new(),
                 };
                 2
             ],

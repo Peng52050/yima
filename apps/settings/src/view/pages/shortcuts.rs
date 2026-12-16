@@ -385,14 +385,14 @@ pub fn shortcuts(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rende
             ui,
             page,
             Shortcut::WordMakingKey,
-            Some("按下任意单个半角符号键触发造词（默认 `，可清除禁用）"),
+            Some("先按引导键，再输入拼音逐段选字；选完才收录，再按取消（默认反引号）。私密或未确认安全的输入框不造词"),
             false,
         )?));
         rows.push(Branch::leaf(recorder(
             ui,
             page,
             Shortcut::CommitMakeWord,
-            Some("将暂存的词与当前高亮候选合词入库（默认 Shift + Space，可清除禁用）"),
+            Some("已在组字时，一次提交并保存暂存字词和当前候选；选不完整、无法写入或私密输入时保留原输入（默认 Shift + Space）"),
             false,
         )?));
         if cfg!(windows) {

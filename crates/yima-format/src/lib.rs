@@ -26,7 +26,10 @@ pub use layout::{
     FLAG_KEYS_CANONICAL, FORMAT_VERSION, Header, Kind, MAGIC, MAGIC_LEGACY, Metadata, SectionEntry,
     is_valid_magic,
 };
-pub use migration::{copy_owned_cache_to_stage, remove_replaced_owned_cache};
+pub use migration::{
+    copy_owned_cache_to_stage, remove_replaced_owned_cache,
+    remove_replaced_owned_cache_with_section,
+};
 pub use paths::find_compatible_file;
 pub use view::{Table, Text};
 

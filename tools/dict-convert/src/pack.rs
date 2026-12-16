@@ -1,4 +1,4 @@
-//! TSV → `.qj`：解析成内存结构后原样落盘，加上元数据；`model` 是三件套目录 → `.qjm`，`trigram` 是 `.ngram` → `.qjm`，
+//! TSV → `.ym`：解析成内存结构后原样落盘，加上元数据；`model` 是三件套目录 → `.ymm`，`trigram` 是 `.ngram` → `.ymm`，
 //! `codes` 是唯一带计算的一种（笔画表 + 词库 → 码表，见 `codes` 模块）。
 
 use std::path::{Path, PathBuf};
@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use yima_core::Language;
 use yima_dictionary::{CodeTable, Dictionary, WordList};
-use yima_format::Metadata;
+use yima_format::{DICT_EXTENSION, MODEL_EXTENSION, Metadata, find_compatible_file};
 use yima_lm::TrigramModel;
 use yima_translate::Glossary;
 
@@ -80,7 +80,7 @@ pub fn pack(
                     Dictionary::parse(&tsv)?
                 }
             };
-            let out = out_dir.join("dict.qj");
+            let out = out_dir.join("dict").with_extension(DICT_EXTENSION);
             dictionary.write_qj(&out, &metadata)?;
             report(&out, dictionary.len(), started);
         }
@@ -95,7 +95,9 @@ pub fn pack(
                 .cloned()
                 .unwrap_or_else(|| out_dir.join(format!("glossary-{}.tsv", language.code())));
             let glossary = Glossary::from_path(language, &input)?;
-            let out = out_dir.join(format!("glossary-{}.qj", language.code()));
+            let out = out_dir
+                .join(format!("glossary-{}", language.code()))
+                .with_extension(DICT_EXTENSION);
             glossary.write_qj(&out, &metadata)?;
             report(&out, glossary.len(), started);
         }
@@ -109,7 +111,7 @@ pub fn pack(
             };
             let out = paths.output.map(Path::to_path_buf).unwrap_or_else(|| {
                 let stem = input.file_stem().unwrap_or_default();
-                out_dir.join(stem).with_extension("qj")
+                out_dir.join(stem).with_extension(DICT_EXTENSION)
             });
             let entries = match kind {
                 PackKind::Codetable => {
@@ -138,7 +140,7 @@ pub fn pack(
             let out = paths
                 .output
                 .map(Path::to_path_buf)
-                .unwrap_or_else(|| out_dir.join("model.qjm"));
+                .unwrap_or_else(|| out_dir.join("model").with_extension(MODEL_EXTENSION));
             let parameters = yima_neural::qjm::pack(&input, &out, &metadata)?;
             report(
                 &out,
@@ -151,12 +153,13 @@ pub fn pack(
                 return Err(ConvertError::Format {
                     path: PathBuf::from("--input"),
                     line: 0,
-                    reason: "trigram takes exactly one input .ngram or .qjm file".to_owned(),
+                    reason: "trigram takes exactly one input .ngram, .ymm or legacy .qjm file"
+                        .to_owned(),
                 });
             };
             let out = paths.output.map(Path::to_path_buf).unwrap_or_else(|| {
                 let stem = input.file_stem().unwrap_or_default();
-                out_dir.join(stem).with_extension("qjm")
+                out_dir.join(stem).with_extension(MODEL_EXTENSION)
             });
             let model = TrigramModel::open(input)?;
             model.write_qjm(&out, &metadata)?;
@@ -168,14 +171,16 @@ pub fn pack(
                 .stroke
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| out_dir.join("codes").join("stroke.tsv"));
-            let dict = paths
-                .dict
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| out_dir.join("dict.qj"));
-            let out = paths
-                .output
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| out_dir.join("codes").join("stroke.qj"));
+            let dict = paths.dict.map(Path::to_path_buf).unwrap_or_else(|| {
+                let canonical = out_dir.join("dict").with_extension(DICT_EXTENSION);
+                find_compatible_file(&canonical).unwrap_or(canonical)
+            });
+            let out = paths.output.map(Path::to_path_buf).unwrap_or_else(|| {
+                out_dir
+                    .join("codes")
+                    .join("stroke")
+                    .with_extension(DICT_EXTENSION)
+            });
             crate::codes::build(&stroke, &dict, &out, &codes_metadata(metadata, &stroke))?;
         }
     }

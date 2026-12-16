@@ -15,7 +15,7 @@ C:\Program Files\Yima\
     Microsoft.UI.Xaml.dll …   旧版设置程序自带的 Windows App Runtime（自包含部署，见下节；约 56 MB / 185 个文件）
     yima.ico              开始菜单 / 启动项快捷方式的图标（exe 里也嵌了一份）
     data\generated\           dict.qj / zhangju-full.qjm / glossary-{en,zh}.qj / english.qj / english-ipa.qj / vietnamese*.qj / dicts\*.qj / schemes\wubi86.qj
-    data\generated\codes\     随包辅码码表 stroke.qj + LICENSE-CNS11643.txt（tools\dict-convert 的 pack codes 生成）
+    data\generated\codes\     随包辅码码表 stroke.qj + LICENSE-CNS11643.txt（锁定随包件沿用 .qj；pack codes 新生成 .ym）
     assets\                   emoji\ levels\ sample\
 ```
 

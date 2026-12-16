@@ -4,10 +4,7 @@ use std::path::Path;
 
 use super::input_log::InputSource;
 use super::learning::Learner;
-use super::user_words_yaml::{
-    MadeWord, USER_WORDS_YAML_FILE, UserWordCodeRule, append_user_word_yaml, format_user_word_code,
-    load_user_words_yaml,
-};
+use super::user_words_yaml::{USER_WORDS_YAML_FILE, UserWordCodeRule, load_user_words_yaml};
 use super::{BUFFER_PHRASE_MAX_CHARS, EXPLICIT_TRANSITION_WEIGHT, Engine, SENTENCE_WORD_MAX_CHARS};
 use crate::candidate::{Candidate, CandidateKind, Language};
 use crate::engine::keys::reading_key;
@@ -18,6 +15,7 @@ mod auto_phrase;
 mod buffer;
 mod chain;
 mod consumed;
+mod explicit;
 mod last;
 mod record;
 mod retraction;
@@ -28,6 +26,7 @@ mod transition;
 mod guided_tests;
 
 pub(super) use chain::CommitChain;
+pub use explicit::ExplicitWordError;
 pub use last::LastCommit;
 pub(super) use last::{BufferPhrase, Choice};
 pub use record::AutoWordMode;
@@ -139,125 +138,6 @@ impl Engine {
             return vec![hint];
         }
         vec![None; count]
-    }
-
-    /// 显式 `Shift + Space` 上屏并造词：把暂存区前面选好的词与当前候选拼合成新词写入用户词库与 `user_words.dict.yaml`。
-    /// 即使处于 `explicit_only` 模式也会立即收录；返回 `(应提交给应用的文本, 成功造词的编码回执)`。
-    pub fn commit_make_word(&mut self, candidate: &Candidate) -> (String, Option<MadeWord>) {
-        if self.private || self.auto_word_mode == AutoWordMode::Off {
-            self.cancel_making_word();
-            return (self.commit(candidate), None);
-        }
-        let held_snapshot: Vec<(String, Vec<String>, Vec<Option<String>>)> = self
-            .held
-            .iter()
-            .map(|h| {
-                let text = h.text.trim().to_owned();
-                (text, h.syllables.clone(), h.aux_codes.clone())
-            })
-            .collect();
-        let final_aux_hints = self.resolve_candidate_aux_hints(candidate);
-        let final_syllables = if !candidate.syllables.is_empty() {
-            candidate.syllables.clone()
-        } else if matches!(
-            candidate.kind,
-            CandidateKind::Sentence | CandidateKind::Generated
-        ) {
-            self.sentence_words(candidate)
-                .map(|words| words.into_iter().flat_map(|w| w.syllables).collect())
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let final_text = candidate.text.clone();
-        let can_make_kind = matches!(
-            candidate.kind,
-            CandidateKind::Chinese
-                | CandidateKind::Cloud
-                | CandidateKind::Sentence
-                | CandidateKind::Generated
-        ) && !self.is_contact(&candidate.text);
-
-        let guided = self.making_word;
-        let hold = self.hold_selections;
-        // 引导造词须保留选好的每一段，直到同一串拼音选完才保存。
-        self.hold_selections |= guided && can_make_kind;
-        self.making_word = true;
-        let committed = self.commit(candidate);
-        self.hold_selections = hold;
-        let partial = !self.composition.is_empty();
-        self.making_word = guided && can_make_kind && partial;
-
-        if !can_make_kind || partial {
-            return (committed, None);
-        }
-
-        let mut raw_text = String::new();
-        let mut all_syllables = Vec::new();
-        let mut all_aux_hints = Vec::new();
-        for (text, syls, hints) in &held_snapshot {
-            if syls.len() != text.chars().count() {
-                return (committed, None);
-            }
-            raw_text.push_str(text);
-            all_syllables.extend(syls.iter().cloned());
-            if hints.len() == text.chars().count() {
-                all_aux_hints.extend(hints.iter().cloned());
-            } else {
-                all_aux_hints.extend(std::iter::repeat_n(None, text.chars().count()));
-            }
-        }
-        raw_text.push_str(&final_text);
-        all_syllables.extend(final_syllables);
-        all_aux_hints.extend(final_aux_hints);
-
-        let word_text = self.traditional.restore(&raw_text).unwrap_or(raw_text);
-        let char_count = word_text.chars().count();
-        if !(2..=BUFFER_PHRASE_MAX_CHARS).contains(&char_count) || char_count != all_syllables.len()
-        {
-            return (committed, None);
-        }
-
-        let code = format_user_word_code(
-            &word_text,
-            &all_syllables,
-            &all_aux_hints,
-            |ch| self.lookup_char_aux(ch),
-            self.aux_code_key,
-            self.user_word_code_rule,
-        );
-        if let Some(path) = &self.user_words_yaml
-            && let Err(err) = append_user_word_yaml(path, &word_text, &code)
-        {
-            tracing::warn!(%err, path = %path.display(), "写入 user_words.dict.yaml 失败");
-            return (committed, None);
-        }
-        let made_candidate = Candidate {
-            text: word_text.clone(),
-            kind: CandidateKind::Chinese,
-            syllables: all_syllables.clone(),
-            reading: None,
-            translation: None,
-            aux_code: None,
-        };
-        self.learner.learn_word(&word_text, &all_syllables);
-        self.learner.record(&made_candidate);
-        let reading = reading_key(all_syllables.iter().map(String::as_str));
-        let raw_key = all_syllables.concat();
-        self.learner.record_choice(&raw_key, &reading, &word_text);
-        let abbr = self.abbreviation_key(&all_syllables, &raw_key);
-        if !abbr.is_empty() {
-            self.learner.record_choice(&abbr, "", &word_text);
-        }
-        self.learner.flush();
-        self.forget_span_cache();
-        (
-            committed,
-            Some(MadeWord {
-                text: word_text,
-                code,
-            }),
-        )
     }
 
     /// [`Self::commit`] 的内部形式：`source` 写进输入日志（上屏译词时不是候选本身），

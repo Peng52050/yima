@@ -18,6 +18,6 @@ pub struct Entry {
     /// 行里控件上的字与同义词。
     pub keywords: Vec<String>,
 
-    /// 收在哪张展开卡片里（[`bamboo_slip::Searchable::region`]）。
-    pub region: Option<Key>,
+    /// 藏在多层展开卡片里时，由外至内先展开。
+    pub regions: Vec<Key>,
 }

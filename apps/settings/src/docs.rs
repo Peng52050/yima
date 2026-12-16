@@ -305,6 +305,12 @@ const LINKS: &[(PageId, &str, &str, &str)] = &[
         "personalize/dictionaries",
         "导入自己的词库",
     ),
+    (
+        PageId::Dictionaries,
+        "dictionaries.shape_import",
+        "personalize/dictionaries",
+        "导入五笔词库",
+    ),
     (PageId::Cloud, "cloud.enabled", "cloud/index", "开启"),
     (
         PageId::Cloud,

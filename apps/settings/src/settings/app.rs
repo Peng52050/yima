@@ -55,6 +55,7 @@ impl App for Settings {
                 | Message::VocabularyExport(_)
                 | Message::ImportPhrases
                 | Message::ImportSymbols
+                | Message::ImportSchemeSymbols
                 | Message::CheckSymbols
                 | Message::RestoreSymbols
                 | Message::ImportShortcodes
@@ -81,6 +82,10 @@ impl App for Settings {
                     self.forward.clear();
                 }
                 self.open_page(page);
+            }
+            Message::PageAtRow(page, title) => {
+                self.update(Message::Page(page));
+                self.spotlight(Some(bamboo_slip::Key::ROOT.child(("row", tr(title)))));
             }
             Message::Back => {
                 if let Some(page) = self.back.pop() {
@@ -234,10 +239,16 @@ impl App for Settings {
             Message::SaveRimePunctuation => self.save_rime_punctuation(),
             Message::ChooseRimePunctuation => self.choose_rime_punctuation(),
             Message::CloseRimePunctuation => self.rime_punctuation_editor = None,
-            Message::ImportSymbols => {
+            Message::ImportSymbols | Message::ImportSchemeSymbols => {
+                let scope = matches!(message, Message::ImportSchemeSymbols)
+                    .then(|| self.config.shortcode_scope());
                 let mut dialog = self
                     .file_dialog()
-                    .set_title(tr("language.symbols_import_title"))
+                    .set_title(tr(if scope.is_some() {
+                        "language.symbols_scheme_import"
+                    } else {
+                        "language.symbols_import_title"
+                    }))
                     .add_filter(tr("language.symbols_import_title"), &["yaml", "yml", "txt"]);
                 if let Some(schemes) = crate::system::paths::user_dir().map(|d| d.join("schemes"))
                     && schemes.is_dir()
@@ -250,7 +261,11 @@ impl App for Settings {
                         self.notice = Some(("symbol_guide", tr("common.no_data_dir").to_owned()));
                         return true;
                     };
-                    self.import_symbol_table(&src, &schemes);
+                    if let Some(scope) = scope {
+                        self.import_current_scheme_symbols(&src, &schemes, &scope);
+                    } else {
+                        self.import_symbol_table(&src, &schemes);
+                    }
                 }
             }
             Message::CheckSymbols | Message::RestoreSymbols => {
@@ -272,7 +287,7 @@ impl App for Settings {
                     }
                 }
                 let general = &self.config.general;
-                let (word_making, semicolon) = yima_core::symbol_shortcut_conflicts(
+                let (word_making, _) = yima_core::symbol_shortcut_conflicts(
                     &dir,
                     general.symbol_guide_key(),
                     general.word_making_key(),
@@ -280,9 +295,7 @@ impl App for Settings {
                 if word_making {
                     lines.push(tr("input.symbol_word_conflict").to_owned());
                 }
-                if semicolon {
-                    lines.push(tr("input.symbol_semicolon_conflict").to_owned());
-                }
+                lines.extend(self.symbol_guide_conflicts(&dir));
                 for issue in yima_core::symbol_file_issues(&dir) {
                     use yima_core::SymbolFileIssueKind::{Empty, Invalid, Unreadable};
                     let key = match issue.kind {
@@ -1077,13 +1090,17 @@ impl App for Settings {
             Message::Jump(index) => {
                 if let Some(hit) = self.search.hits.get(index).cloned() {
                     // 收在展开卡片里的一项先把卡片打开，跳过去才看得见
-                    if let Some(region) = hit.region
-                        && !self.expanded.contains(&region)
-                    {
-                        self.expanded.push(region);
+                    for region in hit.regions {
+                        if !self.expanded.contains(&region) {
+                            self.expanded.push(region);
+                        }
                     }
-                    self.update(Message::Page(hit.page));
-                    self.spotlight(hit.key);
+                    if hit.page != self.page {
+                        self.update(Message::Page(hit.page));
+                    }
+                    self.spotlight(Some(
+                        hit.key.unwrap_or_else(|| view::page_start_key(hit.page)),
+                    ));
                     // Windows 的结果是搜索框下的浮层，跳过去就收起；侧栏里的结果留着接着点
                     if view::look::current() == Look::Fluent {
                         self.search.clear();
@@ -1268,5 +1285,9 @@ impl App for Settings {
 
     fn spotlight(&self) -> Option<Key> {
         self.search.spotlight.map(|(key, _)| key)
+    }
+
+    fn spotlight_revision(&self) -> u64 {
+        self.search.spotlight_revision
     }
 }

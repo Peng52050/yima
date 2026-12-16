@@ -51,8 +51,9 @@ mod symbol_files;
 pub use slash_symbols::SYMBOLS_BIN_FILE;
 pub use symbol_files::{
     PreparedSymbolGuide, SYMBOLS_SHARED_DIR, SharedSymbolRecompiler, SymbolFileIssue,
-    SymbolFileIssueKind, SymbolFileSnapshot, compile_symbols_to_bin, import_shared_symbols,
-    restore_symbols_backup, symbol_file_issues, symbol_file_snapshot, symbol_shortcut_conflicts,
+    SymbolFileIssueKind, SymbolFileSnapshot, compile_symbols_to_bin, import_scheme_symbols,
+    import_shared_symbols, restore_symbols_backup, scheme_symbol_directory, symbol_file_issues,
+    symbol_file_snapshot, symbol_files_for_scheme, symbol_shortcut_conflicts,
 };
 mod spacing;
 mod statistics;
@@ -76,7 +77,7 @@ pub use annotation::AnnotationReport;
 pub use aux_code::{AuxCodeMode, DelimiterSingleCharMode, is_valid_aux_code_key};
 pub use backspace::Backspace;
 pub use choice::{CharTable, ChoiceModel, ChoiceProfile, ChoiceScore, ChoiceTier};
-pub use commit::{AutoWordMode, LastCommit, Transition};
+pub use commit::{AutoWordMode, ExplicitWordError, LastCommit, Transition};
 pub use gloss::{FilledGloss, GlossFiller, NoGlossFiller};
 pub use input_log::{
     ChoiceNote, CommitEntry, INPUT_LOG_VERSION, InputLogEntry, InputLogger, InputSource,

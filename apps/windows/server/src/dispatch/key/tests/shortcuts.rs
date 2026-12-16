@@ -151,3 +151,34 @@ fn quick_select_keys_skip_aux_state() {
         Some("第2项")
     );
 }
+
+#[test]
+fn idle_semicolon_symbol_lookup_uses_router_and_protects_existing_routes() {
+    let root = std::env::temp_dir().join(
+        format!(
+            "yima-router-symbols-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        )
+        .replace("(", "_")
+        .replace(")", "_"),
+    );
+    std::fs::create_dir_all(&root).unwrap();
+    let source = root.join("guide.yaml");
+    std::fs::write(&source, "symbols:\n  ';jt': [ '→' ]\n").unwrap();
+    yima_core::import_shared_symbols(&source, &root).unwrap();
+    let mut r = router(5);
+    r.engine.set_symbol_guide_key(Some(';'));
+    r.engine
+        .apply_prepared_symbol_guide(yima_core::PreparedSymbolGuide::load(&root));
+    let mods = yima_platform::protocol::KeyModifiers::default();
+    key(&mut r, 0xba, Some(';'), mods);
+    assert!(r.engine.in_symbol_guide());
+    compose(&mut r, "jt", mods);
+    assert_eq!(key(&mut r, 0x20, Some(' '), mods).1.as_deref(), Some("→"));
+    // 主键盘 ; 在注音是音节键，不应被全局符号表抢占。
+    r.engine.set_zhuyin_mode(true);
+    key(&mut r, 0xba, Some(';'), mods);
+    assert!(!r.engine.in_symbol_guide());
+    std::fs::remove_dir_all(root).unwrap();
+}

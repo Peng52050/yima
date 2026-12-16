@@ -25,19 +25,6 @@ pub enum AutoWordMode {
 }
 
 impl Engine {
-    /// 进入一次主动造词模式：本次整段上屏时立即合成用户词并落盘。
-    pub fn start_making_word(&mut self) -> bool {
-        if self.private
-            || self.auto_word_mode == AutoWordMode::Off
-            || !self.phonetic
-            || self.english_mode
-        {
-            return false;
-        }
-        self.making_word = true;
-        true
-    }
-
     pub fn cancel_making_word(&mut self) {
         self.making_word = false;
     }

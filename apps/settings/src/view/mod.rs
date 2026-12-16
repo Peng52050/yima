@@ -139,6 +139,11 @@ pub fn view(
     Ok(root)
 }
 
+/// 页名结果或无控件的导航定位到页首，而不是复用上次离开该页的滚动位置。
+pub(crate) fn page_start_key(page: PageId) -> bamboo_slip::Key {
+    bamboo_slip::Key::ROOT.child(("page-start", page))
+}
+
 /// 搜索索引：离屏把每页建一遍，收各页登记的可搜索项（key 与真建时一致），再加上页名本身。
 pub fn index(settings: &Settings) -> Vec<Entry> {
     let interaction = Interaction::new();
@@ -161,7 +166,7 @@ pub fn index(settings: &Settings) -> Vec<Entry> {
             title: id.label().to_owned(),
             detail: None,
             keywords: Vec::new(),
-            region: None,
+            regions: Vec::new(),
         });
         let mut ui = Ui::new(&interaction);
         if let Err(error) = page_children(&mut ui, &page, id) {
@@ -173,7 +178,7 @@ pub fn index(settings: &Settings) -> Vec<Entry> {
             title: item.title,
             detail: item.detail,
             keywords: item.keywords,
-            region: item.region,
+            regions: item.regions,
         }));
     }
     entries

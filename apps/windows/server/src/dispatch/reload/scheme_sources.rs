@@ -561,17 +561,15 @@ mod tests {
         )
         .unwrap();
         slot.apply_prepared(&mut engine, first.ready.unwrap().scheme);
-        let output = std::fs::read_dir(dir.join("build"))
-            .unwrap()
-            .flatten()
-            .find(|item| {
-                item.file_name()
-                    .to_string_lossy()
-                    .starts_with("local-shape [shape-")
-            })
-            .unwrap()
-            .path();
-        let count = || std::fs::read_dir(&output).unwrap().flatten().count();
+        let output = dir.join("build");
+        let count = || {
+            std::fs::read_dir(&output)
+                .unwrap()
+                .flatten()
+                .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "ym"))
+                .count()
+        };
+        assert!(output.join("local-shape.ym").is_file());
         assert_eq!(count(), 1);
         assert_eq!(engine.code_table().unwrap().lookup("abc", 5)[0].text, "甲");
         assert!(

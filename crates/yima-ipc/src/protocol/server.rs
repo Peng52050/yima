@@ -58,6 +58,8 @@ pub struct InputSettings {
     pub zhuyin: bool,
     #[serde(default)]
     pub commit_make_word: Option<KeyCombo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word_making_key: Option<char>,
     #[serde(default)]
     pub toggle_tips: Option<KeyCombo>,
     #[serde(default)]
@@ -99,6 +101,7 @@ impl Default for InputSettings {
             tsf_log: false,
             zhuyin: false,
             commit_make_word: None,
+            word_making_key: None,
             toggle_tips: None,
             toggle_ding_mode: None,
             delete_user_code_word: None,

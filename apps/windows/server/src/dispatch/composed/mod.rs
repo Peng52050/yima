@@ -89,6 +89,17 @@ impl Router {
         }
     }
 
+    pub(super) fn word_feedback(&mut self, text: impl Into<String>) {
+        self.word_notice = Some((
+            text.into(),
+            std::time::Instant::now() + std::time::Duration::from_secs(2),
+        ));
+    }
+
+    pub(super) fn word_receipt(&mut self, made: &yima_core::MadeWord) {
+        self.word_feedback(format!("已造词：{} [{}]", made.text, made.code));
+    }
+
     pub(super) fn commit_index(&mut self, index: usize) -> Option<String> {
         if let Some(Composed::Vietnamese { candidates, .. }) = &self.composed {
             let text = candidates.get(index)?.text.clone();
@@ -111,9 +122,9 @@ impl Router {
         let text = if self.engine.is_making_word() {
             let (text, made) = self.engine.commit_make_word(&candidate);
             if let Some(made) = made {
-                self.notice = Some(format!("已造词：{} [{}]", made.text, made.code));
+                self.word_receipt(&made);
             } else if !self.engine.is_making_word() && !self.is_private() {
-                self.notice = Some("本次未收录：请检查词语读音和用户词库写入权限".to_owned());
+                self.word_feedback("本次未收录：请检查词语读音和用户词库写入权限");
             }
             text
         } else {

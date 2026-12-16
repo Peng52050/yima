@@ -2,16 +2,18 @@
 //! 顺手按输入范围判这个输入框私密不私密（[`private_input`]）。在起组句的那次读写会话里做（此时选区还是原来的插入点，
 //! 拼音还没插进去），不另开会话。
 
+use std::cell::Cell;
 use std::mem::ManuallyDrop;
+use std::rc::Rc;
 
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Variant::VT_UNKNOWN;
 use windows::Win32::UI::TextServices::{
     GUID_PROP_INPUTSCOPE, IS_ALPHANUMERIC_PIN, IS_NUMERIC_PASSWORD, IS_NUMERIC_PIN, IS_PASSWORD,
-    IS_PRIVATE, ITfContext, ITfInputScope, ITfRange, InputScope, TF_ANCHOR_START,
-    TF_DEFAULT_SELECTION, TF_SELECTION,
+    IS_PRIVATE, ITfContext, ITfEditSession, ITfEditSession_Impl, ITfInputScope, ITfRange,
+    InputScope, TF_ANCHOR_START, TF_DEFAULT_SELECTION, TF_ES_READ, TF_ES_SYNC, TF_SELECTION,
 };
-use windows::core::Interface;
+use windows::core::{Interface, Result as WinResult, implement};
 
 /// 往前读多少字（与 macOS 壳的 `RESCORE_LOOKBACK` 一致）。
 const LOOKBACK: i32 = 64;
@@ -42,6 +44,34 @@ pub(crate) fn input_context(context: &ITfContext, ec: u32) -> InputContext {
     InputContext {
         private: false,
         before: text_before_caret(context, ec, range),
+    }
+}
+
+/// 引导键可在组字前按下。只检查输入范围，不读取选中文字或前文；拒绝同步读锁就继续按未知范围保护。
+pub(crate) fn verify_word_guide_scope(context: &ITfContext, client_id: u32) -> bool {
+    let verified = Rc::new(Cell::new(false));
+    let session: ITfEditSession = ScopeSession {
+        context: context.clone(),
+        verified: verified.clone(),
+    }
+    .into();
+    super::update::request(context, client_id, session, TF_ES_READ | TF_ES_SYNC).is_ok()
+        && verified.get()
+}
+
+#[implement(ITfEditSession)]
+struct ScopeSession {
+    context: ITfContext,
+    verified: Rc<Cell<bool>>,
+}
+
+impl ITfEditSession_Impl for ScopeSession_Impl {
+    fn DoEditSession(&self, ec: u32) -> WinResult<()> {
+        self.verified.set(
+            selection_start(&self.context, ec)
+                .is_some_and(|range| !private_input(&self.context, ec, &range)),
+        );
+        Ok(())
     }
 }
 

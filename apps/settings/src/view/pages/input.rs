@@ -278,20 +278,18 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         out.push(nested(ui, page, rows)?);
     }
 
-    // 拼音关着时模糊音没有意义
-    let pinyin_off = scheme == Scheme::Off;
-    let fuzzy = fuzzy(ui, page, pinyin_off)?;
-    let custom = fuzzy_custom(ui, page)?;
-    let fuzzy_note = bamboo_slip::paragraph(ui, theme, tr("input.fuzzy_note"), None)?;
-    out.push(section_title(ui, theme, tr("input.section_fuzzy"))?);
-    out.push(fuzzy_note);
-    out.push(group(ui, theme, &[fuzzy, custom])?);
-
     out.push(section_title(
         ui,
         theme,
         tr("input.section_pinyin_spelling"),
     )?);
+    let fuzzy_header = SettingRow::new(tr("input.section_fuzzy"))
+        .detail(tr("input.fuzzy_note"))
+        .build(ui, theme)?;
+    let fuzzy = fuzzy(ui, page, scheme == Scheme::Off)?;
+    let custom = fuzzy_custom(ui, page)?;
+    out.push(group(ui, theme, &[fuzzy_header, fuzzy, custom])?);
+
     let pinyin_spelling = [
         toggle_info(
             ui,
@@ -311,22 +309,24 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
             general.uv_equivalence,
             false,
         )?,
-        toggle_info(
-            ui,
-            page,
-            tr("input.tolerant_spelling"),
-            Some(tr("input.tolerant_spelling_info")),
-            ("general", "tolerant_spelling"),
-            general.tolerant_spelling,
-            false,
-        )?,
     ];
     out.push(group(ui, theme, &pinyin_spelling)?);
-    out.extend(super::spelling::rules(
+    let tolerant = toggle_info(
+        ui,
+        page,
+        tr("input.tolerant_spelling"),
+        Some(tr("input.tolerant_spelling_info")),
+        ("general", "tolerant_spelling"),
+        general.tolerant_spelling,
+        false,
+    )?;
+    let mut tolerant_card = vec![tolerant];
+    tolerant_card.extend(super::spelling::rules(
         ui,
         page,
         crate::settings::spelling::SpellingKind::Tolerant,
     )?);
+    out.push(group(ui, theme, &tolerant_card)?);
     out.push(bamboo_slip::paragraph(
         ui,
         theme,
@@ -343,13 +343,13 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         general.spelling_correction,
         false,
     )?;
-    out.push(section_title(ui, theme, tr("input.section_correction"))?);
-    out.push(group(ui, theme, &[correction])?);
-    out.extend(super::spelling::rules(
+    let mut correction_card = vec![correction];
+    correction_card.extend(super::spelling::rules(
         ui,
         page,
         crate::settings::spelling::SpellingKind::Correction,
     )?);
+    out.push(group(ui, theme, &correction_card)?);
 
     if Feature::AuxCode.here() {
         out.extend(aux_code(ui, page)?);
@@ -836,7 +836,6 @@ fn aux_code(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErro
         tr("input.import_code_table_info"),
     )?;
     let rows = with_actions(rows, vec![import]);
-    out.push(section_title(ui, theme, tr("input.section_code_tables"))?);
     out.push(group(ui, theme, &rows)?);
     Ok(out)
 }

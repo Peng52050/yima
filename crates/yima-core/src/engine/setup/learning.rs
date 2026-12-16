@@ -15,6 +15,9 @@ impl Engine {
     pub fn set_learning(&mut self, enabled: bool) {
         if self.learner.set_disabled(!enabled) {
             self.chain.clear_code_words();
+            if !enabled {
+                self.cancel_making_word();
+            }
         }
     }
 

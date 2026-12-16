@@ -64,6 +64,40 @@ pub fn remove_replaced_owned_cache<E: std::fmt::Display>(
     Ok(true)
 }
 
+/// 与头魔数迁移同样保护旧文件；新容器仅可额外携带一个经调用方认定的缓存分节。
+pub fn remove_replaced_owned_cache_with_section<E: std::fmt::Display>(
+    legacy: &Path,
+    published: &Path,
+    kind: Kind,
+    extra: [u8; 4],
+    validate: impl Fn(&Path) -> Result<(), E>,
+) -> io::Result<bool> {
+    check_names(legacy, published, kind)?;
+    if !regular_file(legacy)? || !regular_file(published)? {
+        return Ok(false);
+    }
+    verify(legacy, kind, &validate)?;
+    verify(published, kind, &validate)?;
+    #[cfg(unix)]
+    File::open(parent(published))?.sync_all()?;
+    if !regular_file(legacy)? || !regular_file(published)? {
+        return Ok(false);
+    }
+    let mut destination = BufReader::new(File::open(published)?);
+    if read_magic(&mut destination)? != MAGIC {
+        return Ok(false);
+    }
+    let old = Container::open_without_prefetch(legacy, kind).map_err(io::Error::other)?;
+    let new = Container::open_without_prefetch(published, kind).map_err(io::Error::other)?;
+    let identical = old.matches_with_added_section(&new, extra);
+    drop((old, new, destination));
+    if !identical {
+        return Ok(false);
+    }
+    fs::remove_file(legacy)?;
+    Ok(true)
+}
+
 fn check_names(legacy: &Path, target: &Path, kind: Kind) -> io::Result<()> {
     let (old, new) = if matches!(kind, Kind::Model | Kind::TrigramModel) {
         (LEGACY_MODEL_EXTENSION, MODEL_EXTENSION)

@@ -15,6 +15,7 @@ impl Settings {
             return;
         };
         self.search.spotlight = Some((key, Instant::now() + SPOTLIGHT));
+        self.search.spotlight_revision = self.search.spotlight_revision.wrapping_add(1);
         if let Some(waker) = self.waker.clone() {
             std::thread::spawn(move || {
                 std::thread::sleep(SPOTLIGHT);

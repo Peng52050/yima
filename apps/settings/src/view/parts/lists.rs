@@ -313,7 +313,10 @@ pub fn import_row(
     } else {
         tr("lists.choose_files")
     })
-    .disabled(page.settings.import.running().is_some())
+    .disabled(
+        page.settings.import.running().is_some()
+            || (kind == Kind::CodeWords && page.settings.code_target().is_none()),
+    )
     .build(ui, &page.theme, ("import", kind), Message::Import(kind))?;
     with_notice(
         ui,

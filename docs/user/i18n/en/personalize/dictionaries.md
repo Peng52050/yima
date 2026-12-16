@@ -40,7 +40,9 @@ Custom code schemes must explicitly declare compatible Wubi phrase rules. These 
 
 ## Importing your own dictionaries
 
-设置 → 词库 → 导入词库 (Settings → Dictionaries → Import dictionary) lets you select several files at once and accepts five kinds:
+Under Settings → Dictionaries → Import and manage my dictionaries, choose by purpose: a global pinyin dictionary adds ordinary candidates to pinyin schemes; a shape dictionary adds words to the selected shape scheme. The same section links to global Custom phrases (fixed text) and Auxiliary code tables (candidate filtering). For fixed text in a single scheme, use Settings → Input → Scheme shortcodes.
+
+Import a global pinyin dictionary accepts multiple files and supports five kinds:
 
 - **Text dictionaries** (`.tsv` / `.txt`): each line is "word, pinyin, frequency", separated by tabs, with spaces between pinyin syllables: `逸码	qing jian	100`. Pinyin can carry numeric tones (`ni3 hao3`, with 5 or 0 for the neutral tone) or not; typing works the same either way. Write ü as `v`; `lue` / `nue` are accepted too.
 - **Rime dictionaries** (`.dict.yaml`): the name and entries (each line "word, pinyin, optional weight") are read. Other dictionaries it references, custom column orders and schema settings aren't supported. Lines with only a word and no pinyin get readings as described in the next item.
@@ -54,14 +56,13 @@ Custom code schemes must explicitly declare compatible Wubi phrase rules. These 
 - One file failing doesn't affect the others; the result for each file is shown when done. Files with no usable entries can't be imported.
 - Each can be turned on or off on its own; 移除 (Remove) only moves the file aside rather than deleting it. To delete it for good, see [Uninstalling](../help/uninstall.md#Clearing-only-some-data).
 - 导出… (Export…) saves one as TSV (word, pinyin, frequency; known tones as digits, with the name and license in comment lines at the top), so you can edit it and import it again. Downloaded dictionaries can be exported too.
-- Re-importing a dictionary with the same name replaces the old one. Rime dictionaries need to go through 导入词库 (Import dictionary) to be converted; putting them straight into Yima's data folder doesn't work.
+- Re-importing a dictionary with the same name replaces the old one. Rime dictionaries need to go through the appropriate import option to be converted; putting them straight into Yima's data folder doesn't work.
 
 On Android, dictionaries are imported in the Yima app; see [Android: vocabulary book and settings](../platforms/android-settings.md#Dictionaries).
 
 ## Importing Wubi dictionaries
 
-Wubi dictionaries are also imported through 导入词库 (Import dictionary). The second column decides: if the second column of multi-character words is letters run together (`gant`), it's a Wubi dictionary; if it has spaces (`kai fa`), it's a pinyin dictionary.
-Files whose format can't be recognized give an error right away, rather than reporting success and then not being typeable. A file with only single characters can't be told apart, so it's imported as a pinyin dictionary.
+Choose Wubi or another target shape scheme under Settings → Input → Shape codes, then use Dictionaries → Import a dictionary for the current shape scheme. Its second column contains shape codes such as `gant`. For spaced readings such as `kai fa`, use the global pinyin import instead. Single-character lists can look the same; choose the import option that matches the intended use.
 
 Each line of a Wubi dictionary is "word, code, frequency", separated by tabs; the frequency can be omitted, and lines starting with `#` are comments. Rime Wubi dictionaries work too:
 
@@ -70,7 +71,7 @@ Each line of a Wubi dictionary is "word, code, frequency", separated by tabs; th
 ```
 
 - Imported words are used together with the bundled Wubi code table; you don't need to replace the whole table. Words with the same code are ranked by frequency, so give your words a higher frequency if you want them first.
-- The dictionary belongs to the scheme selected under 设置 → 输入 → 形码 (Settings → Input → Shape-based) when you import it (Wubi, if shape-based input is off). It's inactive under other shape-based schemes and works again when you switch back.
+- The dictionary belongs to the selected shape scheme; you can't import it without a selected scheme. It's inactive under other schemes and works again when you switch back. If another scheme already uses the file name, rename the source before importing to avoid overwriting that dictionary.
 - The list shows the scheme name after the dictionary name, for example 我的五笔词（五笔（86））, and it can be turned on, off and removed like a pinyin dictionary.
 - Supported on macOS, Windows and Linux; Android can't import Wubi dictionaries yet. Imports, edits and deletions take effect within about a second on Linux.
 

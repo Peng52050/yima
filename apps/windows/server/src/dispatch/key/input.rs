@@ -145,11 +145,26 @@ impl Router {
                 .commit_make_word
                 .is_some_and(|combo| combo.matches(event))
         {
-            let (committed, made) = self.commit_highlighted_make_word();
-            if let Some(made) = made {
-                self.notice = Some(format!("已造词：{} [{}]", made.text, made.code));
+            if event.repeat {
+                return Effect::Navigated;
             }
-            return Effect::Changed(committed);
+            if event.modifiers.english_mode || event.modifiers.caps {
+                self.word_feedback(word_error_notice(
+                    yima_core::ExplicitWordError::UnsupportedInput,
+                ));
+                return Effect::Navigated;
+            }
+            let candidate = self.layout_candidate(self.highlight);
+            return match self.engine.try_commit_explicit_word(candidate.as_ref()) {
+                Ok((committed, made)) => {
+                    self.word_receipt(&made);
+                    Effect::Changed(Some(committed))
+                }
+                Err(reason) => {
+                    self.word_feedback(word_error_notice(reason));
+                    Effect::Navigated
+                }
+            };
         }
         if self.composing()
             && self
@@ -707,23 +722,29 @@ impl Router {
     }
 
     fn toggle_word_making(&mut self, c: char, event: &KeyEvent) -> Effect {
-        if event.repeat && self.engine.is_making_word() {
-            return Effect::Navigated;
+        if event.repeat {
+            return if self.engine.is_making_word() || self.composing() || self.word_notice.is_some()
+            {
+                Effect::Navigated
+            } else {
+                self.apply_punctuation(c, event)
+            };
         }
         if self.engine.is_making_word() {
             self.engine.cancel_making_word();
-            self.notice = Some("已取消引导造词".to_owned());
-        } else if self.engine.start_making_word() {
-            self.notice = Some("引导造词：选完这一段拼音即收录，再按引导键取消".to_owned());
-        } else if self.composing() {
-            return self.apply_printable(c, event);
-        } else {
-            return self.apply_punctuation(c, event);
+            self.word_feedback("已取消引导造词");
+            return Effect::Navigated;
         }
-        if self.composing() {
-            Effect::Navigated
-        } else {
-            Effect::Changed(None)
+        match self.engine.try_start_making_word() {
+            Ok(()) => {
+                self.word_feedback("引导造词：选完整段即收录，再按引导键取消");
+                Effect::Navigated
+            }
+            Err(reason) if self.composing() => {
+                self.word_feedback(word_error_notice(reason));
+                Effect::Navigated
+            }
+            Err(_) => self.apply_punctuation(c, event),
         }
     }
 
@@ -1097,22 +1118,21 @@ impl Router {
         }
     }
 
-    /// 显式 `Shift + Space` 造词上屏：把暂存区与当前高亮候选合词保存，并返回上屏文本与造词编码回执。
-    fn commit_highlighted_make_word(&mut self) -> (Option<String>, Option<yima_core::MadeWord>) {
-        if self.engine.composing_code() && self.candidate_count() == 0 {
-            self.engine.clear();
-            return (Some(String::new()), None);
-        }
-        if let Some(candidate) = self.layout_candidate(self.highlight) {
-            let (committed, made) = self.engine.commit_make_word(&candidate);
-            (Some(committed), made)
-        } else {
-            (Some(self.engine.take_raw()), None)
-        }
-    }
-
     pub(in crate::dispatch) fn composing(&self) -> bool {
         !self.engine.composition().is_empty() || !self.vietnamese.is_empty()
+    }
+}
+
+fn word_error_notice(reason: yima_core::ExplicitWordError) -> &'static str {
+    use yima_core::ExplicitWordError::*;
+    match reason {
+        Private => "未造词：当前输入框为私密或无法确认安全",
+        Disabled => "未造词：学习或造词已关闭",
+        UnsupportedInput => "未造词：请使用拼音或注音的中文候选",
+        NoCandidate => "未造词：没有可选候选，已保留输入",
+        Incomplete => "未造词：请先选到整段末尾，已保留输入",
+        MissingReadings => "未造词：需要至少两个读音齐全的汉字",
+        Storage => "未造词：无法写入用户词库，已保留输入",
     }
 }
 

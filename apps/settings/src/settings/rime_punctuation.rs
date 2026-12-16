@@ -37,6 +37,51 @@ pub(super) fn read_rime_shapes_for_guide_import(path: &Path) -> Option<String> {
 }
 
 impl Settings {
+    pub(super) fn symbol_guide_conflicts(&self, schemes: &Path) -> Vec<String> {
+        let general = &self.config.general;
+        let Some(key) = general.symbol_guide_key() else {
+            return Vec::new();
+        };
+        let mut lines = Vec::new();
+        let (_, semicolon) =
+            yima_core::symbol_shortcut_conflicts(schemes, Some(key), general.word_making_key());
+        if semicolon {
+            lines.push(tr("input.symbol_semicolon_conflict").to_owned());
+        }
+        if general.scheme() == yima_platform::Scheme::Zhuyin
+            && matches!(key, '-' | ';' | ',' | '.' | '/')
+        {
+            lines.push(tr_args("input.symbol_zhuyin_conflict", &[("key", &key)]));
+        }
+        if let Some(id) = general.code()
+            && !(key == ';' && matches!(id.as_str(), "yima_easy" | "yima_easy_fixed3"))
+            && let Some(entry) = self
+                .library
+                .code_schemes
+                .iter()
+                .find(|entry| entry.id == id)
+            && entry.load().is_ok_and(|code| code.table.has_extra_key(key))
+        {
+            lines.push(tr_args(
+                "input.symbol_shape_conflict",
+                &[("key", &key), ("name", &entry.label)],
+            ));
+        }
+        lines
+    }
+
+    fn symbol_guide_usage(&self, schemes: &Path) -> String {
+        let Some(key) = self.config.general.symbol_guide_key() else {
+            return tr("input.symbol_guide_disabled").to_owned();
+        };
+        let conflicts = self.symbol_guide_conflicts(schemes);
+        if conflicts.is_empty() {
+            tr_args("input.symbol_guide_active", &[("key", &key)])
+        } else {
+            conflicts.join("\n")
+        }
+    }
+
     pub(super) fn import_symbol_table(&mut self, source: &Path, schemes: &Path) {
         let shapes = read_rime_shapes_for_guide_import(source);
         let guide = yima_core::import_shared_symbols(source, schemes);
@@ -45,11 +90,7 @@ impl Settings {
             Ok(0) => lines.push(tr("input.symbol_guide_unchanged").to_owned()),
             Ok(count) => {
                 lines.push(tr_args("input.symbol_imported", &[("count", &count)]));
-                if let Some(key) = self.config.general.symbol_guide_key() {
-                    lines.push(tr_args("input.symbol_guide_active", &[("key", &key)]));
-                } else {
-                    lines.push(tr("input.symbol_guide_disabled").to_owned());
-                }
+                lines.push(self.symbol_guide_usage(schemes));
             }
             Err(error) => {
                 let target = schemes
@@ -99,6 +140,30 @@ impl Settings {
             lines.push(tr("input.symbol_punctuation_unchanged").to_owned());
         }
         self.notice = Some(("symbol_guide", lines.join("\n")));
+    }
+
+    pub(super) fn import_current_scheme_symbols(
+        &mut self,
+        source: &Path,
+        schemes: &Path,
+        scope: &str,
+    ) {
+        let line = match yima_core::import_scheme_symbols(source, schemes, scope) {
+            Ok(count) => {
+                let mut text = tr_args(
+                    "input.symbol_scheme_saved",
+                    &[("scope", &scope), ("count", &count)],
+                );
+                text.push('\n');
+                text.push_str(&self.symbol_guide_usage(schemes));
+                text
+            }
+            Err(error) => tr_args(
+                "input.symbol_scheme_failed",
+                &[("scope", &scope), ("error", &error)],
+            ),
+        };
+        self.notice = Some(("symbol_scheme", line));
     }
 
     pub(super) fn open_rime_punctuation(&mut self) {

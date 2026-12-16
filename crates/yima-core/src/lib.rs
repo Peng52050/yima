@@ -67,11 +67,11 @@ pub use engine::{
     AnnotationReport, AppProfile, AutoWordMode, AuxCodeMode, AuxSegment, BOOKS, Backspace, Book,
     CandidateOrigin, CharTable, ChoiceModel, ChoiceNote, ChoiceProfile, ChoiceScore, ChoiceTier,
     CloudWord, CommitEntry, DEFAULT_AUX_CODE_KEY, DEFAULT_AUX_GATHER_KEY, DelimiterSingleCharMode,
-    ENGLISH_CANDIDATES_MAX, Encounter, Engine, EngineSession, FRESH_UNTIL, FilledGloss, Forgotten,
-    GlossFiller, INPUT_LOG_VERSION, ImportPreview, InputLogEntry, InputLogger, InputSource,
-    Learner, LevelCount, MadeWord, MarkedKind, MarkedSegment, ModeKeys, NEURAL_MARGIN,
-    NEURAL_WEIGHT, NoGlossFiller, NoInputLogger, NoLearner, NoPredictor, NoTranslator,
-    NoUsageMeter, NoVocabularyTracker, Prediction, PredictionKind, PredictionPolicy,
+    ENGLISH_CANDIDATES_MAX, Encounter, Engine, EngineSession, ExplicitWordError, FRESH_UNTIL,
+    FilledGloss, Forgotten, GlossFiller, INPUT_LOG_VERSION, ImportPreview, InputLogEntry,
+    InputLogger, InputSource, Learner, LevelCount, MadeWord, MarkedKind, MarkedSegment, ModeKeys,
+    NEURAL_MARGIN, NEURAL_WEIGHT, NoGlossFiller, NoInputLogger, NoLearner, NoPredictor,
+    NoTranslator, NoUsageMeter, NoVocabularyTracker, Prediction, PredictionKind, PredictionPolicy,
     PredictionRequest, Predictor, PreparedSymbolGuide, QUESTION_PREFIX, Query,
     RESCORE_CONTEXT_CHARS, RawPreedit, ReverseCategory, ReverseSettings, ReverseTable,
     SYMBOLS_BIN_FILE, SYMBOLS_SHARED_DIR, SequenceAction, SharedSymbolRecompiler, ShortcodeColumns,
@@ -79,8 +79,9 @@ pub use engine::{
     SymbolFileIssueKind, SymbolFileSnapshot, TIPS_BIN_FILE, Timings, TipsTable, Translator, Usage,
     UsageMeter, UsageSummary, UserWordCodeRule, VocabularySummary, VocabularyTracker, Wake,
     book_scale, compile_reverse_to_bin, compile_symbols_to_bin, compile_tips_to_bin,
-    export_words_with_codes, import_shared_symbols, is_valid_aux_code_key, load_or_compile_reverse,
-    restore_symbols_backup, symbol_file_issues, symbol_file_snapshot, symbol_shortcut_conflicts,
+    export_words_with_codes, import_scheme_symbols, import_shared_symbols, is_valid_aux_code_key,
+    load_or_compile_reverse, restore_symbols_backup, scheme_symbol_directory, symbol_file_issues,
+    symbol_file_snapshot, symbol_files_for_scheme, symbol_shortcut_conflicts,
 };
 pub use fuzzy::{CustomRule, FuzzyRules};
 pub use history::{DEFAULT_FRESH_SECONDS, InputHistory};

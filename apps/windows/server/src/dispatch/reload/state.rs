@@ -35,10 +35,11 @@ pub(super) type SymbolProbe = (SymbolFiles, Option<yima_core::PreparedSymbolGuid
 
 impl DataDirs {
     /// 观察共用目录和旧位置；读取与摘要计算由后台线程执行。
-    pub(super) fn symbol_snapshot(&self) -> SymbolFiles {
+    pub(super) fn symbol_snapshot(&self, scope: &str) -> SymbolFiles {
         let user = self.user.as_ref()?;
-        Some(yima_core::symbol_file_snapshot(
+        Some(yima_core::symbol_files_for_scheme(
             &user.root().join("schemes"),
+            scope,
         ))
     }
 
@@ -105,7 +106,12 @@ pub(crate) struct ConfigReload {
     pub(super) symbol_files: SymbolFiles,
 
     /// 符号重编只在后台线程使用；跨轮询保留已判定的 YAML 内容。
-    pub(super) symbol_recompiler: Arc<Mutex<yima_core::SharedSymbolRecompiler>>,
+    pub(super) symbol_recompiler: Arc<
+        Mutex<(
+            yima_core::SharedSymbolRecompiler,
+            yima_core::SharedSymbolRecompiler,
+        )>,
+    >,
 
     pub(super) symbol_probe: Option<mpsc::Receiver<SymbolProbe>>,
 

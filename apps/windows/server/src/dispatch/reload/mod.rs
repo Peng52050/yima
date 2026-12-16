@@ -180,6 +180,7 @@ impl Router {
             if reload.symbol_probe.is_none() {
                 let dirs = reload.dirs.clone();
                 let previous = reload.symbol_files.clone();
+                let scope = reload.shortcode_scope.clone();
                 let recompiler = Arc::clone(&reload.symbol_recompiler);
                 let (sender, receiver) = std::sync::mpsc::channel();
                 if std::thread::Builder::new()
@@ -187,10 +188,13 @@ impl Router {
                     .spawn(move || {
                         let Some(user) = &dirs.user else { return };
                         let schemes = user.root().join("schemes");
-                        let refresh = recompiler
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .refresh(&schemes);
+                        let (global, scoped) = {
+                            let mut pair = recompiler.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                            (pair.0.refresh(&schemes), pair.1.refresh_for_scheme(&schemes, &scope))
+                        };
+                        let refresh = [global, scoped].into_iter().try_fold(false, |any, result| {
+                            result.map(|rebuilt| any || rebuilt)
+                        });
                         if refresh.as_ref().is_err_and(|error| {
                             error.kind() == std::io::ErrorKind::WouldBlock
                         }) {
@@ -198,10 +202,10 @@ impl Router {
                             let _ = sender.send((previous, None));
                             return;
                         }
-                        let current = dirs.symbol_snapshot();
+                        let current = dirs.symbol_snapshot(&scope);
                         let prepared = match refresh {
                             Ok(rebuilt) if rebuilt || current != previous => {
-                                Some(yima_core::PreparedSymbolGuide::load(&schemes))
+                                Some(yima_core::PreparedSymbolGuide::load_for_scheme(&schemes, &scope))
                             }
                             Ok(_) => None,
                             Err(error) => {
@@ -336,7 +340,15 @@ impl Router {
         match Config::load(&path) {
             Ok(config) => {
                 if let Some(reload) = &mut self.reload {
-                    reload.shortcode_scope = config.shortcode_scope();
+                    let scope = config.shortcode_scope();
+                    if reload.shortcode_scope != scope {
+                        reload.symbol_files = None;
+                        reload.symbol_probe = None;
+                        // 不让仍在后台准备的旧方案表串到新方案。
+                        self.engine
+                            .apply_prepared_symbol_guide(yima_core::PreparedSymbolGuide::builtin());
+                    }
+                    reload.shortcode_scope = scope;
                     reload.shortcode_stamp = reload.dirs.user.as_ref().and_then(|user| {
                         yima_core::ShortcodeTable::source_stamp(
                             &user.custom().join("schemes"),

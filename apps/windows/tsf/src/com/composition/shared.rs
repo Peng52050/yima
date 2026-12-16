@@ -75,6 +75,9 @@ pub(crate) struct Shared {
     /// 行内模式下靠「组句刚起」判断，`preedit = window` 模式应用里没有组句，得另记一个标记。
     context_reported: Cell<bool>,
 
+    /// 引导键首击只验证了输入范围；实际组字后仍走正常的上下文判断。
+    word_guide_scope_verified: Cell<bool>,
+
     /// 当前上下文声明了私密 / 密码 / PIN（`IS_PRIVATE`、`IS_PASSWORD` 等）：即使开了 debug 日志也不记输入事件。
     /// 同一上下文里保留到换输入框或失焦，确保连续输入下一段时的首键同样静音。
     private: Cell<bool>,
@@ -152,6 +155,7 @@ impl Shared {
             emptied_backspace: Cell::new(false),
             anchor: Cell::new(None),
             context_reported: Cell::new(false),
+            word_guide_scope_verified: Cell::new(false),
             private: Cell::new(true),
             focus_epoch: Cell::new(0),
             text_box: Cell::new(false),
@@ -194,6 +198,7 @@ impl Shared {
         self.focus_epoch.set(self.focus_epoch.get().wrapping_add(1));
         self.private.set(true);
         self.context_reported.set(false);
+        self.word_guide_scope_verified.set(false);
     }
 
     pub(crate) fn focus_epoch(&self) -> u64 {
@@ -240,6 +245,9 @@ impl Shared {
 
     pub(crate) fn set_private(&self, value: bool) {
         self.private.set(value);
+        if value {
+            self.word_guide_scope_verified.set(false);
+        }
     }
 
     pub(crate) fn take_server_stale(&self) -> bool {
@@ -269,7 +277,10 @@ impl Shared {
     }
 
     pub(crate) fn set_composing(&self, value: bool) {
-        self.composing.set(value);
+        let was_composing = self.composing.replace(value);
+        if was_composing && !value {
+            self.word_guide_scope_verified.set(false);
+        }
         // 新一段组句开始：「刚删空」属于上一段，到此作废
         if value {
             self.emptied_backspace.set(false);
@@ -291,6 +302,15 @@ impl Shared {
 
     pub(crate) fn set_anchor(&self, anchor: Option<ScreenRect>) {
         self.anchor.set(anchor);
+    }
+
+    pub(crate) fn word_guide_scope_verified(&self) -> bool {
+        self.word_guide_scope_verified.get()
+    }
+
+    pub(crate) fn mark_word_guide_scope_verified(&self) {
+        self.word_guide_scope_verified.set(true);
+        self.set_private(false);
     }
 
     pub(crate) fn context_reported(&self) -> bool {

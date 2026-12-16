@@ -71,4 +71,4 @@ It also works the other way round, using mostly pinyin and Wubi only occasionall
 
 ## Adding your own Wubi words
 
-You don't need to replace the whole code table: write the words to a file and import it from 设置 → 词库 → 导入词库 (Settings → Dictionaries → Import dictionary); see [Dictionaries](../personalize/dictionaries.md#Importing-Wubi-dictionaries).
+You don't need to replace the whole code table: write the words to a file and import it from 设置 → 词库 → 导入方案形码词库 (Settings → Dictionaries → Import a dictionary for the current shape scheme); see [Dictionaries](../personalize/dictionaries.md#Importing-Wubi-dictionaries).

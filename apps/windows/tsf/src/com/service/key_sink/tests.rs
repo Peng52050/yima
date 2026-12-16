@@ -146,6 +146,12 @@ fn shifted_letters_without_composition_go_to_the_app() {
         &with_modifiers(0x58, 'X', ctrl_shift),
         &settings
     ));
+    settings.commit_make_word = Some("ctrl+x".parse().unwrap());
+    assert!(!should_preflight_syllable_jump(
+        &with_modifiers(0x58, 'x', ctrl_c),
+        &settings
+    ));
+    settings.commit_make_word = None;
     settings.delete_user_code_word = Some("ctrl+x".parse().unwrap());
     assert!(!should_preflight_syllable_jump(
         &with_modifiers(0x58, 'x', ctrl_c),
@@ -347,4 +353,39 @@ fn passthrough_context_keys_preflight_outside_composition() {
     assert!(!should_preflight_passthrough(&english_upper));
     assert!(!should_preflight_passthrough(&ctrl_space));
     assert!(!should_preflight_passthrough(&left));
+}
+
+#[test]
+fn word_guide_scope_probe_matches_only_the_configured_chinese_key() {
+    use super::is_word_guide_key;
+
+    let clean = KeyModifiers::default();
+    let guide = with_modifiers(0xC0, '`', clean);
+    assert!(is_word_guide_key(&guide, Some('`')));
+    assert!(!is_word_guide_key(&guide, Some('/')));
+    assert!(!is_word_guide_key(&guide, None));
+    assert!(!is_word_guide_key(&guide.with_repeat(true), Some('`')));
+    for modifiers in [
+        KeyModifiers {
+            caps: true,
+            ..clean
+        },
+        KeyModifiers {
+            english_mode: true,
+            ..clean
+        },
+        KeyModifiers {
+            vietnamese_mode: true,
+            ..clean
+        },
+        KeyModifiers {
+            ctrl: true,
+            ..clean
+        },
+    ] {
+        assert!(!is_word_guide_key(
+            &with_modifiers(0xC0, '`', modifiers),
+            Some('`')
+        ));
+    }
 }

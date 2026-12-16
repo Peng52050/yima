@@ -44,7 +44,7 @@ Switch 设置 → 输入 → 辅码 → 辅码模式 (Settings → Input → Aux
 
 The bundled stroke code: horizontal `h`, vertical `s`, left-falling `p`, dot and right-falling `n`, turning `z`. A single character uses its first four strokes plus its last stroke; a word uses the first stroke of each character, and words of four or more characters use the first three characters and the last one. Words you've created and words in imported dictionaries get codes by the same rule.
 
-Other code tables have to be obtained yourself and imported: 设置 → 输入 → 码表 → 导入码表 (Settings → Input → Code tables → Import code table) accepts Rime code table files (`.dict.yaml`) and Yima `.qj` files.
+Other code tables have to be obtained yourself and imported: 设置 → 输入 → 辅码 → 导入辅码表 (Settings → Input → Auxiliary codes → Import an auxiliary code table) accepts Rime code table files (`.dict.yaml`) and Yima `.qj` files.
 When the import finishes, it shows how many entries were read, had codes, had no codes and were skipped, and switches to the table you just imported; to switch back, choose it under 辅码方案 (Auxiliary code scheme). Imported tables are listed in the 码表 (Code tables) group and can be removed.
 
 For how to write a code table file, and how to let a table that only covers single characters filter words too, see [Custom schemes and code tables](../advanced/custom-schemes.md#Auxiliary-code-tables).

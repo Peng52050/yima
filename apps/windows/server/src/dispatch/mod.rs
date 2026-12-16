@@ -94,6 +94,8 @@ pub struct Router {
     /// 删候选后的屏幕提示，随下一帧下发、下一次按键清。
     notice: Option<String>,
 
+    word_notice: Option<(String, Instant)>,
+
     user_code_undo: Option<yima_core::CodeWordUndo>,
 
     /// 用户从菜单发起、正在等待的模型译文生成；第三项是独立输入法指定的目标语言，中文候选为 `None`。
@@ -226,6 +228,7 @@ impl Router {
             pending_caret: None,
             sentence: None,
             notice: None,
+            word_notice: None,
             user_code_undo: None,
             candidate_translation: None,
             highlight: 0,
@@ -324,6 +327,7 @@ impl Router {
             tsf_log: self.config.log_level == LogLevel::Debug,
             zhuyin: self.config.zhuyin,
             commit_make_word: self.config.commit_make_word,
+            word_making_key: self.config.word_making_key,
             toggle_tips: self.config.super_tips.toggle_shortcut,
             toggle_ding_mode: self.ding_toggle_shortcut(),
             delete_user_code_word: self.config.delete_user_code_word,

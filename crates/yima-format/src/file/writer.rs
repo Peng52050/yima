@@ -1,6 +1,7 @@
-use std::fs::File;
+use std::fs::OpenOptions;
 use std::io::{BufWriter, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use zerocopy::IntoBytes;
 
@@ -48,34 +49,82 @@ impl Writer {
 
     /// 写到 `path`：先写同目录临时文件再改名，读的一方永远看不到半个文件。
     pub fn write_to(self, path: &Path) -> Result<(), FormatError> {
-        let temp = path.with_extension("qj.tmp");
-        {
-            let file = File::create(&temp)?;
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        if path.file_name().is_none() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "missing output file name",
+            )
+            .into());
+        }
+        let mut guard = None;
+        for _ in 0..64 {
+            let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+            let temp = path.with_file_name(format!(
+                ".yima-write-{:x}-{sequence:x}.tmp",
+                std::process::id()
+            ));
+            match OpenOptions::new().write(true).create_new(true).open(&temp) {
+                Ok(file) => {
+                    guard = Some((temp, file));
+                    break;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let (temp, file) = guard.ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                "cannot reserve output staging path",
+            )
+        })?;
+        let result = (|| {
             let mut out = BufWriter::new(file);
             self.write(&mut out)?;
             out.flush()?;
             out.get_ref().sync_all()?;
+            drop(out);
+            std::fs::rename(&temp, path)?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&temp);
         }
-        std::fs::rename(&temp, path)?;
-        Ok(())
+        result
     }
 
     /// 写到任意输出。
     pub fn write(self, out: &mut impl Write) -> Result<(), FormatError> {
-        let count = self.sections.len();
+        let sections: Vec<_> = self
+            .sections
+            .iter()
+            .map(|(tag, bytes)| (*tag, bytes.as_slice()))
+            .collect();
+        Self::write_borrowed(self.kind, self.flags, &sections, out)
+    }
+
+    /// 写出借用分节，保留大文件的映射，不复制正文到堆。
+    pub(super) fn write_borrowed(
+        kind: Kind,
+        flags: u8,
+        sections: &[([u8; 4], &[u8])],
+        out: &mut impl Write,
+    ) -> Result<(), FormatError> {
+        let count = sections.len();
         let mut reserved = [0; 16];
-        reserved[0] = self.flags;
+        reserved[0] = flags;
         let header = Header {
             magic: MAGIC,
             version: FORMAT_VERSION,
-            kind: self.kind.code(),
+            kind: kind.code(),
             section_count: u32::try_from(count).map_err(|_| FormatError::Truncated)?,
             reserved,
         };
         let table_end = Header::SIZE + count * SectionEntry::SIZE;
         let mut offset = align_up(table_end);
         let mut entries = Vec::with_capacity(count);
-        for (tag, bytes) in &self.sections {
+        for (tag, bytes) in sections {
             entries.push(SectionEntry {
                 tag: *tag,
                 reserved: 0,
@@ -91,7 +140,7 @@ impl Writer {
         }
         write_padding(out, table_end)?;
         let mut position = align_up(table_end);
-        for (_, bytes) in &self.sections {
+        for (_, bytes) in sections {
             out.write_all(bytes)?;
             position += bytes.len();
             write_padding(out, position)?;
@@ -117,6 +166,33 @@ fn write_padding(out: &mut impl Write, position: usize) -> Result<(), FormatErro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_atomic_publication_does_not_leave_a_stage_or_touch_existing_data() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("yima-writer-{}-{nonce}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let blocked = dir.join("blocked.ym");
+        std::fs::create_dir(&blocked).unwrap();
+        std::fs::write(blocked.join("keep"), "original").unwrap();
+        let writer = Writer::new(Kind::Dictionary, &Metadata::default()).unwrap();
+        assert!(writer.write_to(&blocked).is_err());
+        assert_eq!(
+            std::fs::read_to_string(blocked.join("keep")).unwrap(),
+            "original"
+        );
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let target = dir.join("valid.ym");
+        Writer::new(Kind::Dictionary, &Metadata::default())
+            .unwrap()
+            .write_to(&target)
+            .unwrap();
+        assert!(std::fs::read(&target).unwrap().starts_with(&MAGIC));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn align_up_rounds_to_section_align() {

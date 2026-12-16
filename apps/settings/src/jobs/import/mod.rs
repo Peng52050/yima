@@ -1,8 +1,10 @@
 //! 导入词库、码表：选文件在界面线程（系统的文件选择窗口要在主线程开），转换放后台线程（大的 Rime 词库要转好几秒），
-//! 转完叫醒窗口。词库只有一个入口：第二列是形码编码的（五笔词库）自动改存成形码词库，跟方案的码表合用。
+//! 转完叫醒窗口。拼音词库是全局资源，形码词库只写入文件选择前已选定的方案。
 
 mod report;
 mod target;
+#[cfg(test)]
+mod tests;
 
 pub use report::Report;
 pub use target::CodeTarget;
@@ -38,23 +40,31 @@ impl ImportJob {
     pub fn start(
         &mut self,
         kind: Kind,
-        code: CodeTarget,
+        code: Option<CodeTarget>,
         parent: Option<&ParentWindow>,
         waker: Option<Waker>,
     ) -> Result<bool, String> {
         let dir = kind.user_dir().ok_or(tr("common.no_data_dir"))?;
-        let words_dir = Kind::CodeWords.user_dir().ok_or(tr("common.no_data_dir"))?;
+        if kind == Kind::CodeWords && code.is_none() {
+            return Err(tr("dictionaries.shape_import_unavailable").to_owned());
+        }
         let base = match parent {
             Some(parent) => rfd::FileDialog::new().set_parent(parent),
             None => rfd::FileDialog::new(),
         };
         let dialog = match kind {
-            Kind::Dictionary | Kind::CodeWords => base
+            Kind::Dictionary => base
                 .add_filter(
                     tr("import.dictionary_files"),
                     &["tsv", "txt", "yaml", "yml", "scel", "ym", "qj", "qjz"],
                 )
                 .set_title(tr("dictionaries.import")),
+            Kind::CodeWords => base
+                .add_filter(
+                    tr("import.dictionary_files"),
+                    &["tsv", "txt", "yaml", "yml"],
+                )
+                .set_title(tr("dictionaries.shape_import")),
             Kind::CodeTable => base
                 .add_filter(
                     tr("import.code_table_files"),
@@ -71,7 +81,7 @@ impl ImportJob {
         self.running = Some(kind);
         let result = Arc::clone(&self.result);
         std::thread::spawn(move || {
-            let report = run(kind, &sources, &dir, &words_dir, &code);
+            let report = run(kind, &sources, &dir, code.as_ref());
             if let Ok(mut slot) = result.lock() {
                 *slot = Some(report);
             }
@@ -89,7 +99,7 @@ impl ImportJob {
     }
 }
 
-fn run(kind: Kind, sources: &[PathBuf], dir: &Path, words_dir: &Path, code: &CodeTarget) -> Report {
+fn run(kind: Kind, sources: &[PathBuf], dir: &Path, code: Option<&CodeTarget>) -> Report {
     let mut imported = Vec::new();
     let mut lines = Vec::new();
     // 无读音词表按随包词库派生读音：只在词库这一路用得上，也只在这一路读一次
@@ -101,25 +111,17 @@ fn run(kind: Kind, sources: &[PathBuf], dir: &Path, words_dir: &Path, code: &Cod
             |name| name.to_string_lossy().into_owned(),
         );
         let outcome = match kind {
-            Kind::Dictionary => match import::import_dictionary(source, dir, &borrowed) {
-                Err(DictionaryError::CodeWords) => import_shape_words(source, words_dir, code),
-                other => other.map(|done| {
-                    let line = dictionary_line(&done);
-                    (done.imported.path, line)
-                }),
-            },
-            Kind::CodeWords => match import::import(source, dir) {
-                Err(DictionaryError::CodeWords) => import_shape_words(source, words_dir, code),
-                imported => imported.map(|done| {
-                    (
-                        done.path,
-                        tr_args(
-                            "import.imported",
-                            &[("name", &done.name), ("n", &done.entries)],
-                        ),
-                    )
-                }),
-            },
+            Kind::Dictionary => import::import_dictionary(source, dir, &borrowed).map(|done| {
+                let line = dictionary_line(&done);
+                (done.imported.path, line)
+            }),
+            Kind::CodeWords => {
+                let Some(code) = code else {
+                    lines.push(tr("dictionaries.shape_import_unavailable").to_owned());
+                    break;
+                };
+                import_shape_words(source, dir, code)
+            }
             Kind::CodeTable => import_character_aux_code_table(source, dir).map(|done| {
                 let report = done.report;
                 (
@@ -148,6 +150,15 @@ fn run(kind: Kind, sources: &[PathBuf], dir: &Path, words_dir: &Path, code: &Cod
                 }
                 lines.push(line);
             }
+            Err(DictionaryError::CodeWords) => {
+                lines.push(tr_args("import.choose_shape", &[("file", &file)]));
+            }
+            Err(DictionaryError::SpacedShapeCode) => {
+                lines.push(tr_args("import.choose_pinyin", &[("file", &file)]));
+            }
+            Err(DictionaryError::ShapeDictionaryScopeConflict) => {
+                lines.push(tr_args("import.other_shape", &[("file", &file)]));
+            }
             Err(DictionaryError::NoCodeEntries) => {
                 lines.push(tr_args("import.no_codes", &[("file", &file)]));
             }
@@ -157,11 +168,11 @@ fn run(kind: Kind, sources: &[PathBuf], dir: &Path, words_dir: &Path, code: &Cod
             Err(DictionaryError::Corrupt(_) | DictionaryError::Line { .. })
                 if kind != Kind::CodeTable =>
             {
-                tracing::warn!(source = %source.display(), "导入失败，格式不对");
+                tracing::warn!(source = %source.display(), "dictionary import rejected: invalid format");
                 lines.push(tr_args("import.bad_format", &[("file", &file)]));
             }
             Err(error) => {
-                tracing::warn!(source = %source.display(), %error, "导入失败");
+                tracing::warn!(source = %source.display(), %error, "dictionary import failed");
                 lines.push(tr_args(
                     "import.failed",
                     &[("file", &file), ("error", &error)],
@@ -254,42 +265,4 @@ fn dictionary_line(done: &ImportedDictionary) -> String {
         ],
     ));
     line
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use yima_dictionary::import::{Imported, Report};
-
-    fn done(report: Option<Report>) -> ImportedDictionary {
-        ImportedDictionary {
-            imported: Imported {
-                path: PathBuf::from("dicts/names.qj"),
-                name: "names".to_owned(),
-                entries: 12,
-            },
-            report,
-        }
-    }
-
-    #[test]
-    fn word_list_results_mention_the_skipped_words() {
-        bamboo_slip_i18n::pin_locale("zh-Hans");
-        assert_eq!(dictionary_line(&done(None)), "已导入「names」，12 条");
-        let known = Report {
-            words: 12,
-            unknown: Vec::new(),
-        };
-        assert_eq!(
-            dictionary_line(&done(Some(known))),
-            "已导入「names」，12 条"
-        );
-        let unknown = ["囧一", "囧二", "囧三", "囧四", "囧五", "囧六"]
-            .map(str::to_owned)
-            .to_vec();
-        assert_eq!(
-            dictionary_line(&done(Some(Report { words: 12, unknown }))),
-            "已导入「names」，12 条；6 条跳过（字不在随包词库）：囧一、囧二、囧三、囧四、囧五…"
-        );
-    }
 }

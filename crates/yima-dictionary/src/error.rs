@@ -34,6 +34,14 @@ pub enum DictionaryError {
     #[error("the second column holds shape codes, not pinyin")]
     CodeWords,
 
+    /// 形码词库不能使用拼音式空白分隔编码。
+    #[error("shape dictionary has spaces in its code column")]
+    SpacedShapeCode,
+
+    /// 同名形码词库已经归另一方案；不能用这次导入改绑。
+    #[error("a dictionary with that name belongs to a different shape scheme")]
+    ShapeDictionaryScopeConflict,
+
     /// 顶功方案的模板或大小码集合无效。
     #[error("invalid top-up rules: {0}")]
     InvalidDingRule(String),

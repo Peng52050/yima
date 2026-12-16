@@ -11,7 +11,7 @@ use crate::system::paths;
 pub enum Kind {
     Dictionary,
 
-    /// 导入的五笔这类词库（`code_dicts/`）：和拼音词库同一个导入入口、同一组开关，载入时并进形码方案的码表。
+    /// 导入的五笔这类词库（`code_dicts/`）：载入时仅合并至指定的形码方案码表。
     CodeWords,
 
     CodeTable,
@@ -21,7 +21,8 @@ impl Kind {
     /// 导入、移除的结果显示在哪一行下面。
     pub fn slot(self) -> &'static str {
         match self {
-            Self::Dictionary | Self::CodeWords => "dicts",
+            Self::Dictionary => "dicts",
+            Self::CodeWords => "shape-dicts",
             Self::CodeTable => "codes",
         }
     }

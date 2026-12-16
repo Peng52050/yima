@@ -106,3 +106,84 @@ fn guided_word_can_be_cancelled_and_never_persists_private_input() {
     engine.set_auto_word_mode(AutoWordMode::Off);
     assert!(!engine.start_making_word());
 }
+
+#[test]
+fn shortcut_preserves_partial_choice_then_commits_the_complete_word() {
+    use super::ExplicitWordError;
+
+    let (mut engine, dir) = fixture();
+    engine.set_hold_selections(true);
+    engine.set_auto_word_mode(AutoWordMode::ExplicitOnly);
+    type_keys(&mut engine, "nihao");
+    let first = word("你", &["ni"]);
+    assert_eq!(
+        engine.try_commit_explicit_word(Some(&first)),
+        Err(ExplicitWordError::Incomplete)
+    );
+    assert_eq!(engine.composition().text(), "nihao");
+    assert!(!dir.yaml().exists());
+
+    assert_eq!(engine.commit(&first), "");
+    assert_eq!(engine.composition().text(), "hao");
+    let (text, receipt) = engine
+        .try_commit_explicit_word(Some(&word("好", &["hao"])))
+        .unwrap();
+    assert_eq!(text, "你好");
+    assert_eq!(receipt.text, "你好");
+    assert_eq!(receipt.code, "ni hao");
+    assert!(engine.composition().is_empty());
+    assert!(
+        std::fs::read_to_string(dir.yaml())
+            .unwrap()
+            .contains("你好\tni hao\t100\n")
+    );
+}
+
+#[test]
+fn shortcut_refuses_invalid_private_disabled_and_unwritable_words_without_updating_composition() {
+    use super::ExplicitWordError;
+
+    let (mut engine, dir) = fixture();
+    type_keys(&mut engine, "nihao");
+    let candidate = word("你好", &["ni", "hao"]);
+    assert_eq!(
+        engine.try_commit_explicit_word(None),
+        Err(ExplicitWordError::NoCandidate)
+    );
+    assert_eq!(
+        engine.try_commit_explicit_word(Some(&word("好", &["hao"]))),
+        Err(ExplicitWordError::Incomplete)
+    );
+    engine.set_private(true);
+    assert_eq!(
+        engine.try_start_making_word(),
+        Err(ExplicitWordError::Private)
+    );
+    assert_eq!(
+        engine.try_commit_explicit_word(Some(&candidate)),
+        Err(ExplicitWordError::Private)
+    );
+    assert_eq!(engine.composition().text(), "nihao");
+    assert!(!dir.yaml().exists());
+
+    engine.set_private(false);
+    engine.set_auto_word_mode(AutoWordMode::Off);
+    assert_eq!(
+        engine.try_commit_explicit_word(Some(&candidate)),
+        Err(ExplicitWordError::Disabled)
+    );
+    engine.set_auto_word_mode(AutoWordMode::ExplicitOnly);
+    engine.set_learning(false);
+    assert_eq!(
+        engine.try_commit_explicit_word(Some(&candidate)),
+        Err(ExplicitWordError::Disabled)
+    );
+    engine.set_learning(true);
+    std::fs::write(dir.yaml(), [0xff]).unwrap();
+    assert_eq!(
+        engine.try_commit_explicit_word(Some(&candidate)),
+        Err(ExplicitWordError::Storage)
+    );
+    assert_eq!(engine.composition().text(), "nihao");
+    assert_eq!(std::fs::read(dir.yaml()).unwrap(), [0xff]);
+}

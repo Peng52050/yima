@@ -440,7 +440,10 @@ impl From<&Config> for RouterConfig {
             traditional: config.general.traditional() != TraditionalVariant::Off,
             last_traditional: config.general.last_traditional(),
             aux_code_key: config.general.aux_code_key(),
-            word_making_key: config.general.word_making_key(),
+            word_making_key: config
+                .general
+                .word_making_key()
+                .filter(|_| allowed(KeyBinding::WordMakingKey)),
             aux_code_show: config.general.aux_code_show,
             translation_pos: config.general.translation_pos,
             show_english_pronunciation: config.general.show_english_pronunciation,
@@ -485,6 +488,23 @@ impl Default for RouterConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn word_guide_and_shift_space_default_to_distinct_bindings() {
+        let config = Config::default();
+        let router = RouterConfig::from(&config);
+        assert_eq!(router.word_making_key, Some('`'));
+        assert_eq!(
+            router.commit_make_word,
+            Some(KeyCombo::COMMIT_MAKE_WORD_DEFAULT)
+        );
+
+        let mut conflict = config;
+        conflict.general.word_making_key = conflict.general.symbol_guide_key.clone();
+        assert_eq!(RouterConfig::from(&conflict).word_making_key, None);
+        conflict.shortcut.commit_candidate = yima_platform::CommitKey::Space { shift: true };
+        assert_eq!(RouterConfig::from(&conflict).commit_make_word, None);
+    }
 
     #[test]
     fn router_config_filters_conflicting_bindings_via_validate_key_bindings() {

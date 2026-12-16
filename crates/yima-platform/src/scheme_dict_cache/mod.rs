@@ -7,7 +7,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use yima_dictionary::{Dictionary, DictionaryError};
-use yima_format::{FORMAT_VERSION, Kind, remove_replaced_owned_cache};
+use yima_format::{FORMAT_VERSION, Kind, remove_replaced_owned_cache_with_section};
 
 use managed::{ManagedCache, real_dir, real_file};
 
@@ -176,9 +176,13 @@ impl Source {
                     base == stem && (25..=56).contains(&generation.len()) && is_hex(generation)
                 });
             if owned && real_file(&legacy) {
-                let _ = remove_replaced_owned_cache(&legacy, published, Kind::Dictionary, |path| {
-                    open_nonempty(path).map(drop)
-                });
+                let _ = remove_replaced_owned_cache_with_section(
+                    &legacy,
+                    published,
+                    Kind::Dictionary,
+                    managed::TAG,
+                    |path| open_nonempty(path).map(drop),
+                );
             }
         }
         // 不扫其他源或版本，也不递归删含有用户文件的目录。

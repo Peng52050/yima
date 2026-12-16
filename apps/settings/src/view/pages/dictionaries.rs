@@ -19,12 +19,37 @@ use crate::jobs::dict_index::Shelf;
 use crate::jobs::download::describe;
 use crate::library::Kind;
 use crate::message::{FieldId, Message};
+use crate::page_id::PageId;
 use crate::stats::language_name;
+use crate::support::Feature;
 use crate::view::Page;
 use crate::view::parts::download::{DownloadStatus, labels, megabytes};
 use crate::view::parts::lists::{
     domain_grid, entry_row, import_row, license_label, toggle_disabled, with_actions,
 };
+
+fn import_link(
+    ui: &mut Ui<Message>,
+    page: &Page,
+    target: (PageId, &'static str),
+    title: &'static str,
+    detail: &'static str,
+) -> Result<NodeId, RenderError> {
+    let theme = &page.theme;
+    let help = tr(detail);
+    let button = Button::new(tr("dictionaries.open_import_page")).build(
+        ui,
+        theme,
+        ("resource-import-link", target.0, target.1),
+        Message::PageAtRow(target.0, target.1),
+    )?;
+    SettingRow::new(tr(title))
+        .detail(help)
+        .info(help)
+        .stacked()
+        .control(button)
+        .build(ui, theme)
+}
 
 pub fn dictionaries(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderError> {
     let theme = &page.theme;
@@ -67,19 +92,59 @@ pub fn dictionaries(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Re
             None,
         )?);
     }
-    let import = import_row(
+    out.push(section_title(
+        ui,
+        theme,
+        tr("dictionaries.section_imported"),
+    )?);
+    let global = import_row(
         ui,
         page,
         Kind::Dictionary,
         tr("dictionaries.import"),
         tr("dictionaries.import_info"),
     )?;
-    let rows = with_actions(rows, vec![import]);
-    out.push(section_title(
+    let shape_detail = match page.settings.code_target() {
+        Some(target) => tr_args(
+            "dictionaries.shape_import_info",
+            &[("scheme", &target.label)],
+        ),
+        None => tr("dictionaries.shape_import_unavailable").to_owned(),
+    };
+    let shape = import_row(
         ui,
-        theme,
-        tr("dictionaries.section_imported"),
-    )?);
+        page,
+        Kind::CodeWords,
+        tr("dictionaries.shape_import"),
+        &shape_detail,
+    )?;
+    let phrases = import_link(
+        ui,
+        page,
+        (PageId::Phrases, "phrases.transfer"),
+        "dictionaries.phrase_link",
+        "dictionaries.phrase_link_info",
+    )?;
+    let mut actions = vec![global, shape, phrases];
+    if Feature::SchemeShortcodes.here() {
+        actions.push(import_link(
+            ui,
+            page,
+            (PageId::Input, "shortcodes.title"),
+            "dictionaries.shortcode_link",
+            "dictionaries.shortcode_link_info",
+        )?);
+    }
+    if Feature::AuxCode.here() {
+        actions.push(import_link(
+            ui,
+            page,
+            (PageId::Input, "input.import_code_table"),
+            "dictionaries.aux_link",
+            "dictionaries.aux_link_info",
+        )?);
+    }
+    let rows = with_actions(rows, actions);
     out.push(group(ui, theme, &rows)?);
     out.extend(dictionary_management(ui, page)?);
 

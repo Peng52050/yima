@@ -131,7 +131,7 @@ impl SymbolGuide {
         Self::parse(&text)
     }
 
-    /// 解析 Rime `symbols.yaml`（`'/code': [a, b]` 或 `'/code': 'a'`）以及 `符号\t/编码` TSV，
+    /// 解析 Rime `symbols.yaml`（`'/code': [a, b]`、`';code': 'a'`）以及 `符号\t/编码` TSV，
     /// 去掉前导 `/`（或 `;`）存储以便自由替换引导符。
     pub(super) fn parse(text: &str) -> Self {
         let mut entries: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -144,7 +144,7 @@ impl SymbolGuide {
                 crate::punctuation::split_unquoted(crate::punctuation::strip_comment(line), ':')
             {
                 let key_raw = lhs.trim().trim_matches(|c| c == '\'' || c == '"');
-                if let Some(rest) = key_raw.strip_prefix('/') {
+                if let Some(rest) = key_raw.strip_prefix(['/', ';']) {
                     let code = rest.trim().to_ascii_lowercase();
                     if !code.is_empty() {
                         let val = rhs.trim();
@@ -219,6 +219,11 @@ impl SymbolGuide {
             entries,
             trigger: Some('/'),
         }
+    }
+
+    pub(super) fn with_overrides(mut self, scoped: Self) -> Self {
+        self.entries.extend(scoped.entries);
+        self
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -509,10 +514,7 @@ impl Engine {
         // 和 Windows 按键分派保持一致，不能把注音或方案本身的编码解释成引导符。
         self.symbol_guide.is_available()
             && !(self.zhuyin && matches!(key, '-' | ';' | ',' | '.' | '/'))
-            && !self
-                .code
-                .as_ref()
-                .is_some_and(|s| s.table.has_extra_key(key))
+            && !self.code_accepts_extra_key(key)
             && !(key == ';' && self.has_semicolon_phrases())
     }
 

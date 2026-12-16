@@ -397,3 +397,45 @@ fn watcher_caps_retries_for_an_unchanged_source() {
     assert!(destination.is_file());
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn semicolon_yaml_and_scheme_scopes_use_distinct_tables() {
+    let root = scratch("semicolon-scopes");
+    let file = root.join("guide.yaml");
+    fs::write(&file, "symbols:\n  ';jt': ['→'] # global\n  ';fh': ['◇']\n").unwrap();
+    assert_eq!(import_shared_symbols(&file, &root).unwrap(), 2);
+    fs::write(&file, "symbols:\n  ';jt': ['←'] # scoped\n").unwrap();
+    assert_eq!(
+        yima_core::import_scheme_symbols(&file, &root, "my-scheme").unwrap(),
+        1
+    );
+    assert!(yima_core::import_scheme_symbols(&file, &root, "../outside").is_err());
+    assert!(!root.join("my-scheme/shortcodes.source").exists());
+    let dict = Dictionary::parse("你\tni\t100\n").unwrap();
+    let mut engine = Engine::new(dict);
+    engine.set_symbol_guide_key(Some(';'));
+    engine.apply_prepared_symbol_guide(PreparedSymbolGuide::load_for_scheme(&root, "my-scheme"));
+    assert_eq!(first_symbol(&mut engine, ";jt"), "←");
+    assert_eq!(first_symbol(&mut engine, ";fh"), "◇");
+    engine.apply_prepared_symbol_guide(PreparedSymbolGuide::load_for_scheme(&root, "other"));
+    assert_eq!(first_symbol(&mut engine, ";jt"), "→");
+
+    let next = root.join("my-scheme/symbols.yaml");
+    let mut watcher = SharedSymbolRecompiler::default();
+    fs::write(
+        &next,
+        "half_shape:\n  ';': '；'\nsymbols:\n  ';jt': ['↑']\n",
+    )
+    .unwrap();
+    assert!(watcher.refresh_for_scheme(&root, "my-scheme").unwrap());
+    let stable = fs::read(root.join("my-scheme/symbols.ymsym")).unwrap();
+    fs::write(&next, "';jt': ['↓").unwrap();
+    assert!(watcher.refresh_for_scheme(&root, "my-scheme").is_err());
+    assert_eq!(
+        fs::read(root.join("my-scheme/symbols.ymsym")).unwrap(),
+        stable
+    );
+    engine.apply_prepared_symbol_guide(PreparedSymbolGuide::load_for_scheme(&root, "my-scheme"));
+    assert_eq!(first_symbol(&mut engine, ";jt"), "↑");
+    fs::remove_dir_all(root).unwrap();
+}

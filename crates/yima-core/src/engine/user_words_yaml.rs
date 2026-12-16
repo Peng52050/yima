@@ -30,7 +30,7 @@ pub struct MadeWord {
 
 pub(crate) const USER_WORDS_YAML_FILE: &str = "user_words.dict.yaml";
 
-const YAML_HEADER: &str = "# Rime dictionary\n# encoding: utf-8\n# 逸码显式造词（Shift+Space 收录）\n---\nname: user_words\nsort: by_weight\n...\n";
+const YAML_HEADER: &str = "# Rime dictionary\n# encoding: utf-8\n# 逸码主动造词（显式和引导收录）\n---\nname: user_words\nsort: by_weight\n...\n";
 
 /// 按 `rule` 与当前辅码分隔符 `sep` 生成造词编码串。
 /// - `aux_hints` 与 `text.chars()` 对齐（记录选字时实际命中的辅码，解决一字多码歧义）；
@@ -235,11 +235,17 @@ pub(crate) fn append_user_word_yaml(path: &Path, word: &str, code: &str) -> std:
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let existing = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(err) => return Err(err),
+    };
     let target_prefix = format!("{word}\t{code}");
     for line in existing.lines() {
         let t = line.trim();
-        if t == target_prefix || t.starts_with(&format!("{target_prefix}\t")) {
+        if t.strip_prefix(&target_prefix)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('\t'))
+        {
             return Ok(());
         }
     }

@@ -21,6 +21,8 @@ use crate::vocabulary::{Filter, Format, Sort, View};
 #[derive(Debug, Clone)]
 pub enum Message {
     Page(PageId),
+    /// 打开设置页，并定位指定文案的可见设置行。
+    PageAtRow(PageId, &'static str),
     /// 复制一个标记到剪贴板，配置保持不变。
     CopyMarker(&'static str),
     /// 辅码试打只更新预览，不保存配置。
@@ -114,6 +116,7 @@ pub enum Message {
     ChooseRimePunctuation,
     CloseRimePunctuation,
     ImportSymbols,
+    ImportSchemeSymbols,
     CheckSymbols,
     RestoreSymbols,
     /// 仅向当前方案导入，切换方案后重新核对目标。

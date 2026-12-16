@@ -244,10 +244,11 @@ pub fn titlebar(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId, RenderError
 mod tests {
     use bamboo_slip::taffy::{Dimension, Size, Style};
     use bamboo_slip::{
-        App, Event, FontLibrary, Interaction, Key, Look, TextPainter, Ui, Visual, WidgetTheme,
+        App, Event, FontLibrary, Interaction, Key, KeyCode, KeyPress, Look, Modifiers, Runner,
+        TextPainter, Ui, Visual, WidgetTheme,
     };
 
-    use super::{BACK_KEY, HEIGHT, titlebar};
+    use super::{BACK_KEY, titlebar};
     use crate::i18n::CATALOG;
     use crate::message::Message;
     use crate::page_id::PageId;
@@ -288,7 +289,7 @@ mod tests {
                 Style {
                     size: Size {
                         width: Dimension::length(1040.0),
-                        height: Dimension::length(HEIGHT),
+                        height: Dimension::length(680.0),
                     },
                     ..Style::default()
                 },
@@ -296,6 +297,7 @@ mod tests {
                 &[bar],
             )
             .unwrap();
+        ui.attach_overlays(root).unwrap();
         let (mut scene, elements) = ui.finish();
         scene.layout(root, text).unwrap();
         interaction.attach(&scene, root, elements).unwrap();
@@ -340,6 +342,128 @@ mod tests {
         // 退空后再次变灰、点不动
         build_titlebar(&settings, &mut interaction, &mut text);
         assert!(click_back(&mut interaction).is_empty());
+    }
+
+    #[test]
+    fn clicking_a_search_result_does_not_commit_the_first_hit_on_mouse_down() {
+        let mut settings = temp_settings("search-pick");
+        let mut interaction = Interaction::new();
+        let mut text = TextPainter::new(FontLibrary::system("zh-CN").unwrap());
+        build_titlebar(&settings, &mut interaction, &mut text);
+        let search = Key::ROOT.child("search");
+        let move_to = |interaction: &mut Interaction<Message>, key| {
+            let (x, y, w, h) = interaction.rect(key).unwrap();
+            interaction.handle(&Event::PointerMoved {
+                x: x + w / 2.0,
+                y: y + h / 2.0,
+            });
+        };
+        move_to(&mut interaction, search);
+        interaction.handle(&Event::PointerDown);
+        interaction.handle(&Event::PointerUp);
+        settings.search.edit = bamboo_slip::TextEdit::new("设置");
+        let outer = Key::ROOT.child("outer");
+        let inner = Key::ROOT.child("inner");
+        let anchor = Key::ROOT.child("row");
+        settings.search.hits = vec![
+            crate::search::Hit {
+                title: "候选设置".into(),
+                page: PageId::Candidates,
+                key: None,
+                snippet: None,
+                regions: vec![],
+            },
+            crate::search::Hit {
+                title: "外观设置".into(),
+                page: PageId::Appearance,
+                key: Some(anchor),
+                snippet: None,
+                regions: vec![outer, inner],
+            },
+        ];
+        let hits = settings.search.hits.clone();
+        build_titlebar(&settings, &mut interaction, &mut text);
+        let press = |interaction: &mut Interaction<Message>, key| {
+            interaction
+                .handle(&Event::Key(KeyPress::new(key, Modifiers::default())))
+                .messages
+        };
+        assert!(matches!(
+            press(&mut interaction, KeyCode::ArrowDown).as_slice(),
+            [Message::SearchStep(true)]
+        ));
+        assert!(matches!(
+            press(&mut interaction, KeyCode::ArrowUp).as_slice(),
+            [Message::SearchStep(false)]
+        ));
+        assert!(matches!(
+            press(&mut interaction, KeyCode::Enter).as_slice(),
+            [Message::SearchCommit]
+        ));
+        move_to(
+            &mut interaction,
+            Key::ROOT.child("suggestions").child(1usize),
+        );
+        assert!(interaction.handle(&Event::PointerDown).messages.is_empty());
+        build_titlebar(&settings, &mut interaction, &mut text);
+        let messages = interaction.handle(&Event::PointerUp).messages;
+        assert!(matches!(messages.as_slice(), [Message::Jump(1)]));
+        for msg in messages {
+            settings.update(msg);
+        }
+        assert_eq!(settings.page, PageId::Appearance);
+        assert_eq!(settings.spotlight(), Some(anchor));
+        assert!(settings.expanded.contains(&outer) && settings.expanded.contains(&inner));
+        settings.update(Message::Back);
+        assert_eq!(settings.page, PageId::Input);
+
+        settings.search.edit = bamboo_slip::TextEdit::new("设置");
+        settings.search.hits = hits;
+        build_titlebar(&settings, &mut interaction, &mut text);
+        move_to(&mut interaction, search);
+        interaction.handle(&Event::PointerDown);
+        interaction.handle(&Event::PointerUp);
+        for key in [KeyCode::ArrowDown, KeyCode::ArrowDown, KeyCode::Enter] {
+            for msg in press(&mut interaction, key) {
+                settings.update(msg);
+            }
+        }
+        assert_eq!(settings.page, PageId::Appearance);
+        assert_eq!(settings.spotlight(), Some(anchor));
+    }
+
+    #[test]
+    fn a_page_search_result_reveals_page_top_each_time_it_is_selected() {
+        let settings = temp_settings("search-scroll");
+        let mut runner = Runner::new(settings, FontLibrary::system("zh-CN").unwrap());
+        let size = (1040, 330);
+        let now = std::time::Instant::now();
+        let page = PageId::Input;
+        let scroll = Key::ROOT.child(("content", page));
+        let top = crate::view::page_start_key(page);
+        runner.rebuild(1.0, size, now).unwrap();
+        let (x, y, w, h) = runner.interaction().rect(scroll).unwrap();
+        runner.handle(&Event::PointerMoved {
+            x: x + w / 2.0,
+            y: y + h / 2.0,
+        });
+        for _ in 0..2 {
+            runner.handle(&Event::Scroll { dx: 0.0, dy: 200.0 });
+            runner.rebuild(1.0, size, now).unwrap();
+            assert!(runner.interaction().scroll_offset(scroll).1 > 0.0);
+            assert!(runner.interaction().rect(top).unwrap().1 < y);
+            let settings = runner.app_mut();
+            settings.search.hits = vec![crate::search::Hit {
+                title: page.label().to_owned(),
+                page,
+                key: None,
+                snippet: None,
+                regions: vec![],
+            }];
+            settings.update(Message::Jump(0));
+            runner.rebuild(1.0, size, now).unwrap();
+            assert_eq!(runner.interaction().scroll_offset(scroll).1, 0.0);
+        }
     }
 
     #[test]

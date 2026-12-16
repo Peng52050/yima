@@ -127,7 +127,7 @@ impl<'a, M> Ui<'a, M> {
             title: title.to_owned(),
             detail: detail.map(str::to_owned),
             keywords: claimed,
-            region: self.regions.last().copied(),
+            regions: self.regions.clone(),
         });
     }
 

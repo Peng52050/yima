@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::{
-    SYMBOLS_LOCK, SYMBOLS_SHARED_DIR, SymbolGuide, YAML_FILE, check_size, check_type,
-    lock_shared_symbols, paths, read_optional, shared_write_directory, write_atomic,
+    SYMBOLS_LOCK, SYMBOLS_SHARED_DIR, SymbolGuide, YAML_FILE, check_size, check_symbol_dir,
+    check_type, lock_shared_symbols, paths, read_optional, scheme_symbol_directory, write_atomic,
 };
 
 const MAX_ATTEMPTS: u8 = 3;
@@ -25,16 +25,26 @@ impl SharedSymbolRecompiler {
     /// 临时 I/O 错误在同一内容上最多重试两次。写锁繁忙时返回 WouldBlock，
     /// 调用方应保留已加载的快照，既不读正在更新的表，也不消耗重试。
     pub fn refresh(&mut self, schemes_dir: &Path) -> io::Result<bool> {
-        let dir = schemes_dir.join(SYMBOLS_SHARED_DIR);
+        self.refresh_directory(&schemes_dir.join(SYMBOLS_SHARED_DIR))
+    }
+
+    pub fn refresh_for_scheme(&mut self, schemes: &Path, id: &str) -> io::Result<bool> {
+        let Ok(dir) = scheme_symbol_directory(schemes, id) else {
+            return Ok(false);
+        };
+        self.refresh_directory(&dir)
+    }
+
+    fn refresh_directory(&mut self, dir: &Path) -> io::Result<bool> {
         let source = dir.join(YAML_FILE);
         let lock = dir.join(SYMBOLS_LOCK);
         // 未变的 YAML（以及 TXT 导入过程中暂时移除的 YAML）也要尊重写锁。
         let _guard = if lock.try_exists()? || source.try_exists()? {
-            Some(lock_shared_symbols(&dir)?)
+            Some(lock_shared_symbols(dir)?)
         } else {
             None
         };
-        let raw = match check_type(&dir, true)
+        let raw = match check_type(dir, true)
             .and_then(|_| check_type(&source, false))
             .and_then(|_| read_optional(&source))
         {
@@ -63,7 +73,7 @@ impl SharedSymbolRecompiler {
         } else if self.attempts >= MAX_ATTEMPTS {
             return Ok(false);
         }
-        match recompile(schemes_dir, &raw) {
+        match recompile(dir, &raw) {
             // 设置程序正在导入或恢复：没有重复编译，下次可以再取同一版本。
             Err(err) if err.kind() == io::ErrorKind::WouldBlock => Err(err),
             result => {
@@ -81,9 +91,9 @@ impl SharedSymbolRecompiler {
     }
 }
 
-fn recompile(schemes_dir: &Path, raw: &[u8]) -> io::Result<bool> {
-    let shared = shared_write_directory(schemes_dir)?;
-    let [destination, source, backup] = paths(&shared);
+fn recompile(dir: &Path, raw: &[u8]) -> io::Result<bool> {
+    check_symbol_dir(dir)?;
+    let [destination, source, backup] = paths(dir);
     let unchanged = || {
         let current = read_optional(&source)?;
         if current.as_deref() != Some(raw) {
@@ -127,16 +137,19 @@ fn invalid_source() -> io::Error {
 /// 即时编辑常留下半行。提前拒绝无效引导项，避免宽松导入解析器只编译一部分。
 fn validate_guide_lines(text: &str) -> io::Result<()> {
     for line in text.trim_start_matches('\u{feff}').lines().map(str::trim) {
-        if !line.trim_start_matches(['\'', '"']).starts_with('/') {
+        if !line.trim_start_matches(['\'', '"']).starts_with(['/', ';']) {
             continue;
         }
         let (key, value) =
             crate::punctuation::split_unquoted(crate::punctuation::strip_comment(line), ':')
                 .ok_or_else(invalid_source)?;
+        let key = key.trim();
+        // 直输标点的裸 / 和 ; 不是引导词条，混合 YAML 不应因此被判无效。
+        if matches!(key.trim_matches(['\'', '"']), "/" | ";") && balanced_literal(key) {
+            continue;
+        }
         let value = value.trim();
-        if !balanced_literal(key.trim())
-            || !balanced_literal(value)
-            || SymbolGuide::parse(line).is_empty()
+        if !balanced_literal(key) || !balanced_literal(value) || SymbolGuide::parse(line).is_empty()
         {
             return Err(invalid_source());
         }

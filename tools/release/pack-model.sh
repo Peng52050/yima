@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 把含章模型的三件套打成同目录的正式命名 .qjm。
+# 把含章模型的三件套打成同目录的正式命名 .ymm。
 # 含章·通变放 data/models/hanzhang-tongbian/（YIMA_MODEL_DIR 指过去），元数据按字表里有没有 <sep> 自动选。
-# 随包只带 .qjm（mac Resources/models/<模型标识>/、Windows {app}\data\models\<模型标识>\）；三件套留给开发直接加载。
+# 随包只带 .ymm（mac Resources/models/<模型标识>/、Windows {app}\data\models\<模型标识>\）；三件套留给开发直接加载。
 # 元数据（名称 / 型号 / 许可 / 署名）只写在这里；脚本改动后两份模型都会重打。
 #
-#   tools/release/pack-model.sh            # 三件套或脚本比 .qjm 新（或没有 .qjm）才重打
+#   tools/release/pack-model.sh            # 三件套或脚本比 .ymm 新（或没有 .ymm）才重打
 #   tools/release/pack-model.sh --force    # 总是重打（改了元数据）
 set -euo pipefail
 
@@ -24,7 +24,7 @@ else
   model_id="hanzhang-zhiwei"
   attribution="逸码训练的字级语言模型；语料：中文维基百科（CC-BY-SA-4.0）、LCCC（MIT）"
 fi
-OUT="$MODEL_DIR/$model_id-small.qjm"
+OUT="$MODEL_DIR/$model_id-small.ymm"
 
 [[ -f "$WEIGHTS" ]] || { echo "缺少 $WEIGHTS，先把导出的三件套放到 $MODEL_DIR" >&2; exit 1; }
 if [[ "${1:-}" != "--force" && -f "$OUT" &&

@@ -181,6 +181,9 @@ impl Router {
         }
         self.pending_caret = None;
         self.notice = None;
+        if !event.repeat {
+            self.word_notice = None;
+        }
         self.candidates.close_menu();
         if self.translation.is_some() {
             return self.handle_translation_review(session, &event);

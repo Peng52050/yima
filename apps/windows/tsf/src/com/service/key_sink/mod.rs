@@ -643,7 +643,20 @@ impl TextService_Impl {
                 && event.modifiers.chord() == KeyModifiers::from(combo.modifiers)
         });
         if !self.shared.context_reported() && !reads_selection {
-            self.shared.set_private(true);
+            let input = self.input_settings.get().unwrap_or_default();
+            if !self.shared.word_guide_scope_verified()
+                && is_word_guide_key(&event, input.word_making_key)
+            {
+                let epoch = self.shared.focus_epoch();
+                if crate::com::edit::verify_word_guide_scope(context, self.client_id.get())
+                    && self.shared.privacy_context_current(context, epoch)
+                {
+                    self.shared.mark_word_guide_scope_verified();
+                }
+            }
+            if !self.shared.word_guide_scope_verified() {
+                self.shared.set_private(true);
+            }
         }
         let mut guard = self.engine.borrow_mut();
         let client = guard.as_mut()?;
@@ -779,6 +792,16 @@ impl TextService_Impl {
             (Next::Abort, _) => false,
         }
     }
+}
+
+fn is_word_guide_key(event: &KeyEvent, configured: Option<char>) -> bool {
+    let m = event.modifiers;
+    !event.repeat
+        && !m.caps
+        && !m.english_mode
+        && !m.vietnamese_mode
+        && !m.has_command_key()
+        && configured.is_some_and(|c| event.character == Some(c))
 }
 
 fn is_shift(vk: u32) -> bool {
@@ -962,6 +985,7 @@ fn should_preflight_syllable_jump(
         input.sequence_reset,
         input.sequence_pin,
         input.charset_filter,
+        input.commit_make_word,
         input.delete_user_code_word,
     ]
     .into_iter()

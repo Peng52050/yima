@@ -41,7 +41,29 @@ pub fn max_width(look: Look) -> Option<f32> {
 
 pub fn content(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId, RenderError> {
     let look = page.theme.look;
-    let mut children = Vec::new();
+    let start = ui.scene().node(
+        Style {
+            position: Position::Absolute,
+            size: Size {
+                width: Dimension::length(1.0),
+                height: Dimension::length(1.0),
+            },
+            inset: Rect {
+                left: LengthPercentageAuto::length(0.0),
+                top: LengthPercentageAuto::length(0.0),
+                ..Rect::auto()
+            },
+            ..Style::default()
+        },
+        Visual::Group,
+        &[],
+    )?;
+    ui.interact(
+        start,
+        super::page_start_key(page.settings.page),
+        Interact::new(),
+    );
+    let mut children = vec![start];
     if look == Look::Fluent {
         children.push(text(ui, page, page.settings.page.label(), 28.0, 600)?);
     }

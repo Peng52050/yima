@@ -502,3 +502,5 @@ fn chinese_minus_equals_fall_back_to_characters_at_page_edges() {
 
 mod grid;
 mod shortcuts;
+
+mod make_word;

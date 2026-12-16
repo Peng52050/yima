@@ -20,12 +20,14 @@ impl Router {
             return;
         }
         self.hide_panel_window();
-        if frame.is_empty() {
+        let word_notice_only =
+            frame.is_empty() && self.word_notice.is_some() && frame.windows_candidate_chrome();
+        if frame.is_empty() && !word_notice_only {
             self.engine.note_displayed(std::iter::empty());
             // 组句结束：顺带清掉键位提示「卡住时显示」的状态
             self.key_hint_view();
             self.hide_candidate_window();
-        } else if !frame.windows_candidate_window_visible() {
+        } else if !word_notice_only && !frame.windows_candidate_window_visible() {
             self.engine.note_displayed(std::iter::empty());
             if self.last_shown.take().is_some() {
                 self.candidates.hide();

@@ -192,10 +192,11 @@ fn load_scheme_table_mode(
         let validate = |path: &std::path::Path| open_character_index(path).map(drop);
         let cleanup = |published: &std::path::Path| {
             if owned_build && legacy.is_file() {
-                let _ = yima_format::remove_replaced_owned_cache(
+                let _ = yima_format::remove_replaced_owned_cache_with_section(
                     &legacy,
                     published,
                     yima_format::Kind::AuxCodeTable,
+                    crate::scheme_dict_cache::managed::TAG,
                     validate,
                 );
             }
@@ -454,7 +455,14 @@ mod tests {
         assert_eq!(cache.versions(Some(content)).len(), 1);
         let new_bytes = std::fs::read(&cache.versions(Some(content))[0]).unwrap();
         assert_eq!(&new_bytes[..8], &yima_format::MAGIC);
-        assert_eq!(&new_bytes[8..], &old_bytes[8..]);
+        let before =
+            yima_format::Container::open(&external, yima_format::Kind::AuxCodeTable).unwrap();
+        let after = yima_format::Container::open(
+            &cache.versions(Some(content))[0],
+            yima_format::Kind::AuxCodeTable,
+        )
+        .unwrap();
+        assert!(before.matches_with_added_section(&after, crate::scheme_dict_cache::managed::TAG));
         assert!(!legacy.exists());
         assert_eq!(std::fs::read(&external).unwrap(), old_bytes);
         // 单字精确匹配：爱 = iv，癌 = ou

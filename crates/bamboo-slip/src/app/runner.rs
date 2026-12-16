@@ -34,8 +34,8 @@ pub struct Runner<A: App> {
     /// 窗口在前台；不在前台时光标不显示、不闪。
     active: bool,
 
-    /// 上次滚进视野的 [`App::spotlight`]：同一项只滚一次，之后用户自己滚走不拉回来。
-    revealed: Option<Key>,
+    /// 上次滚进视野的元素和请求版本：用户自己滚走不拉回来，除非又选了该项。
+    revealed: Option<(Key, u64)>,
 }
 
 impl<A: App> Runner<A> {
@@ -181,6 +181,7 @@ impl<A: App> Runner<A> {
         self.stale = false;
         // 布局挪动可能让指针换了元素，悬停状态变了要按新状态再建一次；再变也不追了，下次事件会改正
         let spotlight = self.app.spotlight();
+        let reveal = spotlight.map(|key| (key, self.app.spotlight_revision()));
         self.interaction.set_spotlight(spotlight);
         if let Some(locale) = self.app.locale() {
             self.stage.text().set_locale(locale);
@@ -198,8 +199,8 @@ impl<A: App> Runner<A> {
             for key in reveals {
                 again |= self.interaction.reveal(key, 0.0);
             }
-            if spotlight != self.revealed {
-                self.revealed = spotlight;
+            if reveal != self.revealed {
+                self.revealed = reveal;
                 // 滚动区的大小这一帧才量出来，滚了要按新位置再建一次
                 if let Some(key) = spotlight {
                     again |= self.interaction.reveal(key, 24.0 * scale);

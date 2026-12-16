@@ -310,6 +310,23 @@ fn symbol_guide_rows(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<Branch>, R
         .info(tr("language.symbols_guide_info"))
         .control(toggle)
         .build(ui, theme)?;
+    let scheme_import = Button::new(tr("input.symbol_import")).build(
+        ui,
+        theme,
+        "import-scheme-symbols",
+        Message::ImportSchemeSymbols,
+    )?;
+    let scope = page.settings.config.shortcode_scope();
+    let scheme_help = crate::i18n::tr_args("language.symbols_scheme_help", &[("scope", &scope)]);
+    let scheme_row = with_notice(
+        ui,
+        page,
+        SettingRow::new(tr("language.symbols_scheme_import"))
+            .detail(&scheme_help)
+            .stacked()
+            .control(scheme_import),
+        "symbol_scheme",
+    )?;
     let check = Button::new(tr("input.symbol_check")).build(
         ui,
         theme,
@@ -324,6 +341,7 @@ fn symbol_guide_rows(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<Branch>, R
     )?;
     Ok(vec![
         Branch::leaf(toggle),
+        Branch::leaf(scheme_row),
         Branch::leaf(super::shortcuts::recorder(
             ui,
             page,

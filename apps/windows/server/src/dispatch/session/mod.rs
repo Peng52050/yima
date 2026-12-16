@@ -50,6 +50,7 @@ impl Router {
             if private && !self.engine.is_private() {
                 self.pending_selection = None;
                 self.user_code_undo = None;
+                self.word_notice = None;
                 self.end_translation();
                 let _ = self.take_clicked(session);
             }
@@ -85,6 +86,7 @@ impl Router {
         self.pending_selection = None;
         self.sentence = None;
         self.notice = None;
+        self.word_notice = None;
         self.user_code_undo = None;
         self.highlight = 0;
         self.navigated = false;

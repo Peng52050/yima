@@ -17,7 +17,7 @@ use crate::{CodeBoundaries, check_code_boundaries};
 const SCHEME_HEADER: &str = "# scheme:";
 static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
 
-/// 把 `source` 导入到 `dest_dir`，记成方案 `scheme` 的词；同名的覆盖。
+/// 把 `source` 导入到 `dest_dir`，记成方案 `scheme` 的词；仅同方案的同名词库可覆盖。
 pub fn import_code_words(
     source: &Path,
     dest_dir: &Path,
@@ -63,6 +63,16 @@ fn import_impl(
     } else {
         (std::borrow::Cow::Borrowed(body), None)
     };
+    // 拼音多音节用空格分开；显式形码入口不能略过这些行后只导入单字。
+    if tsv
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split('\t').nth(1))
+        .any(|code| code.trim().contains(char::is_whitespace))
+    {
+        return Err(DictionaryError::SpacedShapeCode);
+    }
     let table = CodeTable::parse(&tsv)?;
     if table.is_empty() {
         return Err(DictionaryError::NoCodeEntries);
@@ -78,6 +88,9 @@ fn import_impl(
     let target = dest_dir.join(format!("{stem}.tsv"));
     let mut backup = None;
     if target.is_file() {
+        if code_words_scheme(&target).as_deref() != Some(scheme) {
+            return Err(DictionaryError::ShapeDictionaryScopeConflict);
+        }
         let previous = target.with_extension("tsv.previous");
         let bytes = std::fs::read(&target)?;
         replace_file(&previous, &bytes)?;
@@ -177,6 +190,44 @@ mod tests {
         assert_eq!(code_words_scheme(&bare).as_deref(), Some("wubi86"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
+    #[test]
+    fn rejects_spaced_pinyin_without_importing_single_character_subset() {
+        let dir = std::env::temp_dir().join(format!("yima-code-pinyin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("words.tsv");
+        let destination = dir.join("code_dicts");
+        std::fs::write(&source, "开发\tkai fa\t100\n的\tde\t100\n").unwrap();
+
+        assert!(matches!(
+            import_code_words(&source, &destination, "wubi86"),
+            Err(DictionaryError::SpacedShapeCode)
+        ));
+        assert!(!destination.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn cannot_reassign_existing_dictionary_by_importing_same_name() {
+        let dir = std::env::temp_dir().join(format!("yima-code-scope-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("mine.tsv");
+        let destination = dir.join("code_dicts");
+        std::fs::write(&source, "开发\tgant\t100\n").unwrap();
+        let original = import_code_words(&source, &destination, "wubi86").unwrap();
+        let before = std::fs::read(&original.path).unwrap();
+
+        std::fs::write(&source, "开发\tqwer\t100\n").unwrap();
+        assert!(matches!(
+            import_code_words(&source, &destination, "yima"),
+            Err(DictionaryError::ShapeDictionaryScopeConflict)
+        ));
+        assert_eq!(std::fs::read(&original.path).unwrap(), before);
+        assert!(!original.path.with_extension("tsv.previous").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn reports_same_code_separately_and_backs_up_previous_bytes() {
         let dir = std::env::temp_dir().join(format!("yima-code-audit-{}", std::process::id()));

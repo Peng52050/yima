@@ -469,11 +469,14 @@ fn rows_built_in_a_region_remember_it_and_others_do_not() {
     let mut ui = Ui::new(&interaction);
     let card = Key::ROOT.child("card");
     SettingRow::new("开关").build(&mut ui, &theme).unwrap();
-    ui.region(card, |ui| SettingRow::new("细项").build(ui, &theme))
-        .unwrap();
+    let inner = card.child("inner");
+    ui.region(card, |ui| {
+        ui.region(inner, |ui| SettingRow::new("细项").build(ui, &theme))
+    })
+    .unwrap();
     let found = ui.take_searchables();
-    assert_eq!(found[0].region, None);
-    assert_eq!(found[1].region, Some(card));
+    assert!(found[0].regions.is_empty());
+    assert_eq!(found[1].regions, [card, inner]);
 }
 
 #[test]

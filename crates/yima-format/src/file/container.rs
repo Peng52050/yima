@@ -33,12 +33,23 @@ pub struct Container {
 impl Container {
     /// 打开并校验：魔数、版本、种类、分节表边界、`META` 可解析。
     pub fn open(path: &Path, expected: Kind) -> Result<Self, FormatError> {
+        Self::open_impl(path, expected, true)
+    }
+
+    /// Inspect container metadata without requesting eager reading of all pages.
+    pub fn open_without_prefetch(path: &Path, expected: Kind) -> Result<Self, FormatError> {
+        Self::open_impl(path, expected, false)
+    }
+
+    fn open_impl(path: &Path, expected: Kind, _prefetch: bool) -> Result<Self, FormatError> {
         let file = File::open(path)?;
         // SAFETY: 数据文件只整体替换（写临时文件再改名），从不就地修改；映射期间内容不变。
         let map = unsafe { Mmap::map(&file)? };
         // `advise` 是 unix 专有（memmap2 里 `Advice` gated 在 cfg(unix)）：Windows 上跳过，只少一个预读提示。
         #[cfg(unix)]
-        let _ = map.advise(memmap2::Advice::WillNeed);
+        if _prefetch {
+            let _ = map.advise(memmap2::Advice::WillNeed);
+        }
         Self::from_map(Arc::new(map), expected)
     }
 
@@ -131,6 +142,49 @@ impl Container {
             .get(&tag)
             .ok_or(FormatError::MissingSection(tag))?;
         Ok(&self.map[offset..offset + length])
+    }
+
+    /// 除新增加的一节外，两份容器的 kind、标志和所有分节字节完全一致。
+    pub fn matches_with_added_section(&self, newer: &Self, extra: [u8; 4]) -> bool {
+        self.kind == newer.kind
+            && self.flags == newer.flags
+            && !self.sections.contains_key(&extra)
+            && newer.sections.contains_key(&extra)
+            && newer.sections.len() == self.sections.len() + 1
+            && self
+                .sections
+                .keys()
+                .all(|tag| self.bytes(*tag).ok() == newer.bytes(*tag).ok())
+    }
+
+    /// 把已验证容器按 YIMA 格式复制到新文件并加入一个分节。不会替换路径上的文件。
+    pub fn write_copy_with_section(
+        &self,
+        path: &Path,
+        extra: [u8; 4],
+        bytes: &[u8],
+    ) -> Result<(), FormatError> {
+        use std::io::{BufWriter, Write};
+
+        if self.sections.contains_key(&extra) {
+            return Err(FormatError::Malformed {
+                tag: extra,
+                reason: "duplicate section tag",
+            });
+        }
+        let mut entries: Vec<_> = self.sections.iter().collect();
+        // META 仍然领先，其他分节保持原来的物理顺序。
+        entries.sort_by_key(|(tag, (offset, _))| (**tag != META_TAG, *offset));
+        let mut sections: Vec<_> = entries
+            .into_iter()
+            .map(|(tag, (offset, length))| (*tag, &self.map[*offset..*offset + *length]))
+            .collect();
+        sections.push((extra, bytes));
+        let mut out = BufWriter::new(File::options().write(true).create_new(true).open(path)?);
+        super::writer::Writer::write_borrowed(self.kind, self.flags, &sections, &mut out)?;
+        out.flush()?;
+        out.get_ref().sync_all()?;
+        Ok(())
     }
 
     /// 定长结构体数组分节。

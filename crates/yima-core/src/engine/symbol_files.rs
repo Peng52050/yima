@@ -35,14 +35,42 @@ pub struct SymbolFileIssue {
 
 /// 文件缺失、可读内容摘要和读取失败分别记录；不依赖修改时间或长度。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SymbolFileSnapshot([Option<Result<u64, io::ErrorKind>>; 6]);
+pub struct SymbolFileSnapshot(Vec<Option<Result<u64, io::ErrorKind>>>);
+
+/// 方案专用符号始终与方案简码分开保存。
+pub fn scheme_symbol_directory(schemes: &Path, id: &str) -> io::Result<PathBuf> {
+    if super::ShortcodeTable::valid_scope(id) && !id.eq_ignore_ascii_case(SYMBOLS_SHARED_DIR) {
+        Ok(schemes.join(id))
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid symbol scheme identifier",
+        ))
+    }
+}
 
 /// 在后台选取、验证并加载后可直接交给输入线程的符号表。
 pub struct PreparedSymbolGuide(SymbolGuide);
 
 impl PreparedSymbolGuide {
+    pub fn builtin() -> Self {
+        Self(SymbolGuide::builtin())
+    }
+
     pub fn load(schemes_dir: &Path) -> Self {
         Self(load_dir(schemes_dir))
+    }
+
+    pub fn load_for_scheme(schemes: &Path, id: &str) -> Self {
+        let global = load_dir(schemes);
+        if let Some(scoped) = scheme_symbol_directory(schemes, id)
+            .ok()
+            .and_then(|dir| load_scoped_table(&dir))
+        {
+            Self(global.with_overrides(scoped))
+        } else {
+            Self(global)
+        }
     }
 }
 
@@ -147,12 +175,29 @@ fn fingerprint(path: &Path) -> io::Result<u64> {
 
 pub fn symbol_file_snapshot(dir: &Path) -> SymbolFileSnapshot {
     SymbolFileSnapshot(
-        readable_paths(dir).map(|(path, _)| match fingerprint(&path) {
-            Ok(hash) => Some(Ok(hash)),
-            Err(err) if err.kind() == io::ErrorKind::NotFound => None,
-            Err(err) => Some(Err(err.kind())),
-        }),
+        readable_paths(dir)
+            .into_iter()
+            .map(|(path, _)| stamp(&path))
+            .collect(),
     )
+}
+
+pub fn symbol_files_for_scheme(dir: &Path, id: &str) -> SymbolFileSnapshot {
+    let mut global = symbol_file_snapshot(dir);
+    if let Ok(scoped) = scheme_symbol_directory(dir, id) {
+        global
+            .0
+            .extend(paths(&scoped).iter().map(|path| stamp(path)));
+    }
+    global
+}
+
+fn stamp(path: &Path) -> Option<Result<u64, io::ErrorKind>> {
+    match fingerprint(path) {
+        Ok(hash) => Some(Ok(hash)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => Some(Err(err.kind())),
+    }
 }
 
 fn load_file(path: &Path, binary: bool) -> Result<Option<SymbolGuide>, SymbolFileIssueKind> {
@@ -204,6 +249,54 @@ pub fn symbol_file_issues(dir: &Path) -> Vec<SymbolFileIssue> {
 
 pub(super) fn load_dir(dir: &Path) -> SymbolGuide {
     load_custom(dir).unwrap_or_else(SymbolGuide::builtin)
+}
+
+fn load_scoped_table(dir: &Path) -> Option<SymbolGuide> {
+    let [bin, yaml, backup] = paths(dir);
+    let mut invalid = false;
+    for (path, binary) in [(bin, true), (yaml, false)] {
+        match load_file(&path, binary) {
+            Ok(Some(table)) => return Some(table),
+            Ok(None) => {}
+            Err(_) => invalid = true,
+        }
+    }
+    if invalid {
+        load_file(&backup, true).ok().flatten()
+    } else {
+        None
+    }
+}
+
+/// 方案专用导入不改变全局符号、直输标点或方案简码。
+pub fn import_scheme_symbols(src: &Path, schemes: &Path, id: &str) -> io::Result<usize> {
+    let raw = read(src)?;
+    let text =
+        std::str::from_utf8(&raw).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+    let guide = SymbolGuide::parse(text);
+    if guide.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "no valid scheme symbol entries",
+        ));
+    }
+    let bytes = guide.encode_bin()?;
+    check_size(&bytes)?;
+    let dir = scheme_symbol_directory(schemes, id)?;
+    check_symbol_dir(&dir)?;
+    let _lock = lock_shared_symbols(&dir)?;
+    if let Some(previous) = load_scoped_table(&dir) {
+        let prior = previous.encode_bin()?;
+        if prior != bytes {
+            write_atomic(&paths(&dir)[2], &prior)?;
+        }
+    }
+    let is_yaml = src
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "yaml" | "yml"));
+    replace_shared_table(&dir, &bytes, is_yaml.then_some(raw.as_slice()))?;
+    Ok(guide.len())
 }
 
 fn load_custom(dir: &Path) -> Option<SymbolGuide> {
@@ -291,13 +384,17 @@ pub fn compile_symbols_to_bin(src: &Path, dst: &Path) -> io::Result<usize> {
 
 fn shared_write_directory(dir: &Path) -> io::Result<PathBuf> {
     let shared = dir.join(SYMBOLS_SHARED_DIR);
-    // 不在目录链接或文件链接上写入，也不跟随链接读取备份。
-    check_type(&shared, true)?;
-    for name in [SYMBOLS_BIN_FILE, YAML_FILE, YAML_BACKUP, PUNCTUATION_YAML] {
-        check_type(&shared.join(name), false)?;
-    }
-    check_type(&paths(&shared)[2], false)?;
+    check_symbol_dir(&shared)?;
     Ok(shared)
+}
+
+fn check_symbol_dir(dir: &Path) -> io::Result<()> {
+    // 不在目录链接或文件链接上写入，也不跟随链接读取备份。
+    check_type(dir, true)?;
+    for name in [SYMBOLS_BIN_FILE, YAML_FILE, YAML_BACKUP, PUNCTUATION_YAML] {
+        check_type(&dir.join(name), false)?;
+    }
+    check_type(&paths(dir)[2], false)
 }
 
 /// 导入、恢复和后台重编共用一个跨进程锁；文件保留以避免移除后锁到不同 inode。

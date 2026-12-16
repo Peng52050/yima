@@ -1,9 +1,9 @@
-//! 导入词库：把用户给的文件（逸码 TSV、Rime `.dict.yaml`、现成的 `.qj` 与压缩的 `.qjz`）变成用户词库目录里的一个 `.qj`；
+//! 导入词库：把用户给的文件（逸码 TSV、Rime `.dict.yaml`、现成的 `.qj` 与压缩的 `.qjz`）变成用户词库目录里的一个 `.ym`；
 //! 另有 [`import_word_list`] 收「只有词、没有拼音」的词表，读音从参考词库取（见 `word_list` 模块）。
 //!
 //! 导入时只做格式转换，不做拼音校验：不合法的音节查不到而已，不影响别的词。
 //! 第二列是形码编码的（五笔词库）不进拼音词库，报 [`DictionaryError::CodeWords`]，由调用方改走 [`import_code_words`]。
-//! 目标文件名取源文件的主干（`law.dict.yaml` → `law.qj`），已存在就覆盖（重新导入即更新）。
+//! 目标文件名取源文件的主干（`law.dict.yaml` → `law.ym`），已存在就覆盖（重新导入即更新）。
 
 mod code_words;
 mod format;
@@ -14,7 +14,7 @@ mod word_list;
 
 use std::path::{Path, PathBuf};
 
-use yima_format::{Container, Kind, Metadata, qjz};
+use yima_format::{Container, DICT_EXTENSION, Kind, Metadata, qjz};
 
 use crate::dictionary::Dictionary;
 use crate::error::DictionaryError;
@@ -32,7 +32,7 @@ pub use word_list::{Derived, Report, Word, derive, parse_words};
 /// 导入无读音词表的结果：写出的文件 + 派生统计。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedWordList {
-    /// 写出的 `.qj`。
+    /// 写出的 `.ym`。
     pub imported: Imported,
 
     /// 派生统计（跳过的词都在里面）。
@@ -42,7 +42,7 @@ pub struct ImportedWordList {
 /// 导入一本词库的结果：写出的文件；无读音词表另带派生统计（普通词库为 `None`）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedDictionary {
-    /// 写出的 `.qj`。
+    /// 写出的 `.ym`。
     pub imported: Imported,
 
     /// 无读音词表的派生统计；普通词库为 `None`。
@@ -83,7 +83,7 @@ fn has_words_without_reading(text: &str) -> bool {
 pub fn import(source: &Path, dest_dir: &Path) -> Result<Imported, DictionaryError> {
     let stem = stem_of(source)?;
     std::fs::create_dir_all(dest_dir)?;
-    let target = dest_dir.join(format!("{stem}.qj"));
+    let target = dest_dir.join(target_name(&stem));
     if qjz::is_qjz(source) {
         return import_qjz(source, &stem, target);
     }
@@ -227,7 +227,7 @@ fn import_qjz(source: &Path, stem: &str, target: PathBuf) -> Result<Imported, Di
 
 /// 导入无读音词表：每行 `词` / `词<Tab>词频` / `词<Tab>读音[<Tab>词频]`（口径见 `word_list` 模块），
 /// 读音按 `references`（随包基础词库与领域词库）取：词表自带读音优先，其次整词词条，最后最长匹配切分。
-/// 写出的 `.qj` 与 [`import`] 同一套命名。
+/// 写出的 `.ym` 与 [`import`] 同一套命名。
 pub fn import_word_list(
     source: &Path,
     dest_dir: &Path,
@@ -235,7 +235,7 @@ pub fn import_word_list(
 ) -> Result<ImportedWordList, DictionaryError> {
     let stem = stem_of(source)?;
     std::fs::create_dir_all(dest_dir)?;
-    let target = dest_dir.join(format!("{stem}.qj"));
+    let target = dest_dir.join(target_name(&stem));
     let words = parse_words(&std::fs::read_to_string(source)?);
     let derived = derive(&words, references);
     if derived.report.words == 0 {
@@ -263,7 +263,7 @@ fn stem_of(source: &Path) -> Result<String, DictionaryError> {
         .ok_or(DictionaryError::Corrupt("source has no usable file name"))
 }
 
-/// 空词库拒绝（那种文件不是词库），非空就写 `.qj`。
+/// 空词库拒绝（那种文件不是词库），非空就写 `.ym`。
 fn finish_import(
     dictionary: Dictionary,
     metadata: Metadata,
@@ -294,6 +294,7 @@ pub(crate) fn strip_extensions(file_name: &str) -> String {
         ".scel",
         ".qjz",
         ".qj",
+        ".ym",
     ] {
         if let Some(s) = stem.strip_suffix(suffix) {
             stem = s;
@@ -303,9 +304,9 @@ pub(crate) fn strip_extensions(file_name: &str) -> String {
     stem.to_owned()
 }
 
-/// 词库目录里的 `.qj` 文件名。
+/// 新导入词库的统一容器扩展名。
 pub fn target_name(stem: &str) -> PathBuf {
-    PathBuf::from(format!("{stem}.qj"))
+    PathBuf::from(format!("{stem}.{DICT_EXTENSION}"))
 }
 
 #[cfg(test)]

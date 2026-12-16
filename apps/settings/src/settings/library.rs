@@ -1,7 +1,6 @@
 //! 词库导入完成后的收尾，升级后补下词库。
 
 use yima_download::Item;
-use yima_platform::code_schemes::WUBI86;
 
 use super::Settings;
 
@@ -46,17 +45,18 @@ impl Settings {
         .join("\n")
     }
 
-    /// 导入的形码词库记给哪套方案：现在选的形码方案，没开形码就是 86 五笔。
-    pub(super) fn code_target(&self) -> CodeTarget {
-        let id = self
-            .config
-            .general
-            .code()
-            .unwrap_or_else(|| WUBI86.to_owned());
-        CodeTarget {
-            label: self.library.code_scheme_label(&id),
+    /// 形码词库只写入明确启用的方案，不替用户选一个默认目标。
+    pub(crate) fn code_target(&self) -> Option<CodeTarget> {
+        let id = self.config.general.code()?;
+        let scheme = self
+            .library
+            .code_schemes
+            .iter()
+            .find(|scheme| scheme.id == id)?;
+        Some(CodeTarget {
+            label: scheme.label.clone(),
             id,
-        }
+        })
     }
 
     /// 导入完了：之前关掉过的同名词库重新打开（码表改成用刚导入的那张），重扫清单，把结果显示出来。

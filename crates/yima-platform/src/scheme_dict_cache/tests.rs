@@ -35,17 +35,15 @@ fn equal_size_equal_mtime_uses_new_cache_without_touching_old_mapping() {
         .remove(0);
     let old_stamp = content_fingerprint(&a.source).unwrap();
     assert_ne!(original, original_b);
-    let label_dir = |path: &std::path::Path| {
-        path.ancestors()
-            .nth(2)
-            .unwrap()
+    assert_eq!(original.parent(), Some(root.0.join("build").as_path()));
+    assert_eq!(original_b.parent(), original.parent());
+    assert!(
+        original_b
             .file_name()
             .unwrap()
-            .to_owned()
-    };
-    let (label_a, label_b) = (label_dir(&original), label_dir(&original_b));
-    assert_ne!(label_a, label_b);
-    assert!(label_a.to_string_lossy().starts_with("小鹤・双拼 [dict-"));
+            .to_string_lossy()
+            .starts_with("小鹤・双拼 [dict-")
+    );
     assert_eq!(original.file_name().unwrap(), "小鹤・双拼.ym");
     assert_eq!(original.extension().unwrap(), "ym");
     let mtime = fs::metadata(&a.source).unwrap().modified().unwrap();
@@ -90,7 +88,7 @@ fn broken_source_or_cache_preserves_last_known_good_and_legacy_files() {
     let unrelated = root.0.join("build/shared-0000000000000000.ym");
     fs::write(&unrelated, b"unrecognized file").unwrap();
     fs::write(&cached, b"damaged container").unwrap();
-    assert_eq!(a.status(), CacheState::Invalid);
+    assert_eq!(a.status(), CacheState::Missing);
     a.rebuild().unwrap();
     assert_eq!(a.load().unwrap().lookup(&["jia"], false)[0].text, "甲");
     fs::write(&a.source, b"\xff\xff\xff").unwrap();
@@ -134,6 +132,7 @@ fn failed_publication_never_prunes_valid_cache_or_unmanaged_files() {
     let root = Scratch::new("scheme-cache-rollback");
     let a = source(&root.0, "a", "甲\tjia\t100\n");
     a.rebuild().unwrap();
+    let old_stamp = content_fingerprint(&a.source).unwrap();
     let first = a.managed().versions(None).remove(0);
     let sibling = first.parent().unwrap().join("我的手工词库.ym");
     fs::copy(&first, &sibling).unwrap();
@@ -157,6 +156,26 @@ fn failed_publication_never_prunes_valid_cache_or_unmanaged_files() {
     }
     let live = a.managed().versions(None);
     assert_eq!(live.len(), 3);
+    assert_eq!(
+        live.iter()
+            .filter(|path| path.file_name().unwrap() == "小鹤・双拼.ym")
+            .count(),
+        1
+    );
+    for backup in live
+        .iter()
+        .filter(|path| path.file_name().unwrap() != "小鹤・双拼.ym")
+    {
+        let stem = backup.file_stem().unwrap().to_str().unwrap();
+        let date = stem
+            .strip_prefix("小鹤・双拼-")
+            .unwrap()
+            .split('-')
+            .next()
+            .unwrap();
+        assert_eq!(date.len(), 10);
+        assert!(date.bytes().all(|byte| byte.is_ascii_digit()));
+    }
     let retained = live
         .iter()
         .map(|path| {
@@ -166,7 +185,8 @@ fn failed_publication_never_prunes_valid_cache_or_unmanaged_files() {
         })
         .collect::<Vec<_>>();
     assert_eq!(retained, ["加", "佳", "家"]);
-    assert!(!first.exists());
+    assert!(first.exists());
+    assert!(a.managed().versions(Some(old_stamp)).is_empty());
     assert!(sibling.is_file() && legacy.is_file());
     let newest = a.load().unwrap();
     assert_eq!(newest.lookup(&["jia"], false)[0].text, "加");
@@ -257,29 +277,17 @@ fn current_cache_hit_retries_pruning_leftover_older_versions() {
     let root = Scratch::new("scheme-cache-retry-cleanup");
     let a = source(&root.0, "a", "甲\tjia\t100\n");
     a.rebuild().unwrap();
-    let prior = a.managed().versions(None).remove(0);
     fs::write(&a.source, "加\tjia\t100\n").unwrap();
     a.rebuild().unwrap();
     let current = a.managed().versions(None).remove(0);
-    // 模拟上一轮 Windows 尚在使用而未能删除的旧版本。
-    let prior_dir = prior.parent().unwrap();
-    let (prefix, _) = prior_dir
-        .file_name()
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .rsplit_once("--")
-        .unwrap();
-    let stale_dir = prior_dir.with_file_name(format!("{prefix}--{:032x}", 7));
-    fs::create_dir(&stale_dir).unwrap();
-    let stale = stale_dir.join(prior.file_name().unwrap());
-    fs::copy(&prior, &stale).unwrap();
-    let manual = stale_dir.join("我的文件.ym");
-    fs::copy(&prior, &manual).unwrap();
+    let stale = a.managed().duplicate_backup_for_test(&current);
+    fs::copy(&current, &stale).unwrap();
+    let manual = current.with_file_name("我的文件.ym");
+    fs::copy(&current, &manual).unwrap();
     assert_eq!(a.managed().versions(None).len(), 3);
 
     assert_eq!(a.load().unwrap().lookup(&["jia"], false)[0].text, "加");
-    assert!(current.is_file() && prior.is_file() && manual.is_file());
+    assert!(current.is_file() && manual.is_file());
     assert!(!stale.exists());
     assert_eq!(a.managed().versions(None).len(), 2);
 }
@@ -288,18 +296,12 @@ fn current_cache_hit_retries_pruning_leftover_older_versions() {
 fn migrates_readable_legacy_folder_only_after_rebuilding_valid_current_cache() {
     let root = Scratch::new("scheme-cache-label-migration");
     let a = source(&root.0, "a", "甲\tjia\t100\n");
-    a.rebuild().unwrap();
-    let current = a.managed().versions(None).remove(0);
-    let version = current.parent().unwrap();
-    let build = a.scheme_dir.join("build");
-    assert_eq!(current.ancestors().nth(3), Some(build.as_path()));
-    let legacy_label = build
-        .join(format!("yima-cache-v2-qj{}", yima_format::FORMAT_VERSION))
-        .join(&a.scheme_name);
-    fs::create_dir_all(&legacy_label).unwrap();
-    let legacy_version = legacy_label.join(version.file_name().unwrap());
-    fs::rename(version, &legacy_version).unwrap();
-    let legacy_file = legacy_version.join(current.file_name().unwrap());
+    let fingerprint = content_fingerprint(&a.source).unwrap();
+    let legacy_file = a.managed().legacy_file_for_test(fingerprint);
+    let legacy_dir = legacy_file.parent().unwrap();
+    fs::create_dir_all(legacy_dir).unwrap();
+    let imported = yima_dictionary::import::import(&a.source, legacy_dir).unwrap();
+    fs::rename(imported.path, &legacy_file).unwrap();
     fs::write(&a.source, b"\xff").unwrap();
     assert_eq!(a.load().unwrap().lookup(&["jia"], false)[0].text, "甲");
     assert!(legacy_file.is_file());
@@ -307,14 +309,40 @@ fn migrates_readable_legacy_folder_only_after_rebuilding_valid_current_cache() {
     assert_eq!(a.load().unwrap().lookup(&["jia"], false)[0].text, "甲");
     assert!(!legacy_file.exists());
     let new_path = a.managed().versions(None).remove(0);
-    assert!(
-        new_path
-            .ancestors()
-            .nth(2)
+    assert_eq!(new_path, a.scheme_dir.join("build").join("小鹤・双拼.ym"));
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_locked_current_reads_dated_generation_then_promotes_after_unlock() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = Scratch::new("scheme-cache-locked-flat");
+    let a = source(&root.0, "a", "甲\tjia\t100\n");
+    a.rebuild().unwrap();
+    let current = root.0.join("build/小鹤・双拼.ym");
+    // Deny delete sharing even if the memory-mapping backend permits rename.
+    let deny_delete = File::options()
+        .read(true)
+        .share_mode(3)
+        .open(&current)
+        .unwrap();
+    fs::write(&a.source, "加\tjia\t100\n").unwrap();
+    let next = a.load().unwrap();
+    assert_eq!(next.lookup(&["jia"], false)[0].text, "加");
+    assert_eq!(
+        yima_dictionary::Dictionary::open_qj(&current)
             .unwrap()
-            .file_name()
+            .lookup(&["jia"], false)[0]
+            .text,
+        "甲"
+    );
+    drop((next, deny_delete));
+    assert_eq!(a.load().unwrap().lookup(&["jia"], false)[0].text, "加");
+    assert_eq!(
+        yima_dictionary::Dictionary::open_qj(&current)
             .unwrap()
-            .to_string_lossy()
-            .starts_with("小鹤・双拼 [dict-")
+            .lookup(&["jia"], false)[0]
+            .text,
+        "加"
     );
 }

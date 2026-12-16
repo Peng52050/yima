@@ -521,6 +521,34 @@ pub fn validate_key_bindings(config: &Config, overlay: Option<&SchemeOverlay>) -
         }
     }
 
+    // 没有 Ctrl/Alt/Win 的 Space 组合也可作为普通上屏键。用户显式设定了普通上屏时优先保留它。
+    if let Some(combo) = shortcut.commit_make_word
+        && combo.key == ' '
+        && !combo.modifiers.control
+        && !combo.modifiers.option
+        && !combo.modifiers.command
+    {
+        let commit = CommitKey::Space {
+            shift: combo.modifiers.shift,
+        };
+        let primary = if shortcut.commit_candidate == commit {
+            Some(KeyBinding::CommitCandidate)
+        } else if shortcut.commit_raw == commit {
+            Some(KeyBinding::CommitRaw)
+        } else {
+            None
+        };
+        if let Some(primary) = primary {
+            conflicts.push(KeyConflict {
+                scope: KeyScope::ComposingCombo,
+                primary,
+                secondary: KeyBinding::CommitMakeWord,
+                key_label: combo.key_string(),
+                from_overlay: false,
+            });
+        }
+    }
+
     // 译词修饰键 + 数字
     if !shortcut.translation.is_empty() && shortcut.translation == shortcut.translation_second {
         conflicts.push(KeyConflict {

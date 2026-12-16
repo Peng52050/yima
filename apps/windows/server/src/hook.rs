@@ -1081,6 +1081,21 @@ mod tests {
     }
 
     #[test]
+    fn make_word_shortcut_reaches_router_only_when_composing() {
+        let shortcuts = HookShortcuts::default();
+        let modified = KeyModifiers {
+            shift: true,
+            ..KeyModifiers::default()
+        };
+        assert!(should_forward_to_router(
+            0x20, modified, true, 0, false, &shortcuts
+        ));
+        assert!(!should_forward_to_router(
+            0x20, modified, false, 0, false, &shortcuts
+        ));
+    }
+
+    #[test]
     fn forwarding_rules_respect_mode_and_modifiers() {
         let shortcuts = HookShortcuts::default();
         let zh = KeyModifiers::default();

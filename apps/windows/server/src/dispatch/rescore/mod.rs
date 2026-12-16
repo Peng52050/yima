@@ -9,7 +9,7 @@ mod loader;
 mod models;
 mod state;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use yima_core::{CandidateLayout, ChoiceTier};
 use yima_platform::LocalModelConfig;
@@ -220,10 +220,16 @@ impl Router {
 
     /// 工人循环下次该多久后来一次 [`Self::tick`]：在等重排、键位提示在等停顿就按它们的节拍，否则按配置热加载的一秒。
     pub fn next_tick(&self) -> Duration {
-        [self.rescore.next_deadline(), self.key_hint.next_deadline()]
-            .into_iter()
-            .flatten()
-            .fold(super::reload::CONFIG_POLL_INTERVAL, Duration::min)
+        [
+            self.rescore.next_deadline(),
+            self.key_hint.next_deadline(),
+            self.word_notice
+                .as_ref()
+                .map(|(_, at)| at.saturating_duration_since(Instant::now())),
+        ]
+        .into_iter()
+        .flatten()
+        .fold(super::reload::CONFIG_POLL_INTERVAL, Duration::min)
     }
 
     /// 到点了：接上加载好的模型、推进重排、键位提示停顿到点就弹出、看一眼配置文件。工人循环超时与 DLL 的 `Poll` 都会调。
@@ -232,6 +238,15 @@ impl Router {
         self.advance_rescoring();
         self.advance_key_hint();
         self.poll_config_reload();
+        if self
+            .word_notice
+            .as_ref()
+            .is_some_and(|(_, at)| *at <= Instant::now())
+        {
+            self.word_notice = None;
+            let frame = self.self_drawn_frame();
+            self.reconcile_candidates(&frame);
+        }
     }
 
     /// 防抖 / 停顿到点就发请求；在等结果就收一次，收到了重查并重画当前页。

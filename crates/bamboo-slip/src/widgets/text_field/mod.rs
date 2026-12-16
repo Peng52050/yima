@@ -67,6 +67,8 @@ pub struct TextField<'a> {
     disabled: bool,
 
     autofocus: bool,
+
+    commit_on_blur: bool,
 }
 
 impl<'a> TextField<'a> {
@@ -84,6 +86,7 @@ impl<'a> TextField<'a> {
             max_rows: None,
             disabled: false,
             autofocus: false,
+            commit_on_blur: true,
         }
     }
 
@@ -91,6 +94,14 @@ impl<'a> TextField<'a> {
     pub fn autofocus(self) -> Self {
         Self {
             autofocus: true,
+            ..self
+        }
+    }
+
+    /// 失焦时是否提交（缺省开启；搜索等选择型控件只在回车时提交）。
+    pub fn commit_on_blur(self, commit_on_blur: bool) -> Self {
+        Self {
+            commit_on_blur,
             ..self
         }
     }
@@ -416,7 +427,9 @@ impl<'a> TextField<'a> {
                 }
             })
             .disabled(self.disabled);
-        if let Some(commit) = on_commit {
+        if self.commit_on_blur
+            && let Some(commit) = on_commit
+        {
             interact = interact.on_blur(commit);
         }
         ui.interact(node, key, interact);

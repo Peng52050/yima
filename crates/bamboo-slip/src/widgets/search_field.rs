@@ -74,6 +74,8 @@ impl<'a> SearchField<'a> {
         let mut field = TextField::new(self.edit)
             .placeholder(self.placeholder)
             .filled()
+            // 点结果时，按下会先让输入框失焦，松开才真正选择结果。
+            .commit_on_blur(false)
             .stretch();
         if let Some(icon) = self.icon {
             field = field.icon(icon);

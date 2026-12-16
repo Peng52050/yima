@@ -21,7 +21,7 @@ fn imports_tsv_and_rime_into_qj() {
     )
     .unwrap();
     let imported = import(&rime, &dir.join("dicts")).unwrap();
-    assert_eq!(imported.path.file_name().unwrap(), "law.qj");
+    assert_eq!(imported.path.file_name().unwrap(), "law.ym");
     assert_eq!(imported.name, "law");
     assert_eq!(imported.entries, 2);
     let dictionary = Dictionary::from_path(&imported.path).unwrap();
@@ -104,7 +104,7 @@ fn imports_word_list_deriving_readings_from_the_reference() {
     std::fs::write(&list, "李三\n囧三\n").unwrap();
 
     let imported = import_word_list(&list, &dir.join("dicts"), &[&reference]).unwrap();
-    assert_eq!(imported.imported.path.file_name().unwrap(), "names.qj");
+    assert_eq!(imported.imported.path.file_name().unwrap(), "names.ym");
     assert_eq!(imported.imported.name, "names");
     assert_eq!(imported.imported.entries, 1);
     assert_eq!(imported.report.words, 1);
@@ -135,6 +135,8 @@ fn strips_known_extensions() {
     assert_eq!(strip_extensions("law.dict.yaml"), "law");
     assert_eq!(strip_extensions("dict.tsv"), "dict");
     assert_eq!(strip_extensions("x.qj"), "x");
+    assert_eq!(strip_extensions("x.ym"), "x");
+    assert_eq!(target_name("regional.zh"), PathBuf::from("regional.zh.ym"));
     assert_eq!(strip_extensions("noext"), "noext");
 }
 
@@ -205,7 +207,7 @@ fn imports_qjz_and_rejects_other_kinds() {
     let imported = import_dictionary(&qjz_path, &dir.join("dicts"), &[]).unwrap();
     assert_eq!(
         imported.imported.path.file_name().unwrap(),
-        "domain-medicine.qj"
+        "domain-medicine.ym"
     );
     assert_eq!(imported.imported.entries, 1);
     assert!(imported.report.is_none());
@@ -228,6 +230,34 @@ fn imports_qjz_and_rejects_other_kinds() {
             yima_format::FormatError::WrongKind { .. }
         ))
     ));
-    assert!(!dir.join("dicts/glossary-ja.qj").exists());
+    assert!(!dir.join("dicts/glossary-ja.ym").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn import_reencodes_legacy_magic_as_canonical_and_leaves_source_untouched() {
+    let dir = scratch("legacy-container");
+    let source = dir.join("example.qj");
+    Dictionary::parse("你好\tni hao\t23\n")
+        .unwrap()
+        .write_qj(&source, &Metadata::default())
+        .unwrap();
+    let mut original = std::fs::read(&source).unwrap();
+    original[..8].copy_from_slice(&yima_format::MAGIC_LEGACY);
+    std::fs::write(&source, &original).unwrap();
+    let output = import(&source, &dir.join("dicts")).unwrap();
+    assert_eq!(output.path.file_name().unwrap(), "example.ym");
+    assert_eq!(
+        &std::fs::read(&output.path).unwrap()[..8],
+        &yima_format::MAGIC
+    );
+    assert_eq!(
+        Dictionary::from_path(&output.path)
+            .unwrap()
+            .lookup(&["ni", "hao"], false)[0]
+            .text,
+        "你好"
+    );
+    assert_eq!(std::fs::read(&source).unwrap(), original);
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -117,14 +117,6 @@ impl Library {
         }
     }
 
-    /// 形码方案的名字；没装着这套方案时用 id。
-    pub fn code_scheme_label(&self, id: &str) -> String {
-        self.code_schemes
-            .iter()
-            .find(|entry| entry.id == id)
-            .map_or_else(|| id.to_owned(), |entry| entry.label.clone())
-    }
-
     /// 能选的辅码，与输入法挑的先后一致（见 `AuxCodeSources::options`）：随包的、导入的、方案；id 重了的只留前面那套。
     pub fn aux_options(&self) -> Vec<&Entry> {
         let mut options: Vec<&Entry> = Vec::new();
@@ -196,7 +188,7 @@ fn scan_code_words(schemes: &[CodeSchemeEntry]) -> Vec<Entry> {
         .collect()
 }
 
-/// 名字是「文件名（方案名）」：同一个导入入口进来的，得看得出哪本是五笔的。
+/// 名字是「文件名（方案名）」：列表同时显示各方案的词库。
 fn code_words_entry(stem: String, path: &Path, scheme: &str) -> Entry {
     let table = CodeTable::from_path(path);
     if let Err(error) = &table {
