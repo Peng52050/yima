@@ -1,8 +1,0 @@
-# ↓===== 逸码组词规则 =====    
-  rules:
-    - length_equal: 2
-      formula: "AaAbBaBbBc"
-    - length_equal: 3
-      formula: "AaAbBaCaCcCc"
-    - length_in_range: [4, 10]
-      formula: "AaBaCaZaZcZd"
