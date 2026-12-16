@@ -190,11 +190,9 @@ fn load_scheme_table(
                 );
             }
         };
-        if let Some((table, path)) = cache
-            .versions(Some(content))
-            .into_iter()
-            .find_map(|path| open_character_index(&path).ok().map(|table| (table, path)))
-        {
+        if let Some((table, path)) = cache.load_current(content, |path| {
+            open_character_index(path).map(|table| (table, path.to_owned()))
+        }) {
             cleanup(&path);
             return Ok(table);
         }

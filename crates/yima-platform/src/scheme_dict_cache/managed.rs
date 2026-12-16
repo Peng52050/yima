@@ -12,6 +12,9 @@ use yima_format::{DICT_EXTENSION, FORMAT_VERSION};
 /// 改变编译规则或路径布局时升版；旧布局不由新缓存清理。
 const CACHE_REVISION: u8 = 2;
 
+/// 当前版之外，按不同源内容最多保留两个通过校验的回退版本。
+const PREVIOUS_LIMIT: usize = 2;
+
 /// 独占命名空间之内，同一方案、同一源路径、同一数据种类的一串版本。
 pub(crate) struct ManagedCache {
     dir: PathBuf,
@@ -67,53 +70,77 @@ impl ManagedCache {
             .collect()
     }
 
+    /// 正常命中时也回收之前被占用而未能清理的旧版本；不处理更新的并发版本。
+    pub(crate) fn load_current<T>(
+        &self,
+        content: u64,
+        open: impl Fn(&Path) -> Result<T, DictionaryError>,
+    ) -> Option<T> {
+        let records = self.records();
+        let label = self.label_directory();
+        let (index, current) =
+            records
+                .iter()
+                .enumerate()
+                .find_map(|(index, (path, name, fingerprint))| {
+                    if name != &self.heading
+                        || *fingerprint != content
+                        || path.ancestors().nth(2) != Some(label.as_path())
+                    {
+                        return None;
+                    }
+                    open(path).ok().map(|current| (index, current))
+                })?;
+        self.prune(&records[index + 1..], content, &open);
+        Some(current)
+    }
+
     fn records(&self) -> Vec<(PathBuf, String, u64)> {
-        if !real_dir(self.dir.parent().expect("cache has a build parent")) || !real_dir(&self.dir) {
+        let build = self.build_directory();
+        if !real_dir(build) {
             return Vec::new();
         }
-        let Ok(labels) = fs::read_dir(&self.dir) else {
-            return Vec::new();
-        };
+        let label_suffix = self.label_suffix();
         let mut found = Vec::new();
-        for label in labels.flatten() {
-            let label = label.path();
-            if !real_dir(&label)
-                || !label
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| safe_name(name).as_deref() == Some(name))
-            {
+        // 兼容旧命名空间的版本；新缓存的可读目录直接放在 build 下。
+        for (root, legacy) in [(build, false), (self.dir.as_path(), true)] {
+            if !real_dir(root) {
                 continue;
             }
-            let Ok(versions) = fs::read_dir(label) else {
+            let Ok(labels) = fs::read_dir(root) else {
                 continue;
             };
-            for entry in versions.flatten() {
-                let name = entry.file_name();
-                let Some((content, label_hash, generation)) =
-                    name.to_str().and_then(|name| self.parse_generation(name))
-                else {
+            for label in labels.flatten() {
+                let label = label.path();
+                let Some(name) = label.file_name().and_then(|name| name.to_str()) else {
                     continue;
                 };
-                if !real_dir(&entry.path()) {
+                let display = match name.strip_suffix(&label_suffix) {
+                    Some(name) => name,
+                    None if legacy => name,
+                    None => continue,
+                };
+                if safe_name(display).as_deref() != Some(display) || !real_dir(&label) {
                     continue;
                 }
-                let Ok(files) = fs::read_dir(entry.path()) else {
+                let Ok(versions) = fs::read_dir(&label) else {
                     continue;
                 };
-                for file in files.flatten() {
-                    let path = file.path();
-                    let Some(heading) = file.file_name().to_str().and_then(|name| {
-                        let (heading, extension) = name.rsplit_once('.')?;
-                        (extension == DICT_EXTENSION).then(|| heading.to_owned())
-                    }) else {
+                for entry in versions.flatten() {
+                    let name = entry.file_name();
+                    let Some((content, label_hash, generation)) =
+                        name.to_str().and_then(|name| self.parse_generation(name))
+                    else {
                         continue;
                     };
-                    if safe_name(&heading).as_deref() == Some(&heading)
-                        && yima_format::hash::stable_hash(&heading) == label_hash
-                        && real_file(&path)
+                    if yima_format::hash::stable_hash(display) != label_hash
+                        || !real_dir(&entry.path())
                     {
-                        found.push((generation.to_owned(), path, heading, content));
+                        continue;
+                    }
+                    let path = entry.path().join(format!("{display}.{DICT_EXTENSION}"));
+                    if real_file(&path) {
+                        found.push((generation.to_owned(), path, display.to_owned(), content));
                     }
                 }
             }
@@ -159,8 +186,8 @@ impl ManagedCache {
         open: impl Fn(&Path) -> Result<T, DictionaryError>,
     ) -> Result<T, DictionaryError> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        ensure_dir(self.dir.parent().expect("cache has a build parent"))?;
-        ensure_dir(&self.dir)?;
+        let build_dir = self.build_directory();
+        ensure_dir(build_dir)?;
         let previous = self.records();
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -172,13 +199,13 @@ impl ManagedCache {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed) as u32
         );
-        let stage = self.dir.join(format!(".stage-{generation}"));
+        let stage = build_dir.join(format!(".yima-stage-{generation}"));
         fs::create_dir(&stage)?;
         let result = (|| {
             let candidate = build(&stage)?;
             // 释放暂存映射再发布，绝不覆盖读者正在使用的版本。
             drop(open(&candidate)?);
-            let label = self.dir.join(&self.heading);
+            let label = self.label_directory();
             ensure_dir(&label)?;
             let version = label.join(format!(
                 "{}--{}--{content:016x}--{:016x}--{generation}",
@@ -205,32 +232,74 @@ impl ManagedCache {
             #[cfg(unix)]
             {
                 fs::File::open(&label)?.sync_all()?;
-                fs::File::open(&self.dir)?.sync_all()?;
+                fs::File::open(build_dir)?.sync_all()?;
             }
-            // 只保留一个可用的不同内容上版。Windows 若仍映射，删除失败则以后重试。
-            let mut retained_previous = false;
-            for (path, _, fingerprint) in previous {
-                if !real_file(&path) || open(&path).is_err() {
-                    continue;
-                }
-                if fingerprint != content && !retained_previous {
-                    retained_previous = true;
-                    continue;
-                }
-                if fs::remove_file(&path).is_ok()
-                    && let Some(version) = path.parent()
-                    && fs::remove_dir(version).is_ok()
-                    && let Some(label) = version.parent()
-                    && label.parent() == Some(&self.dir)
-                {
-                    // 只移除空目录，用户放进来的其他文件留在原处。
-                    let _ = fs::remove_dir(label);
-                }
-            }
+            self.prune(&previous, content, &open);
             Ok(current)
         })();
         let _ = fs::remove_dir_all(&stage);
         result
+    }
+
+    fn build_directory(&self) -> &Path {
+        self.dir.parent().expect("cache has a build parent")
+    }
+
+    fn label_directory(&self) -> PathBuf {
+        self.build_directory()
+            .join(format!("{}{}", self.heading, self.label_suffix()))
+    }
+
+    fn label_suffix(&self) -> String {
+        format!(" [{}-{}]", self.category, self.identity)
+    }
+
+    /// 最多保留两个不同内容上版。Windows 文件仍被占用时留待后续清理。
+    fn prune<T>(
+        &self,
+        older: &[(PathBuf, String, u64)],
+        content: u64,
+        open: &impl Fn(&Path) -> Result<T, DictionaryError>,
+    ) {
+        // 正常保留范围内无需额外映射；同内容重复版本仍会被检验并回收。
+        let mut retained_previous = [None; PREVIOUS_LIMIT];
+        if older.len() <= PREVIOUS_LIMIT
+            && older.iter().enumerate().all(|(i, (_, _, fingerprint))| {
+                *fingerprint != content
+                    && !older[..i].iter().any(|(_, _, seen)| seen == fingerprint)
+            })
+        {
+            return;
+        }
+        for (path, _, fingerprint) in older {
+            // 除文件格式外还检查整个生成目录层级，不进入后来被换成链接的目录。
+            if !path.ancestors().skip(1).take(4).all(real_dir)
+                || !real_file(path)
+                || open(path).is_err()
+            {
+                continue;
+            }
+            if *fingerprint != content
+                && !retained_previous.contains(&Some(*fingerprint))
+                && let Some(slot) = retained_previous.iter_mut().find(|slot| slot.is_none())
+            {
+                *slot = Some(*fingerprint);
+                continue;
+            }
+            if fs::remove_file(path).is_ok()
+                && let Some(version) = path.parent()
+                && fs::remove_dir(version).is_ok()
+                && let Some(label) = version.parent()
+                && (label.parent() == Some(self.dir.as_path())
+                    || label.parent() == Some(self.build_directory()))
+            {
+                let _ = fs::remove_dir(label);
+                // 只有旧命名空间内真的空了才去掉它，不扫手工文件或其他版本。
+                if label.parent() == Some(self.dir.as_path()) {
+                    let _ = fs::remove_dir(&self.dir);
+                }
+            }
+        }
     }
 }
 

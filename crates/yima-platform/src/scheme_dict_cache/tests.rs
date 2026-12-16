@@ -35,6 +35,17 @@ fn equal_size_equal_mtime_uses_new_cache_without_touching_old_mapping() {
         .remove(0);
     let old_stamp = content_fingerprint(&a.source).unwrap();
     assert_ne!(original, original_b);
+    let label_dir = |path: &std::path::Path| {
+        path.ancestors()
+            .nth(2)
+            .unwrap()
+            .file_name()
+            .unwrap()
+            .to_owned()
+    };
+    let (label_a, label_b) = (label_dir(&original), label_dir(&original_b));
+    assert_ne!(label_a, label_b);
+    assert!(label_a.to_string_lossy().starts_with("小鹤・双拼 [dict-"));
     assert_eq!(original.file_name().unwrap(), "小鹤・双拼.ym");
     assert_eq!(original.extension().unwrap(), "ym");
     let mtime = fs::metadata(&a.source).unwrap().modified().unwrap();
@@ -145,7 +156,16 @@ fn failed_publication_never_prunes_valid_cache_or_unmanaged_files() {
         a.rebuild().unwrap();
     }
     let live = a.managed().versions(None);
-    assert_eq!(live.len(), 2);
+    assert_eq!(live.len(), 3);
+    let retained = live
+        .iter()
+        .map(|path| {
+            super::open_nonempty(path).unwrap().lookup(&["jia"], false)[0]
+                .text
+                .to_owned()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(retained, ["加", "佳", "家"]);
     assert!(!first.exists());
     assert!(sibling.is_file() && legacy.is_file());
     let newest = a.load().unwrap();
@@ -194,4 +214,107 @@ fn removes_exact_owned_legacy_qj_only_after_matching_replacement() {
     assert!(!expected.exists());
     assert!(older.is_file() && user.is_file() && a.source.is_file());
     assert_eq!(a.managed().versions(Some(content)).len(), 1);
+}
+
+#[test]
+fn uses_scheme_descriptor_name_and_honors_catalog_rename() {
+    let root = Scratch::new("scheme-cache-original-name");
+    let dir = root.0.join("custom-id");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("scheme.toml"),
+        "name = \"我的双拼\"\ntype = \"shuangpin\"\n",
+    )
+    .unwrap();
+    fs::write(dir.join("words.tsv"), "甲\tjia\t100\n").unwrap();
+    let manifest = root.0.join("schemes.toml");
+    let base = "[[scheme]]\nid = \"custom-id\"\ntype = \"shuangpin\"\ndicts = [\"words.tsv\"]\n";
+    fs::write(&manifest, base).unwrap();
+    let one = super::list(&root.0).remove(0);
+    assert_eq!(one.scheme_name, "我的双拼");
+    assert_eq!(one.load().unwrap().lookup(&["jia"], false)[0].text, "甲");
+    // Windows Server 可直接由清单构造请求，当清单未取名时结果应与设置一致。
+    let direct = Source {
+        scheme_name: String::new(),
+        ..one.clone()
+    };
+    direct.load().unwrap();
+    let first = one.managed().versions(None).remove(0);
+    assert_eq!(direct.managed().versions(None), vec![first.clone()]);
+    assert_eq!(first.file_name().unwrap(), "我的双拼.ym");
+
+    fs::write(&manifest, format!("{base}name = \"改名\"\n")).unwrap();
+    let renamed = super::list(&root.0).remove(0);
+    renamed.load().unwrap();
+    assert_eq!(
+        renamed.managed().versions(None)[0].file_name().unwrap(),
+        "改名.ym"
+    );
+}
+
+#[test]
+fn current_cache_hit_retries_pruning_leftover_older_versions() {
+    let root = Scratch::new("scheme-cache-retry-cleanup");
+    let a = source(&root.0, "a", "甲\tjia\t100\n");
+    a.rebuild().unwrap();
+    let prior = a.managed().versions(None).remove(0);
+    fs::write(&a.source, "加\tjia\t100\n").unwrap();
+    a.rebuild().unwrap();
+    let current = a.managed().versions(None).remove(0);
+    // 模拟上一轮 Windows 尚在使用而未能删除的旧版本。
+    let prior_dir = prior.parent().unwrap();
+    let (prefix, _) = prior_dir
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .rsplit_once("--")
+        .unwrap();
+    let stale_dir = prior_dir.with_file_name(format!("{prefix}--{:032x}", 7));
+    fs::create_dir(&stale_dir).unwrap();
+    let stale = stale_dir.join(prior.file_name().unwrap());
+    fs::copy(&prior, &stale).unwrap();
+    let manual = stale_dir.join("我的文件.ym");
+    fs::copy(&prior, &manual).unwrap();
+    assert_eq!(a.managed().versions(None).len(), 3);
+
+    assert_eq!(a.load().unwrap().lookup(&["jia"], false)[0].text, "加");
+    assert!(current.is_file() && prior.is_file() && manual.is_file());
+    assert!(!stale.exists());
+    assert_eq!(a.managed().versions(None).len(), 2);
+}
+
+#[test]
+fn migrates_readable_legacy_folder_only_after_rebuilding_valid_current_cache() {
+    let root = Scratch::new("scheme-cache-label-migration");
+    let a = source(&root.0, "a", "甲\tjia\t100\n");
+    a.rebuild().unwrap();
+    let current = a.managed().versions(None).remove(0);
+    let version = current.parent().unwrap();
+    let build = a.scheme_dir.join("build");
+    assert_eq!(current.ancestors().nth(3), Some(build.as_path()));
+    let legacy_label = build
+        .join(format!("yima-cache-v2-qj{}", yima_format::FORMAT_VERSION))
+        .join(&a.scheme_name);
+    fs::create_dir_all(&legacy_label).unwrap();
+    let legacy_version = legacy_label.join(version.file_name().unwrap());
+    fs::rename(version, &legacy_version).unwrap();
+    let legacy_file = legacy_version.join(current.file_name().unwrap());
+    fs::write(&a.source, b"\xff").unwrap();
+    assert_eq!(a.load().unwrap().lookup(&["jia"], false)[0].text, "甲");
+    assert!(legacy_file.is_file());
+    fs::write(&a.source, "甲\tjia\t100\n").unwrap();
+    assert_eq!(a.load().unwrap().lookup(&["jia"], false)[0].text, "甲");
+    assert!(!legacy_file.exists());
+    let new_path = a.managed().versions(None).remove(0);
+    assert!(
+        new_path
+            .ancestors()
+            .nth(2)
+            .unwrap()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("小鹤・双拼 [dict-")
+    );
 }

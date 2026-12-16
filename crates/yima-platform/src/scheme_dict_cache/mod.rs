@@ -62,7 +62,8 @@ impl Source {
     }
 
     fn managed(&self) -> ManagedCache {
-        ManagedCache::new(&self.scheme_dir, &self.source, "dict", &self.scheme_name)
+        let name = display_name(&self.scheme_dir, &self.scheme_name, "scheme");
+        ManagedCache::new(&self.scheme_dir, &self.source, "dict", &name)
     }
 
     fn legacy_directory(&self) -> PathBuf {
@@ -114,12 +115,9 @@ impl Source {
         let result = content_fingerprint(&self.source)
             .map_err(DictionaryError::from)
             .and_then(|content| {
-                if let Some((path, dict)) = self
-                    .managed()
-                    .versions(Some(content))
-                    .into_iter()
-                    .find_map(|path| open_nonempty(&path).ok().map(|dict| (path, dict)))
-                {
+                if let Some((path, dict)) = self.managed().load_current(content, |path| {
+                    open_nonempty(path).map(|dict| (path.to_owned(), dict))
+                }) {
                     self.cleanup_legacy(content, &path);
                     Ok(dict)
                 } else {
@@ -252,6 +250,28 @@ pub fn content_fingerprint(path: &Path) -> io::Result<u64> {
     }
 }
 
+fn display_name(dir: &Path, manifest_name: &str, id: &str) -> String {
+    #[derive(serde::Deserialize)]
+    struct Name {
+        name: Option<String>,
+    }
+
+    let name = manifest_name.trim();
+    if !name.is_empty() {
+        return name.to_owned();
+    }
+    if let Ok(raw) = fs::read_to_string(dir.join("scheme.toml"))
+        && let Ok(Name { name: Some(name) }) = toml::from_str(&raw)
+        && !name.trim().is_empty()
+    {
+        return name.trim().to_owned();
+    }
+    dir.file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(id)
+        .to_owned()
+}
+
 /// 从当前可见方案清单读取有效路径；源词库不在 build 目录里。
 pub fn list(root: &Path) -> Vec<Source> {
     crate::scheme_manifest::SchemeManifest::load(root)
@@ -266,14 +286,7 @@ pub fn list(root: &Path) -> Vec<Source> {
                 .resolve_path(root)
                 .filter(|p| p.is_dir())
                 .unwrap_or_else(|| root.join(scheme.id.trim()));
-            let scheme_name = if scheme.name.trim().is_empty() {
-                dir.file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or(&scheme.id)
-                    .to_owned()
-            } else {
-                scheme.name.clone()
-            };
+            let scheme_name = display_name(&dir, &scheme.name, &scheme.id);
             scheme
                 .resolve_dict_paths(root)
                 .into_iter()
