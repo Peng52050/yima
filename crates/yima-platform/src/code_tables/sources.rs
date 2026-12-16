@@ -463,6 +463,9 @@ mod tests {
         )
         .unwrap();
         assert!(before.matches_with_added_section(&after, crate::scheme_dict_cache::managed::TAG));
+        // 结束比对用的映射，否则 Windows 不允许下面的测试覆盖缓存。
+        drop(after);
+        drop(before);
         assert!(!legacy.exists());
         assert_eq!(std::fs::read(&external).unwrap(), old_bytes);
         // 单字精确匹配：爱 = iv，癌 = ou

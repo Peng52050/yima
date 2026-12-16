@@ -277,6 +277,11 @@ jobs:
     runs-on: ubuntu-26.04
     container: ubuntu:22.04
     timeout-minutes: 25
+    env:
+      # 让编译与全工作区测试共用无调试符号的产物；避免容器写满 runner 磁盘。
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       # 容器里是裸系统：checkout 要 git、rustup 要 curl 与证书。
       # 依赖按 install.sh 的清单装（cmake / g++ / pkg-config / python3 / libssl-dev）——
