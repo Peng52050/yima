@@ -20,6 +20,7 @@ pub struct CodeSchemeEntry {
 
     pub table: PathBuf,
     pub fixed3_table: Option<PathBuf>,
+    pub(crate) missing_declared_fixed3: bool,
     pub(crate) table_override: Option<PathBuf>,
     pub(crate) fixed3_override: Option<PathBuf>,
 
@@ -66,6 +67,16 @@ pub struct CodeSchemeEntry {
 }
 
 impl CodeSchemeEntry {
+    /// 影响此方案候选的主码表、可替换单字表和附加词库。
+    pub fn source_files(&self) -> impl Iterator<Item = &std::path::Path> {
+        std::iter::once(&self.table)
+            .chain(&self.fixed3_table)
+            .chain(&self.table_override)
+            .chain(&self.fixed3_override)
+            .chain(&self.words)
+            .map(PathBuf::as_path)
+    }
+
     /// 用户在设置里改过的规则盖上去（见 [`CodeRules`]）。
     pub fn with_rules(mut self, rules: CodeRules) -> Self {
         self.auto_commit = rules.auto_commit.unwrap_or(self.auto_commit);
@@ -121,13 +132,25 @@ impl CodeSchemeEntry {
 
     /// 读码表并上用户的形码词库，装成 Core 的方案。词库坏了只记日志、跳过：一本词库不能拖垮整套方案。
     pub fn load(&self) -> Result<CodeScheme, DictionaryError> {
+        self.load_internal(false)
+    }
+
+    /// 后台热载为可编译的自制主表生成命名二进制缓存。
+    pub(crate) fn load_compiled(&self) -> Result<CodeScheme, DictionaryError> {
+        if self.missing_declared_fixed3 {
+            return Err(DictionaryError::Corrupt("missing configured fixed3 table"));
+        }
+        self.load_internal(true)
+    }
+
+    fn load_internal(&self, compile: bool) -> Result<CodeScheme, DictionaryError> {
         self.validate_ding()?;
-        let mut table = self.load_main_table(super::SingleTable::Primary, &self.table)?;
+        let mut table = self.load_main_table(super::SingleTable::Primary, &self.table, compile)?;
         self.audit_standard_yima(&table, &self.table);
         let mut fixed3 = self
             .fixed3_table
             .as_deref()
-            .map(|path| self.load_main_table(super::SingleTable::Fixed3, path))
+            .map(|path| self.load_main_table(super::SingleTable::Fixed3, path, compile))
             .transpose()?;
         for path in &self.words {
             match CodeTable::from_path(path) {
@@ -138,6 +161,7 @@ impl CodeSchemeEntry {
                     }
                     table.merge(words);
                 }
+                Err(error) if compile => return Err(error),
                 Err(error) => {
                     tracing::warn!(file = %path.display(), %error, "failed to read code words dictionary, skipped");
                 }
@@ -169,14 +193,48 @@ impl CodeSchemeEntry {
         &self,
         variant: super::SingleTable,
         factory: &std::path::Path,
+        compile: bool,
     ) -> Result<CodeTable, DictionaryError> {
         if let Some(path) = variant.override_path(self) {
             match variant.read_replacement(&self.id, path) {
                 Ok((_, table)) => return Ok(table),
+                Err(error) if compile => return Err(error.into()),
                 Err(error) => {
                     tracing::warn!(%error, path = %path.display(), "invalid single-code override; fallback to shipped table")
                 }
             }
+        }
+        if compile
+            && !self.bundled
+            && !yima_format::Container::is_qj(factory)
+            && let Some(parent) = factory.parent()
+        {
+            use crate::scheme_dict_cache::{content_fingerprint, managed::ManagedCache};
+
+            let cache = ManagedCache::new(parent, factory, "shape", &self.label);
+            let content = content_fingerprint(factory)?;
+            let open = |path: &std::path::Path| {
+                let table = CodeTable::from_path(path)?;
+                if table.is_empty() {
+                    return Err(DictionaryError::Corrupt("empty shape code table"));
+                }
+                Ok(table)
+            };
+            if let Some(table) = cache.load_current(content, open) {
+                return Ok(table);
+            }
+            return cache.publish(
+                content,
+                |stage| {
+                    let path = stage.join("shape.ym");
+                    open(factory)?.write_qj(&path, &yima_format::Metadata::default())?;
+                    if content_fingerprint(factory)? != content {
+                        return Err(DictionaryError::Corrupt("shape table changed during build"));
+                    }
+                    Ok(path)
+                },
+                open,
+            );
         }
         CodeTable::from_path(factory)
     }

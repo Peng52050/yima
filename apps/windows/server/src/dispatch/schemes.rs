@@ -54,6 +54,10 @@ impl Router {
     }
 
     fn reload_schemes_in(&mut self, config: &Config, user_dirs: Option<&yima_platform::UserDirs>) {
+        if let Some(reload) = &mut self.reload {
+            reload.scheme_sources = Default::default();
+            reload.applied_scheme_config = config.clone();
+        }
         let custom = user_dirs
             .cloned()
             .or_else(|| self.resolve_user_dirs())
@@ -141,11 +145,6 @@ impl Router {
             }
         }
 
-        if let Some(reload) = &mut self.reload {
-            reload.scheme_dict_sources.clear();
-            reload.scheme_dict_snapshot = None;
-            reload.scheme_dict_scan = None;
-        }
         // 应用 `schemes.toml` 中的 `dicts` 逐表独立增量缓存与方案级 `[scheme.overlay]` 覆盖
         let active_scheme_id = if config.general.scheme().is_on() {
             let trimmed = config.general.scheme.trim();
@@ -166,11 +165,6 @@ impl Router {
         {
             let dict_paths = m.resolve_dict_paths(&schemes_dir);
             if !dict_paths.is_empty() {
-                if let Some(reload) = &mut self.reload {
-                    reload.scheme_dict_sources.clone_from(&dict_paths);
-                    reload.scheme_dict_snapshot =
-                        Some(super::reload::fingerprint_scheme_dicts(&dict_paths));
-                }
                 let dict_dir = m
                     .resolve_path(&schemes_dir)
                     .filter(|path| path.is_dir())
@@ -197,6 +191,55 @@ impl Router {
             && let Some(overlay) = manifest.overlay_for(&code_id)
         {
             self.apply_scheme_overlay(config, overlay);
+        }
+    }
+
+    /// 后台源改动已经经过验证；这里仅在非组字状态安装，不再扫盘。
+    pub(super) fn apply_hot_scheme_sources(&mut self, ready: super::reload::PreparedSources) {
+        let was_shape_only = self.engine.uses_shape_only();
+        self.scheme_slot
+            .apply_prepared(&mut self.engine, ready.scheme);
+        self.engine.set_aux_codes(ready.aux);
+
+        let config = &ready.config;
+        let baseline = super::RouterConfig::from(config);
+        self.config.page_size = baseline.page_size;
+        self.config.quick_select = baseline.quick_select;
+        self.engine.set_aux_gather_key(
+            config.general.aux_code_gather_key(),
+            config.general.page_keys(),
+        );
+        let key = if ready.implicit_aux || !config.aux_code.separator.trim().is_empty() {
+            config.aux_code.separator_char()
+        } else {
+            config.general.aux_code_key()
+        };
+        self.engine
+            .set_aux_code_key(key, config.general.page_keys());
+        self.config.aux_code_key = self.engine.aux_code_key();
+        self.engine
+            .set_aux_enabled(ready.implicit_aux || config.aux_code.enabled);
+        self.engine.set_aux_alphabet(&config.aux_code.alphabet);
+        self.engine.set_aux_mode(if ready.implicit_aux {
+            yima_core::AuxCodeMode::Trigger
+        } else {
+            config.general.aux_code_mode()
+        });
+        if let Some(tables) = ready.extras {
+            let has_attached = !tables.is_empty();
+            self.engine.replace_scheme_extra_dictionaries(tables);
+            if let Some(reload) = &mut self.reload {
+                reload.scheme_dicts_active = has_attached;
+            }
+        }
+        if let Some(overlay) = ready.phonetic_overlay {
+            self.apply_scheme_overlay(config, &overlay);
+        }
+        if let Some(overlay) = ready.code_overlay {
+            self.apply_scheme_overlay(config, &overlay);
+        }
+        if was_shape_only != self.engine.uses_shape_only() {
+            self.sync_scheme_local_model();
         }
     }
 
@@ -454,6 +497,10 @@ impl Router {
             })
             .map_err(|error| tracing::warn!(%error, "Scheme switch could not be committed"))
             .ok()??;
+        if let Some(reload) = &mut self.reload {
+            reload.scheme_sources = Default::default();
+            reload.applied_scheme_config = new_cfg.clone();
+        }
         self.reset_composition();
         self.restore_scheme_baseline(&new_cfg, user_dirs);
         self.apply_prepared_scheme(&new_cfg, Some(&custom), prepared);

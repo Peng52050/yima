@@ -112,7 +112,16 @@ impl Source {
         if self.is_precompiled() {
             return Dictionary::open_qj(&self.source);
         }
-        let result = content_fingerprint(&self.source)
+        self.load_current()
+            .or_else(|error| self.last_valid().ok_or(error))
+    }
+
+    /// 整套方案后台热重载时不能将单个旧版回退视为构建成功。
+    pub fn load_current(&self) -> Result<Dictionary, DictionaryError> {
+        if self.is_precompiled() {
+            return open_nonempty(&self.source);
+        }
+        content_fingerprint(&self.source)
             .map_err(DictionaryError::from)
             .and_then(|content| {
                 if let Some((path, dict)) = self.managed().load_current(content, |path| {
@@ -123,8 +132,7 @@ impl Source {
                 } else {
                     self.build(content)
                 }
-            });
-        result.or_else(|error| self.last_valid().ok_or(error))
+            })
     }
 
     /// 手工重建严格报告当前版本错误；不将上版回退误报为重建成功。

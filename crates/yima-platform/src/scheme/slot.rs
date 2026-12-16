@@ -15,7 +15,11 @@ use crate::shuangpin_schemes::{self, ShuangpinSchemeEntry};
 use crate::{Config, DictionariesConfig, Scheme, scheme_label, scheme_name};
 
 /// 码表与各本形码词库的修改时间与长度：都没变就当没改。
-type Stamp = Vec<(Option<SystemTime>, u64)>;
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Stamp {
+    Metadata(Vec<(Option<SystemTime>, u64)>),
+    Content(Vec<Option<u64>>),
+}
 
 /// 当前装上的用户双拼方案与形码方案（含码表文件的指纹）；没选或没装上为 `None`。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -56,6 +60,35 @@ impl SchemeSlot {
         bundled: Option<&Path>,
         code_loaded: bool,
     ) -> PreparedScheme {
+        self.prepare_with_stamp(config, user_dir, bundled, code_loaded, false, stamp)
+    }
+
+    /// 背景热重载比较文件内容，不把等长、同时间戳的改写误判成未修改。
+    pub fn prepare_content(
+        &self,
+        config: &Config,
+        user_dir: Option<&Path>,
+        bundled: Option<&Path>,
+        code_loaded: bool,
+    ) -> PreparedScheme {
+        self.prepare_with_stamp(config, user_dir, bundled, code_loaded, true, |entry| {
+            Stamp::Content(
+                code_files(entry)
+                    .map(|path| crate::scheme_dict_cache::content_fingerprint(path).ok())
+                    .collect(),
+            )
+        })
+    }
+
+    fn prepare_with_stamp(
+        &self,
+        config: &Config,
+        user_dir: Option<&Path>,
+        bundled: Option<&Path>,
+        code_loaded: bool,
+        compile: bool,
+        stamp_files: impl FnOnce(&CodeSchemeEntry) -> Stamp,
+    ) -> PreparedScheme {
         let pinyin = config.general.scheme();
         let id = config.general.custom_shuangpin();
         let shuangpin = match (pinyin, id.as_deref()) {
@@ -76,15 +109,35 @@ impl SchemeSlot {
             if found.is_none() {
                 tracing::warn!(id, "code scheme unavailable, falling back to pinyin");
             }
-            found.map(|mut entry| {
+            found.and_then(|mut entry| {
+                if compile
+                    && let Some((old, _)) = &self.code
+                    && old.id == id
+                {
+                    // 损坏的同名自制方案不能让随包默认悄悄顶替正在使用的方案。
+                    if !old.bundled && entry.bundled {
+                        return None;
+                    }
+                    if let Some(root) = user_dir {
+                        let words_dir = code_schemes::user_words_dir(root);
+                        if old.words.iter().any(|path| {
+                            !entry.words.contains(path)
+                                && path.parent() == Some(words_dir.as_path())
+                                && path.is_file()
+                                && yima_dictionary::import::code_words_scheme(path).is_none()
+                        }) {
+                            return None;
+                        }
+                    }
+                }
                 entry
                     .words
                     .retain(|path| is_enabled(&config.dictionaries, path));
-                entry.with_rules(config.code_rules(&id))
+                Some(entry.with_rules(config.code_rules(&id)))
             })
         });
         let wanted = entry.map(|entry| {
-            let stamp = stamp(&entry);
+            let stamp = stamp_files(&entry);
             (entry, stamp)
         });
         if let (Some((entry, stamp)), Some((loaded, loaded_stamp))) = (&wanted, &self.code)
@@ -104,7 +157,11 @@ impl SchemeSlot {
             };
         }
         let mut code = None;
-        let loaded = wanted.and_then(|(entry, stamp)| match entry.load() {
+        let loaded = wanted.and_then(|(entry, stamp)| match if compile {
+            entry.load_compiled()
+        } else {
+            entry.load()
+        } {
             Ok(scheme) => {
                 tracing::info!(
                     id = %entry.id,
@@ -117,7 +174,7 @@ impl SchemeSlot {
                 Some((entry, stamp))
             }
             Err(error) => {
-                tracing::error!(%error, table = %entry.table.display(), "failed to load code table, falling back to pinyin");
+                tracing::error!(%error, table = %entry.table.display(), "failed to prepare code table");
                 None
             }
         });
@@ -203,6 +260,7 @@ fn same_table(a: &CodeSchemeEntry, b: &CodeSchemeEntry) -> bool {
     a.id == b.id
         && a.table == b.table
         && a.fixed3_table == b.fixed3_table
+        && a.missing_declared_fixed3 == b.missing_declared_fixed3
         && a.table_override == b.table_override
         && a.fixed3_override == b.fixed3_override
         && a.words == b.words
@@ -219,16 +277,22 @@ fn is_enabled(config: &DictionariesConfig, path: &Path) -> bool {
         .is_none_or(|stem| config.is_enabled(stem))
 }
 
-fn stamp(entry: &CodeSchemeEntry) -> Stamp {
+fn code_files(entry: &CodeSchemeEntry) -> impl Iterator<Item = &std::path::PathBuf> {
     std::iter::once(&entry.table)
         .chain(&entry.fixed3_table)
         .chain(&entry.table_override)
         .chain(&entry.fixed3_override)
         .chain(&entry.words)
-        .map(|path| {
-            std::fs::metadata(path).map_or((None, 0), |metadata| {
-                (metadata.modified().ok(), metadata.len())
+}
+
+fn stamp(entry: &CodeSchemeEntry) -> Stamp {
+    Stamp::Metadata(
+        code_files(entry)
+            .map(|path| {
+                std::fs::metadata(path).map_or((None, 0), |metadata| {
+                    (metadata.modified().ok(), metadata.len())
+                })
             })
-        })
-        .collect()
+            .collect(),
+    )
 }

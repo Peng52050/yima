@@ -54,6 +54,15 @@ impl AuxCodeSources {
     /// 按 `[aux_code] scheme` 挑一套装上；没有可用的、或那套读不了时为空（辅码不触发）。
     /// 返回列表是 Engine 的接口形状，壳这边至多一张。
     pub fn load(&self, config: &AuxCodeConfig) -> Vec<Arc<dyn AuxCodeLookup>> {
+        self.load_impl(config, false)
+    }
+
+    /// 热重载不以旧索引冒充已经成功编译的新源。
+    pub fn load_current(&self, config: &AuxCodeConfig) -> Vec<Arc<dyn AuxCodeLookup>> {
+        self.load_impl(config, true)
+    }
+
+    fn load_impl(&self, config: &AuxCodeConfig, strict: bool) -> Vec<Arc<dyn AuxCodeLookup>> {
         let options = self.options();
         let Some(id) = config.pick(options.iter().map(|(id, _)| id.as_str())) else {
             return Vec::new();
@@ -69,11 +78,11 @@ impl AuxCodeSources {
                 AuxCodeTable::open(path).map(|table| table.with_word_rules(stroke_word_rules()))
             }
             AuxSource::File(path) => AuxCodeTable::open(path),
-            AuxSource::Scheme(scheme) => {
-                load_scheme_table(scheme).map(|table| table.with_word_rules(scheme.words.clone()))
-            }
+            AuxSource::Scheme(scheme) => load_scheme_table_mode(scheme, strict)
+                .map(|table| table.with_word_rules(scheme.words.clone())),
         };
         match loaded {
+            Ok(table) if strict && table.is_empty() => Vec::new(),
             Ok(table) => {
                 tracing::info!(id, entries = table.len(), "辅码码表已加载");
                 vec![Arc::new(table)]
@@ -154,8 +163,9 @@ impl AuxCodeSources {
 }
 
 /// 用户方案的单字辅码索引独立于拼音词库与槽位。模式开关不更改缓存键。
-fn load_scheme_table(
+fn load_scheme_table_mode(
     scheme: &aux_schemes::AuxSchemeEntry,
+    strict: bool,
 ) -> Result<AuxCodeTable, yima_dictionary::DictionaryError> {
     if scheme.bundled
         || scheme
@@ -230,7 +240,7 @@ fn load_scheme_table(
                 table
             })
             .or_else(|error| {
-                owned_build
+                (owned_build && !strict)
                     .then(|| open_character_index(&legacy).ok())
                     .flatten()
                     .ok_or(error)
@@ -238,6 +248,7 @@ fn load_scheme_table(
     })();
     match compiled {
         Ok(table) => Ok(table),
+        Err(error) if strict => Err(error),
         Err(error) => {
             tracing::warn!(id = %scheme.id, %error, "Could not build character auxiliary index");
             if let Some(table) = cache

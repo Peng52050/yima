@@ -4,15 +4,22 @@ use std::fs::{self, File, FileTimes};
 use std::path::PathBuf;
 
 use yima_core::{
-    Engine, SYMBOLS_BIN_FILE, SYMBOLS_SHARED_DIR, SymbolFileIssueKind, compile_symbols_to_bin,
-    import_shared_symbols, restore_symbols_backup, symbol_file_issues, symbol_file_snapshot,
-    symbol_shortcut_conflicts,
+    Engine, PreparedSymbolGuide, SYMBOLS_BIN_FILE, SYMBOLS_SHARED_DIR, SharedSymbolRecompiler,
+    SymbolFileIssueKind, compile_symbols_to_bin, import_shared_symbols, restore_symbols_backup,
+    symbol_file_issues, symbol_file_snapshot, symbol_shortcut_conflicts,
 };
 use yima_dictionary::Dictionary;
 
 fn scratch(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("yima-symbol-{name}-{}", std::process::id()));
-    fs::create_dir_all(&path).unwrap();
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "yima-symbol-{name}-{}-{nonce:x}",
+        std::process::id()
+    ));
+    fs::create_dir(&path).unwrap();
     path
 }
 
@@ -260,5 +267,133 @@ fn shared_yaml_is_verbatim_and_txt_replacement_does_not_use_it_as_fallback() {
     engine.reload_symbols_dir(&root);
     assert_eq!(first_symbol(&mut engine, "/xx"), "old");
     assert_eq!(fs::read(&yaml).unwrap(), raw);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn watch_rebuilds_changed_content_at_identical_mtime_and_keeps_last_good() {
+    let root = scratch("symbol-content-watch");
+    let public = root.join(SYMBOLS_SHARED_DIR);
+    let input = root.join("source.yaml");
+    fs::write(&input, "'/xx': ['甲']\n").unwrap();
+    import_shared_symbols(&input, &root).unwrap();
+    let source = public.join("symbols.yaml");
+    let binary = public.join(SYMBOLS_BIN_FILE);
+    let backup = binary.with_extension("ymsym.previous");
+    let mut watch = SharedSymbolRecompiler::default();
+    let first = fs::read(&binary).unwrap();
+    assert!(!watch.refresh(&root).unwrap());
+    assert!(!backup.exists());
+
+    let metadata = fs::metadata(&source).unwrap();
+    fs::write(&source, "'/xx': ['乙']\n").unwrap();
+    File::options()
+        .write(true)
+        .open(&source)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(metadata.modified().unwrap()))
+        .unwrap();
+    assert_eq!(
+        fs::metadata(&source).unwrap().modified().unwrap(),
+        metadata.modified().unwrap()
+    );
+    assert_eq!(fs::metadata(&source).unwrap().len(), metadata.len());
+    let before = symbol_file_snapshot(&root);
+    assert!(watch.refresh(&root).unwrap());
+    assert_ne!(before, symbol_file_snapshot(&root));
+    assert_eq!(fs::read(&backup).unwrap(), first);
+    let dict = Dictionary::parse("你\tni\t100\n").unwrap();
+    let mut engine = Engine::new(dict).with_symbols_dir(&root);
+    assert_eq!(first_symbol(&mut engine, "/xx"), "乙");
+    let valid = fs::read(&binary).unwrap();
+
+    // 一条有效一条未写完，不得只编译第一条覆盖完整缓存。
+    fs::write(&source, "'/xx': ['丙']\n'/yy': ['半").unwrap();
+    assert!(watch.refresh(&root).is_err());
+    assert!(!watch.refresh(&root).unwrap());
+    assert!(!watch.refresh(&root).unwrap());
+    assert_eq!(fs::read(&binary).unwrap(), valid);
+    assert_eq!(fs::read(&backup).unwrap(), first);
+    engine.reload_symbols_dir(&root);
+    assert_eq!(first_symbol(&mut engine, "/xx"), "乙");
+
+    fs::write(&source, "'/xx': ['丙']\n'/yy': ['丁']\n").unwrap();
+    assert!(watch.refresh(&root).unwrap());
+    assert!(!watch.refresh(&root).unwrap());
+    engine.reload_symbols_dir(&root);
+    assert_eq!(first_symbol(&mut engine, "/yy"), "丁");
+    let bytes = fs::read(&binary).unwrap();
+    fs::remove_file(source).unwrap();
+    assert!(!watch.refresh(&root).unwrap());
+    assert_eq!(fs::read(&binary).unwrap(), bytes);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn watch_defers_while_import_lock_is_held_and_retries_after_release() {
+    let root = scratch("symbol-watch-lock");
+    let public = root.join(SYMBOLS_SHARED_DIR);
+    let input = root.join("source.yaml");
+    fs::write(&input, "'/xx': ['甲']\n").unwrap();
+    import_shared_symbols(&input, &root).unwrap();
+    let prior = fs::read(public.join(SYMBOLS_BIN_FILE)).unwrap();
+    let lock = File::options()
+        .read(true)
+        .write(true)
+        .open(public.join(".symbols.lock"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    fs::write(public.join("symbols.yaml"), "'/xx': ['新']\n").unwrap();
+    let mut watch = SharedSymbolRecompiler::default();
+    for _ in 0..4 {
+        assert_eq!(
+            watch.refresh(&root).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+    assert_eq!(fs::read(public.join(SYMBOLS_BIN_FILE)).unwrap(), prior);
+    drop(lock);
+    assert!(watch.refresh(&root).unwrap());
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn prepared_symbols_are_loaded_on_worker_and_swap_without_disk_or_trigger_changes() {
+    let root = scratch("prepared-guide");
+    fs::write(root.join("symbols.yaml"), "'/xx': ['符']\n").unwrap();
+    let dir = root.clone();
+    // Thread::spawn 的返回类型要求 PreparedSymbolGuide 为 Send。
+    let prepared = std::thread::spawn(move || PreparedSymbolGuide::load(&dir))
+        .join()
+        .unwrap();
+    fs::remove_dir_all(root).unwrap();
+    let dict = Dictionary::parse("你\tni\t100\n").unwrap();
+    let mut engine = Engine::new(dict);
+    engine.set_symbol_guide_key(Some(';'));
+    engine.apply_prepared_symbol_guide(prepared);
+    assert_eq!(engine.symbol_guide_key(), Some(';'));
+    assert_eq!(first_symbol(&mut engine, ";xx"), "符");
+}
+
+#[test]
+fn watcher_caps_retries_for_an_unchanged_source() {
+    let root = scratch("symbol-watch-bounded-retry");
+    let public = root.join(SYMBOLS_SHARED_DIR);
+    fs::create_dir_all(&public).unwrap();
+    let source = public.join("symbols.yaml");
+    let destination = public.join(SYMBOLS_BIN_FILE);
+    fs::create_dir(&destination).unwrap();
+    fs::write(&source, "'/xx': ['甲']\n").unwrap();
+    let mut watch = SharedSymbolRecompiler::default();
+    for _ in 0..3 {
+        assert!(watch.refresh(&root).is_err());
+    }
+    fs::remove_dir(&destination).unwrap();
+    assert!(!watch.refresh(&root).unwrap());
+    assert!(!destination.exists());
+    fs::write(&source, "'/xx': ['乙']\n").unwrap();
+    assert!(watch.refresh(&root).unwrap());
+    assert!(destination.is_file());
     fs::remove_dir_all(&root).unwrap();
 }

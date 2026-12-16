@@ -50,9 +50,9 @@ mod slash_symbols;
 mod symbol_files;
 pub use slash_symbols::SYMBOLS_BIN_FILE;
 pub use symbol_files::{
-    SYMBOLS_SHARED_DIR, SymbolFileIssue, SymbolFileIssueKind, SymbolFileSnapshot,
-    compile_symbols_to_bin, import_shared_symbols, restore_symbols_backup, symbol_file_issues,
-    symbol_file_snapshot, symbol_shortcut_conflicts,
+    PreparedSymbolGuide, SYMBOLS_SHARED_DIR, SharedSymbolRecompiler, SymbolFileIssue,
+    SymbolFileIssueKind, SymbolFileSnapshot, compile_symbols_to_bin, import_shared_symbols,
+    restore_symbols_backup, symbol_file_issues, symbol_file_snapshot, symbol_shortcut_conflicts,
 };
 mod spacing;
 mod statistics;

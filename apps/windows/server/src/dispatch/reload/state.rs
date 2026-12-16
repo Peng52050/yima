@@ -1,12 +1,11 @@
 //! 配置热加载记的状态。
 
 use std::path::PathBuf;
-use std::sync::{Arc, atomic::AtomicBool, mpsc};
+use std::sync::{Arc, Mutex, atomic::AtomicBool, mpsc};
 use std::time::{Instant, SystemTime};
 
 use yima_core::Language;
 use yima_dictionary::Dictionary;
-use yima_platform::code_schemes;
 use yima_platform::code_tables::AuxCodeSources;
 use yima_platform::{
     AuxCodeConfig, DictionariesConfig, UpdateConfig, UserDirs, WebDavConfig, extra_dictionaries,
@@ -32,9 +31,10 @@ pub struct DataDirs {
 }
 
 type SymbolFiles = Option<yima_core::SymbolFileSnapshot>;
+pub(super) type SymbolProbe = (SymbolFiles, Option<yima_core::PreparedSymbolGuide>);
 
 impl DataDirs {
-    /// 符号表在 schemes 根下，辅码扫描只遍历各方案子目录。
+    /// 观察共用目录和旧位置；读取与摘要计算由后台线程执行。
     pub(super) fn symbol_snapshot(&self) -> SymbolFiles {
         let user = self.user.as_ref()?;
         Some(yima_core::symbol_file_snapshot(
@@ -63,31 +63,13 @@ impl DataDirs {
     }
 
     /// 附加词库：导入的与下载的。
-    fn extra_dict_dirs(&self) -> Vec<PathBuf> {
+    pub(super) fn extra_dict_dirs(&self) -> Vec<PathBuf> {
         self.user
             .as_ref()
             .map(UserDirs::extra_dict_dirs)
             .into_iter()
             .flatten()
             .collect()
-    }
-
-    /// 用户 `codes/` 与 `schemes/` 的逐文件快照（路径、mtime、长度）。启动与热加载轮询共用。
-    pub(super) fn code_snapshot(&self) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
-        self.aux_sources().snapshot()
-    }
-
-    /// 用户 `custom\code_dicts\`（导入的五笔词库）的同一份快照；没有用户目录为空。
-    pub(super) fn code_word_snapshot(&self) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
-        self.user
-            .as_ref()
-            .map(|user| {
-                let root = user.custom();
-                let mut files = code_schemes::words_snapshot(&code_schemes::user_words_dir(&root));
-                files.extend(code_schemes::single_table_snapshot(&root));
-                files
-            })
-            .unwrap_or_default()
     }
 
     /// `downloads\glossaries\`（设置页下载的释义表）的同一份快照；没有用户目录为空。
@@ -120,21 +102,20 @@ pub(crate) struct ConfigReload {
     /// 随包与用户数据目录。
     pub(in crate::dispatch) dirs: DataDirs,
 
-    /// 上次看到的码表文件快照（逐文件 mtime + 长度）：设置页刚导入一张表、或手工拷进半个
-    /// `.qj` 后补全，都靠它即时生效。
-    pub(super) code_files: Vec<(PathBuf, Option<SystemTime>, u64)>,
-
     pub(super) symbol_files: SymbolFiles,
 
-    /// A single read of the symbol files is allowed in flight.
-    pub(super) symbol_probe: Option<mpsc::Receiver<SymbolFiles>>,
+    /// 符号重编只在后台线程使用；跨轮询保留已判定的 YAML 内容。
+    pub(super) symbol_recompiler: Arc<Mutex<yima_core::SharedSymbolRecompiler>>,
+
+    pub(super) symbol_probe: Option<mpsc::Receiver<SymbolProbe>>,
 
     /// 上次看到的形码词库快照：变了就按当前配置重装形码方案。
     pub(super) shortcode_scope: String,
 
     pub(super) shortcode_stamp: Option<yima_core::ShortcodeStamp>,
 
-    pub(super) code_word_files: Vec<(PathBuf, Option<SystemTime>, u64)>,
+    pub(in crate::dispatch) scheme_sources: super::SchemeSources,
+    pub(in crate::dispatch) applied_scheme_config: yima_platform::Config,
 
     /// 上次看到的 mtime。
     pub(super) last_mtime: Option<SystemTime>,
@@ -170,10 +151,6 @@ pub(crate) struct ConfigReload {
 
     /// 当前是否挂载了方案级 `dicts` 附加词库：切换方案或配置改动时用于还原基础附加词库。
     pub(in crate::dispatch) scheme_dicts_active: bool,
-    pub(in crate::dispatch) scheme_dict_sources: Vec<PathBuf>,
-    pub(in crate::dispatch) scheme_dict_snapshot: Option<Vec<Option<u64>>>,
-    pub(in crate::dispatch) scheme_dict_scan: Option<std::sync::mpsc::Receiver<Vec<Option<u64>>>>,
-    pub(super) last_scheme_dict_scan: Instant,
 }
 
 impl ConfigReload {

@@ -1,7 +1,7 @@
 //! 用户符号表的检查、上一个有效版本与热加载快照。
 
 use std::collections::hash_map::DefaultHasher;
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::hash::Hasher;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -12,6 +12,10 @@ const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const YAML_FILE: &str = "symbols.yaml";
 const YAML_BACKUP: &str = "symbols.yaml.previous";
 const PUNCTUATION_YAML: &str = "punctuation.yaml";
+const SYMBOLS_LOCK: &str = ".symbols.lock";
+
+mod watch;
+pub use watch::SharedSymbolRecompiler;
 /// 方案共用的本地符号目录，不是网络共享。
 pub const SYMBOLS_SHARED_DIR: &str = "public";
 const BACKUP_EXT: &str = "ymsym.previous";
@@ -32,6 +36,24 @@ pub struct SymbolFileIssue {
 /// 文件缺失、可读内容摘要和读取失败分别记录；不依赖修改时间或长度。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SymbolFileSnapshot([Option<Result<u64, io::ErrorKind>>; 6]);
+
+/// 在后台选取、验证并加载后可直接交给输入线程的符号表。
+pub struct PreparedSymbolGuide(SymbolGuide);
+
+impl PreparedSymbolGuide {
+    pub fn load(schemes_dir: &Path) -> Self {
+        Self(load_dir(schemes_dir))
+    }
+}
+
+impl super::Engine {
+    /// 只切换已经加载的表，保留当前快捷键；不访问文件系统。
+    pub fn apply_prepared_symbol_guide(&mut self, next: PreparedSymbolGuide) {
+        let trigger = self.symbol_guide.trigger();
+        self.symbol_guide = next.0;
+        self.symbol_guide.set_trigger(trigger);
+    }
+}
 
 fn open(path: &Path) -> io::Result<File> {
     let metadata = std::fs::metadata(path)?;
@@ -278,6 +300,22 @@ fn shared_write_directory(dir: &Path) -> io::Result<PathBuf> {
     Ok(shared)
 }
 
+/// 导入、恢复和后台重编共用一个跨进程锁；文件保留以避免移除后锁到不同 inode。
+fn lock_shared_symbols(shared: &Path) -> io::Result<File> {
+    std::fs::create_dir_all(shared)?;
+    check_type(shared, true)?;
+    let path = shared.join(SYMBOLS_LOCK);
+    check_type(&path, false)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    file.try_lock()?;
+    Ok(file)
+}
+
 fn check_type(path: &Path, expect_dir: bool) -> io::Result<()> {
     let meta = match std::fs::symlink_metadata(path) {
         Ok(meta) => meta,
@@ -361,6 +399,7 @@ pub fn import_shared_symbols(src: &Path, schemes_dir: &Path) -> io::Result<usize
     let bytes = guide.encode_bin()?;
     check_size(&bytes)?;
     let shared = shared_write_directory(schemes_dir)?;
+    let _lock = lock_shared_symbols(&shared)?;
     let [_, _, backup] = paths(&shared);
     if let Some(previous) = load_custom(schemes_dir) {
         let prior = previous.encode_bin()?;
@@ -384,6 +423,7 @@ fn matches_binary(yaml: &[u8], bin: &[u8]) -> bool {
 /// 恢复共用表。不把与目标二进制不匹配的 YAML 留作活动源，旧位置不动。
 pub fn restore_symbols_backup(dir: &Path) -> io::Result<()> {
     let shared = shared_write_directory(dir)?;
+    let _lock = lock_shared_symbols(&shared)?;
     let [_, yaml, backup] = paths(&shared);
     let bytes = match read(&backup) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => read(&paths(dir)[2])?,

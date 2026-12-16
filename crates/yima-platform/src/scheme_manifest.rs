@@ -3,6 +3,7 @@
 //! 通过 `[[scheme]]` 将稳定 `id` 映射到 `user/schemes/<path>`，统一指定中文显示名、类型、显隐与排序；
 //! 未登记在清单中的目录/单文件仍由自动扫描兜底发现，兼顾零门槛与高可控。
 
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
@@ -11,6 +12,9 @@ use crate::code_schemes::is_valid_id;
 
 /// 清单文件名，位于 `user/schemes/schemes.toml`。
 pub const MANIFEST_FILE: &str = "schemes.toml";
+
+const PUBLIC_DIR: &str = "public";
+const MAX_DEFAULTS_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct SchemeManifest {
@@ -55,6 +59,13 @@ pub struct ManifestScheme {
     #[serde(default)]
     pub keymap: String,
 
+    /// 显式引用方案目录下的 `public/<name>.toml`；不扫描其他公用文件。
+    #[serde(default)]
+    pub defaults: Option<String>,
+
+    #[serde(skip)]
+    invalid_defaults: bool,
+
     /// 方案级参数覆盖（借鉴小小 `overlay=`）：切到本方案时自动覆盖全局参数，切离时自动还原。
     #[serde(default)]
     pub overlay: Option<SchemeOverlay>,
@@ -71,6 +82,103 @@ pub struct SchemeOverlay {
     pub select_third: Option<String>,
     pub auto_commit: Option<bool>,
     pub top: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SharedDefaults {
+    overlay: SharedTuning,
+}
+
+/// 只共享通用手感选项；顶功、自动上屏与其他方案规则仍归单个方案。
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SharedTuning {
+    page_size: Option<usize>,
+    aux_code_key: Option<String>,
+    aux_code_gather_key: Option<String>,
+    aux_alphabet: Option<String>,
+    select_second: Option<String>,
+    select_third: Option<String>,
+}
+
+impl From<SharedTuning> for SchemeOverlay {
+    fn from(tuning: SharedTuning) -> Self {
+        Self {
+            page_size: tuning.page_size,
+            aux_code_key: tuning.aux_code_key,
+            aux_code_gather_key: tuning.aux_code_gather_key,
+            aux_alphabet: tuning.aux_alphabet,
+            select_second: tuning.select_second,
+            select_third: tuning.select_third,
+            ..Self::default()
+        }
+    }
+}
+
+impl SchemeOverlay {
+    fn over(self, base: Self) -> Self {
+        Self {
+            page_size: self.page_size.or(base.page_size),
+            aux_code_key: self.aux_code_key.or(base.aux_code_key),
+            aux_code_gather_key: self.aux_code_gather_key.or(base.aux_code_gather_key),
+            aux_alphabet: self.aux_alphabet.or(base.aux_alphabet),
+            select_second: self.select_second.or(base.select_second),
+            select_third: self.select_third.or(base.select_third),
+            auto_commit: self.auto_commit.or(base.auto_commit),
+            top: self.top.or(base.top),
+        }
+    }
+}
+
+fn not_a_link(path: &Path) -> io::Result<std::fs::Metadata> {
+    let meta = std::fs::symlink_metadata(path)?;
+    #[cfg(windows)]
+    let linked = {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x400 != 0
+    };
+    #[cfg(not(windows))]
+    let linked = meta.file_type().is_symlink();
+    if linked {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "linked preset path",
+        ));
+    }
+    Ok(meta)
+}
+
+fn read_shared_defaults(path: &Path) -> io::Result<SchemeOverlay> {
+    not_a_link(path.parent().expect("preset is inside public"))?;
+    if !not_a_link(path)?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a preset file",
+        ));
+    }
+    let mut text = String::new();
+    std::fs::File::open(path)?
+        .take(MAX_DEFAULTS_BYTES + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_DEFAULTS_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "preset too large",
+        ));
+    }
+    let preset: SharedDefaults = toml::from_str(&text).map_err(io::Error::other)?;
+    if preset
+        .overlay
+        .page_size
+        .is_some_and(|size| !(2..=crate::MAX_PAGE_SIZE).contains(&size))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "preset page_size out of range",
+        ));
+    }
+    Ok(preset.overlay.into())
 }
 
 fn default_true() -> bool {
@@ -99,6 +207,48 @@ impl ManifestScheme {
             return None;
         }
         Some(schemes_dir.join(rel_path))
+    }
+
+    /// 返回经过路径约束的公用模板引用；允许文件缺失，以便后台检查后续创建。
+    pub fn resolve_defaults_path(&self, schemes_dir: &Path) -> Option<PathBuf> {
+        let mut components = Path::new(self.defaults.as_deref()?.trim()).components();
+        let (Some(Component::Normal(dir)), Some(Component::Normal(name)), None) =
+            (components.next(), components.next(), components.next())
+        else {
+            return None;
+        };
+        if dir != PUBLIC_DIR
+            || !Path::new(name)
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
+            || name
+                .to_str()?
+                .chars()
+                .any(|c| "/\\:<>|?*\"".contains(c) || c.is_control())
+        {
+            return None;
+        }
+        Some(schemes_dir.join(PUBLIC_DIR).join(name))
+    }
+
+    fn apply_defaults(&mut self, schemes_dir: &Path) {
+        if self.defaults.is_none() {
+            return;
+        }
+        match self
+            .resolve_defaults_path(schemes_dir)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid preset path"))
+            .and_then(|path| read_shared_defaults(&path))
+        {
+            Ok(defaults) => {
+                self.overlay = Some(self.overlay.take().unwrap_or_default().over(defaults))
+            }
+            Err(error) => {
+                self.invalid_defaults = true;
+                tracing::debug!(id = %self.id, %error, "shared scheme preset was not loaded");
+            }
+        }
     }
 
     pub fn matches_kind(&self, expected: &str) -> bool {
@@ -162,22 +312,41 @@ impl ManifestScheme {
 }
 
 impl SchemeManifest {
+    /// 热重载必须区分清单不存在与文件损坏，后者不能替换现行方案。
+    pub fn load_checked(schemes_dir: &Path) -> std::io::Result<Self> {
+        let path = schemes_dir.join(MANIFEST_FILE);
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Self::default());
+            }
+            Err(error) => return Err(error),
+        };
+        let mut manifest: Self = toml::from_str(&text).map_err(std::io::Error::other)?;
+        manifest.schemes.retain(|item| is_valid_id(item.id.trim()));
+        for entry in &mut manifest.schemes {
+            entry.apply_defaults(schemes_dir);
+        }
+        Ok(manifest)
+    }
+
     /// 读取 `schemes_dir/schemes.toml`；不存在或解析失败时返回空清单并记告警，不影响自动扫描。
     pub fn load(schemes_dir: &Path) -> Self {
-        let path = schemes_dir.join(MANIFEST_FILE);
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            return Self::default();
-        };
-        match toml::from_str::<Self>(&text) {
-            Ok(mut manifest) => {
-                manifest.schemes.retain(|s| is_valid_id(s.id.trim()));
-                manifest
-            }
+        match Self::load_checked(schemes_dir) {
+            Ok(manifest) => manifest,
             Err(error) => {
-                tracing::warn!(file = %path.display(), %error, "schemes.toml 解析失败，退回自动扫描");
+                tracing::warn!(file = %schemes_dir.join(MANIFEST_FILE).display(), %error, "schemes.toml 解析失败，退回自动扫描");
                 Self::default()
             }
         }
+    }
+
+    /// 热重载只验证当前方案引用的模板；别的方案模板坏了不牵连当前方案。
+    pub fn defaults_valid_for(&self, id: &str) -> bool {
+        self.schemes
+            .iter()
+            .find(|entry| entry.id.trim() == id)
+            .is_none_or(|entry| !entry.invalid_defaults)
     }
 
     /// 查找针对指定 `id`（或 `kind` 匹配）的清单条目。
@@ -225,6 +394,77 @@ impl SchemeManifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_defaults_are_explicit_and_inline_overlay_wins() {
+        let dir = crate::test_support::Scratch::new("scheme-public-defaults");
+        let root = &dir.0;
+        std::fs::create_dir(root.join("public")).unwrap();
+        std::fs::write(
+            root.join("public/common.toml"),
+            "[overlay]\npage_size = 5\nselect_second = \"[\"\naux_code_key = \";\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("public/unused.toml"),
+            "[overlay]\npage_size = 8\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(MANIFEST_FILE),
+            r#"
+[[scheme]]
+id = "active"
+defaults = "public/common.toml"
+[scheme.overlay]
+page_size = 7
+top = false
+aux_code_key = ""
+
+[[scheme]]
+id = "inherited"
+defaults = "public/common.toml"
+
+[[scheme]]
+id = "untouched"
+
+[[scheme]]
+id = "bad-path"
+defaults = "public/../config.toml"
+[scheme.overlay]
+page_size = 6
+"#,
+        )
+        .unwrap();
+
+        let manifest = SchemeManifest::load_checked(root).unwrap();
+        let active = manifest.overlay_for("active").unwrap();
+        assert_eq!(active.page_size, Some(7));
+        assert_eq!(active.top, Some(false));
+        assert_eq!(active.aux_code_key.as_deref(), Some(""));
+        let inherited = manifest.overlay_for("inherited").unwrap();
+        assert_eq!(inherited.page_size, Some(5));
+        assert_eq!(inherited.aux_code_key.as_deref(), Some(";"));
+        assert!(manifest.overlay_for("untouched").is_none());
+        assert_eq!(manifest.overlay_for("bad-path").unwrap().page_size, Some(6));
+        assert!(manifest.defaults_valid_for("active"));
+        assert!(!manifest.defaults_valid_for("bad-path"));
+        assert_eq!(
+            manifest.schemes[0].resolve_defaults_path(root),
+            Some(root.join("public/common.toml"))
+        );
+
+        std::fs::write(
+            root.join("public/common.toml"),
+            "[general]\napi_key = \"unused\"\n",
+        )
+        .unwrap();
+        let invalid = SchemeManifest::load_checked(root).unwrap();
+        assert!(!invalid.defaults_valid_for("active"));
+        assert!(invalid.defaults_valid_for("untouched"));
+        assert_eq!(invalid.overlay_for("active").unwrap().page_size, Some(7));
+        assert!(invalid.overlay_for("inherited").is_none());
+    }
 
     #[test]
     fn manifest_maps_folder_overrides_chinese_name_order_and_visibility() {

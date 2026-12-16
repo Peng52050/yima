@@ -1,6 +1,8 @@
 //! 配置热加载：空闲时看 `config.toml` 的 mtime，改了就重读并应用（与 macOS 壳对齐）。
 //! 便宜的设置无条件重设；云联想 / 释义表按配置变化重建，附加词库也检查文件增删与更新。热加载状态在 [`ConfigReload`]。
 
+mod scheme_sources;
+pub(in crate::dispatch) use scheme_sources::{PreparedSources, SchemeSources};
 mod state;
 
 #[cfg(test)]
@@ -73,49 +75,6 @@ fn swap_translator(
     }
 }
 
-pub(in crate::dispatch) fn fingerprint_scheme_dicts(paths: &[PathBuf]) -> Vec<Option<u64>> {
-    paths
-        .iter()
-        .map(|path| yima_platform::scheme_dict_cache::content_fingerprint(path).ok())
-        .collect()
-}
-
-fn poll_scheme_dicts(reload: &mut ConfigReload) -> bool {
-    if reload.scheme_dict_sources.is_empty() {
-        return false;
-    }
-    if let Some(pending) = reload.scheme_dict_scan.as_ref() {
-        return match pending.try_recv() {
-            Ok(snapshot) => {
-                reload.scheme_dict_scan = None;
-                let changed = reload.scheme_dict_snapshot.as_ref() != Some(&snapshot);
-                reload.scheme_dict_snapshot = Some(snapshot);
-                changed
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => false,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                reload.scheme_dict_scan = None;
-                false
-            }
-        };
-    }
-    if reload.last_scheme_dict_scan.elapsed() >= std::time::Duration::from_secs(5) {
-        reload.last_scheme_dict_scan = Instant::now();
-        let paths = reload.scheme_dict_sources.clone();
-        let (send, receive) = std::sync::mpsc::channel();
-        if std::thread::Builder::new()
-            .name("yima-scheme-dictionary-scan".to_owned())
-            .spawn(move || {
-                let _ = send.send(fingerprint_scheme_dicts(&paths));
-            })
-            .is_ok()
-        {
-            reload.scheme_dict_scan = Some(receive);
-        }
-    }
-    false
-}
-
 impl Router {
     /// 检查更新查到了要提示的新版本（开关关着、本地开发包都不算）。
     pub(super) fn update_available(&self) -> bool {
@@ -145,9 +104,6 @@ impl Router {
         dirs: DataDirs,
     ) {
         let last_mtime = mtime(&config_path);
-        let code_files = dirs.code_snapshot();
-        let symbol_files = dirs.symbol_snapshot();
-        let code_word_files = dirs.code_word_snapshot();
         let dictionary_files = dirs.dict_snapshot();
         let glossary_files = dirs.glossary_snapshot();
         let updates = dirs.user.as_ref().map(|user| {
@@ -170,12 +126,11 @@ impl Router {
             last_check: Instant::now(),
             root,
             dirs,
-            code_files,
-            symbol_files,
+            symbol_files: None,
+            symbol_recompiler: Default::default(),
             symbol_probe: None,
             shortcode_scope,
             shortcode_stamp,
-            code_word_files,
             last_mtime,
             applied_predict: config.predict.clone(),
             applied_dictionaries: config.dictionaries.clone(),
@@ -189,10 +144,8 @@ impl Router {
             last_webdav_sync: Instant::now(),
             webdav_busy: Arc::new(AtomicBool::new(false)),
             scheme_dicts_active: config.general.custom_shuangpin().is_some(),
-            scheme_dict_sources: Vec::new(),
-            scheme_dict_snapshot: None,
-            scheme_dict_scan: None,
-            last_scheme_dict_scan: Instant::now(),
+            scheme_sources: SchemeSources::default(),
+            applied_scheme_config: config.clone(),
         });
     }
 
@@ -211,13 +164,11 @@ impl Router {
         if self.engine.composition().is_empty() && reload.dirs.user.is_some() {
             if let Some(probe) = &reload.symbol_probe {
                 match probe.try_recv() {
-                    Ok(current) => {
+                    Ok((current, prepared)) => {
                         reload.symbol_probe = None;
-                        if current != reload.symbol_files {
-                            if let Some(user) = &reload.dirs.user {
-                                self.engine.reload_symbols_dir(&user.root().join("schemes"));
-                            }
-                            reload.symbol_files = current;
+                        reload.symbol_files = current;
+                        if let Some(prepared) = prepared {
+                            self.engine.apply_prepared_symbol_guide(prepared);
                         }
                     }
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -228,11 +179,37 @@ impl Router {
             }
             if reload.symbol_probe.is_none() {
                 let dirs = reload.dirs.clone();
+                let previous = reload.symbol_files.clone();
+                let recompiler = Arc::clone(&reload.symbol_recompiler);
                 let (sender, receiver) = std::sync::mpsc::channel();
                 if std::thread::Builder::new()
                     .name("yima-symbol-files".into())
                     .spawn(move || {
-                        let _ = sender.send(dirs.symbol_snapshot());
+                        let Some(user) = &dirs.user else { return };
+                        let schemes = user.root().join("schemes");
+                        let refresh = recompiler
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .refresh(&schemes);
+                        if refresh.as_ref().is_err_and(|error| {
+                            error.kind() == std::io::ErrorKind::WouldBlock
+                        }) {
+                            // 正在保存 YAML 与二进制，不观察半次写入，也不记作已处理。
+                            let _ = sender.send((previous, None));
+                            return;
+                        }
+                        let current = dirs.symbol_snapshot();
+                        let prepared = match refresh {
+                            Ok(rebuilt) if rebuilt || current != previous => {
+                                Some(yima_core::PreparedSymbolGuide::load(&schemes))
+                            }
+                            Ok(_) => None,
+                            Err(error) => {
+                                tracing::debug!(%error, "Shared symbol refresh failed; keeping the current table");
+                                None
+                            }
+                        };
+                        let _ = sender.send((current, prepared));
                     })
                     .is_ok()
                 {
@@ -318,31 +295,13 @@ impl Router {
         let Some(reload) = &mut self.reload else {
             return;
         };
-        let scheme_dicts_changed =
-            self.engine.composition().is_empty() && poll_scheme_dicts(reload);
         let config_changed = {
             let current = mtime(&reload.config_path);
             let changed = current != reload.last_mtime;
             reload.last_mtime = current;
             changed
         };
-        // 用户 `codes/` 或 `schemes/` 下的文件增删或更新（设置页刚导入 / 移除一张码表、改了辅码方案）：不必等配置改动，下一拍就生效
-        let codes_changed = {
-            let current = reload.dirs.code_snapshot();
-            let changed = current != reload.code_files;
-            reload.code_files = current;
-            changed
-        };
-        let words_changed = self.engine.composition().is_empty() && {
-            let current = reload.dirs.code_word_snapshot();
-            let changed = current != reload.code_word_files;
-            reload.code_word_files = current;
-            changed
-        };
         let path = reload.config_path.clone();
-        if codes_changed {
-            self.reload_aux_codes();
-        }
         self.reload_model_if_files_changed();
         let shortcodes_changed = !config_changed
             && self.engine.composition().is_empty()
@@ -371,20 +330,7 @@ impl Router {
             {
                 config.apply_shortcodes(&mut self.engine, &user.custom());
             }
-            if (words_changed || codes_changed || scheme_dicts_changed)
-                && let Ok(config) = Config::load(&path)
-            {
-                if let Some(reload) = &mut self.reload
-                    && reload.scheme_dicts_active
-                {
-                    let base = reload.load_dictionaries();
-                    reload.scheme_dicts_active = false;
-                    self.engine.set_extra_dictionaries(base);
-                }
-                self.reload_schemes(&config);
-                self.apply_custom_rime_aux(&config);
-                self.apply_reverse_tables(&config);
-            }
+            self.poll_scheme_sources();
             return;
         }
         match Config::load(&path) {
@@ -517,7 +463,6 @@ impl Router {
         if let Some(reload) = &self.reload
             && let Some(user) = &reload.dirs.user
         {
-            self.engine.reload_symbols_dir(&user.root().join("schemes"));
             self.engine.reload_tips_dir(&user.root().join("schemes"));
         }
         self.engine.set_tips_enabled(config.super_tips.enabled);
@@ -608,9 +553,6 @@ impl Router {
             return;
         };
         let tables = reload.dirs.aux_sources().load(&reload.applied_aux_code);
-        if let Some(reload) = &mut self.reload {
-            reload.code_files = reload.dirs.code_snapshot();
-        }
         tracing::info!(count = tables.len(), "辅码码表已重装");
         self.engine.set_aux_codes(tables);
     }
