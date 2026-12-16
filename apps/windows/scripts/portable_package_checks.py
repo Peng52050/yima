@@ -44,9 +44,16 @@ class PortablePackageChecks(unittest.TestCase):
                      "LICENSE", "crates/bamboo-slip/LICENSE.md", "crates/bamboo-slip-i18n/LICENSE.md",
                      "crates/yima-render/LICENSE.md"):
             self.write(path)
+        catalog = []
         for scheme in ("yima", "yima_yi", "yima_easy", "yima_easy_fixed3"):
-            self.write(f"data/schemes/{scheme}/scheme.toml")
+            fields = f'id = "{scheme}"\ntype = "code"\n'
+            catalog.append("[[scheme]]\n" + fields)
+            descriptor = fields + 'table = "table.tsv"\n'
+            if scheme == "yima_yi":
+                descriptor += 'fixed3_table = "table-fixed3.tsv"\n'
+            self.write(f"data/schemes/{scheme}/scheme.toml", descriptor.encode())
             self.write(f"data/schemes/{scheme}/table.tsv")
+        self.write("data/schemes/schemes.toml", "".join(catalog).encode())
         self.write("data/schemes/yima_yi/table-fixed3.tsv")
         self.addCleanup(patch.stopall)
         patch.multiple(portable, ROOT=self.root, RELEASE=self.rel).start()
@@ -70,6 +77,30 @@ class PortablePackageChecks(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             portable.package("0.2.1", self.bins, self.output)
         self.assertEqual(portable.sha256(archive_path), digest)
+
+    def test_scheme_catalog_drives_the_portable_payload(self):
+        self.write("data/schemes/yima/cache.tmp")
+        p = self.root / "data/schemes/yima/scheme.toml"
+        p.write_text(p.read_text().replace("table.tsv", "shipped.tsv"))
+        self.write("data/schemes/yima/shipped.tsv", b"specified by descriptor")
+        packed = portable.package("0.2.1", self.bins, self.output, unsigned_qa=True)
+        with ZipFile(packed) as archive:
+            prefix = "data/generated/schemes/"
+            self.assertIn(prefix + "schemes.toml", archive.namelist())
+            self.assertEqual(archive.read(prefix + "yima/shipped.tsv"), b"specified by descriptor")
+            self.assertNotIn(prefix + "yima/table.tsv", archive.namelist())
+            self.assertNotIn(prefix + "yima/cache.tmp", archive.namelist())
+
+    def test_scheme_catalog_rejects_wrong_id_and_undeclared_scheme(self):
+        schemes = self.root / "data/schemes"
+        self.write("data/schemes/extra/scheme.toml")
+        with self.assertRaisesRegex(ValueError, "目录.*不一致"):
+            portable.bundled_scheme_files(schemes)
+        (schemes / "extra/scheme.toml").unlink()
+        p = schemes / "yima/scheme.toml"
+        p.write_text(p.read_text().replace('id = "yima"', 'id = "wrong"'))
+        with self.assertRaisesRegex(ValueError, "配置须匹配"):
+            portable.bundled_scheme_files(schemes)
 
     def test_unsigned_qa_cannot_be_confused_with_release(self):
         candidate = portable.package("0.2.1", self.bins, self.output, unsigned_qa=True)

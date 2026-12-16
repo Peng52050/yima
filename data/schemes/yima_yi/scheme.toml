@@ -1,7 +1,8 @@
-# 奕码（三码定长 / 四二顶）默认方案配置 — 挂载对应码表文件后开箱即用
 id = "yima_yi"
 name = "奕码"
 type = "code"
+table = "table.tsv"
+description = "奕码四二顶与三码定长共用配置，分别使用各自的单字码表。"
 toggle_ding_mode = true
 fixed3_table = "table-fixed3.tsv"
 ding_category = "hybrid"

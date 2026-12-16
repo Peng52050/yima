@@ -1,7 +1,8 @@
-# 易码（三定）默认方案配置 — 挂载对应码表文件后开箱即用
 id = "yima_easy_fixed3"
 name = "易码（三定）"
 type = "code"
+table = "table.tsv"
+description = "易码三码定长单字方案；使用独立码表。"
 ding_category = "hybrid"
 mode = "fixed_3"
 ding_major_keys = "bcdfghjklmnpqrstwxyz"

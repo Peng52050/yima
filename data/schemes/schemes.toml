@@ -1,0 +1,21 @@
+# 随包形码目录：只登记稳定 id、类型、目录（默认同 id）和显示顺序。
+# 名称、码表和按键规则在各目录的 scheme.toml 中定义。
+[[scheme]]
+id = "yima"
+type = "code"
+order = 10
+
+[[scheme]]
+id = "yima_easy"
+type = "code"
+order = 20
+
+[[scheme]]
+id = "yima_easy_fixed3"
+type = "code"
+order = 30
+
+[[scheme]]
+id = "yima_yi"
+type = "code"
+order = 40

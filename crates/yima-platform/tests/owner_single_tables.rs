@@ -301,3 +301,28 @@ fn owner_v20_does_not_commit_a_unique_four_key_prefix_of_a_longer_code() {
     assert_eq!(long_codes, 2238);
     assert_eq!(long_mappings, 2384);
 }
+
+#[test]
+fn shipped_catalog_orders_defaults_but_user_manifest_can_rename_and_hide() {
+    let root = shipped();
+    let ids = code_schemes::list(None, Some(&root))
+        .into_iter()
+        .map(|entry| entry.id)
+        .collect::<Vec<_>>();
+    assert_eq!(ids, ["yima", "yima_easy", "yima_easy_fixed3", "yima_yi"]);
+
+    let scratch = Scratch::new("owner-schemes-catalog");
+    let schemes = scratch.0.join("schemes");
+    fs::create_dir(&schemes).unwrap();
+    fs::write(
+        schemes.join("schemes.toml"),
+        "[[scheme]]\nid = \"yima_yi\"\nname = \"我的奕码\"\n\n[[scheme]]\nid = \"yima_easy\"\nvisible = false\n",
+    )
+    .unwrap();
+    let entries = code_schemes::list(Some(&scratch.0), Some(&root));
+    assert_eq!(
+        (entries[0].id.as_str(), entries[0].label.as_str()),
+        ("yima_yi", "我的奕码")
+    );
+    assert!(entries.iter().all(|entry| entry.id != "yima_easy"));
+}

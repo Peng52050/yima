@@ -114,6 +114,8 @@ if [[ "$SAMPLE_DATA" == 0 ]]; then
     mkdir -p "$(dirname "$APP/Contents/Resources/$installed")"
     cp "data/generated/$installed" "$APP/Contents/Resources/$installed"
   done < <(grep -v '^#' tools/release/dicts.lock)
+  mkdir -p "$APP/Contents/Resources/schemes"
+  cp data/schemes/schemes.toml "$APP/Contents/Resources/schemes/"
   for scheme in yima yima_easy yima_easy_fixed3 yima_yi; do
     dir="$APP/Contents/Resources/schemes/$scheme"
     mkdir -p "$dir"

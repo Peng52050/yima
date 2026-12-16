@@ -117,6 +117,7 @@ Source: "{#Repo}\data\generated\dicts\general.qj";       DestDir: "{app}\data\ge
 ; 随包形码方案（五笔），Server 的 `dispatch::find_bundled_schemes` 在 data\generated\schemes 找
 Source: "{#Repo}\data\generated\schemes\wubi86.qj";      DestDir: "{app}\data\generated\schemes"; Flags: ignoreversion
 #endif
+Source: "{#Repo}\data\schemes\schemes.toml"; DestDir: "{app}\data\generated\schemes"; Flags: ignoreversion
 Source: "{#Repo}\data\schemes\yima\scheme.toml"; DestDir: "{app}\data\generated\schemes\yima"; Flags: ignoreversion
 Source: "{#Repo}\data\schemes\yima\table.tsv"; DestDir: "{app}\data\generated\schemes\yima"; Flags: ignoreversion
 Source: "{#Repo}\data\schemes\yima_easy\scheme.toml"; DestDir: "{app}\data\generated\schemes\yima_easy"; Flags: ignoreversion

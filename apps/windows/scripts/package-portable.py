@@ -157,6 +157,40 @@ def describe_portable(config: dict, version: str, unsigned_qa: bool) -> str:
     )
 
 
+def bundled_scheme_files(root: Path) -> list[Path]:
+    """打包目录及各方案实际声明的单字码表，不递归收录临时文件。"""
+    manifest = Path("schemes.toml")
+    entries = tomllib.loads((root / manifest).read_text(encoding="utf-8")).get("scheme", [])
+    if not isinstance(entries, list):
+        raise ValueError("schemes.toml 应使用 [[scheme]] 条目")
+    paths = [manifest]
+    seen = set()
+    for entry in entries:
+        sid = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(sid, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", sid) or sid in seen:
+            raise ValueError(f"无效或重复的内置方案 ID：{sid}")
+        if entry.get("path", sid) != sid or entry.get("type") != "code":
+            raise ValueError(f"内置形码目录须与方案 ID 一致：{sid}")
+        seen.add(sid)
+        descriptor = Path(sid) / "scheme.toml"
+        config = tomllib.loads((root / descriptor).read_text(encoding="utf-8"))
+        if config.get("id") != sid or config.get("type") != "code":
+            raise ValueError(f"内置方案配置须匹配目录与类型：{sid}")
+        table = config.get("table")
+        names = [table]
+        if "fixed3_table" in config:
+            names.append(config["fixed3_table"])
+        paths.append(descriptor)
+        for name in names:
+            if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9_-]+[.]tsv", name):
+                raise ValueError(f"内置码表须为方案目录下的 TSV 文件：{name}")
+            paths.append(Path(sid) / name)
+    configured = {p.parent.name for p in root.glob("*/scheme.toml") if p.is_file()}
+    if not seen or seen != configured:
+        raise ValueError("内置方案目录与 schemes.toml 不一致")
+    return paths
+
+
 def assemble(release_dir: Path, stage: Path, version: str, unsigned_qa: bool = False,
              without_schemes: bool = False, minimal_qa: bool = False,
              migrated_base: Path | None = None) -> None:
@@ -183,14 +217,9 @@ def assemble(release_dir: Path, stage: Path, version: str, unsigned_qa: bool = F
         check_pe(source, binary.endswith(".dll"))
         copy_verified(source, stage / relative)
     if not (without_schemes or minimal_qa):
-        for scheme in ("yima", "yima_yi", "yima_easy", "yima_easy_fixed3"):
-            names = ["scheme.toml", "table.tsv"]
-            if scheme == "yima_yi":
-                names.append("table-fixed3.tsv")
-            for name in names:
-                source = ROOT / "data/schemes" / scheme / name
-                dest = stage / "data/generated/schemes" / scheme / name
-                copy_verified(source, dest)
+        src, dest = ROOT / "data/schemes", stage / "data/generated/schemes"
+        for relative in bundled_scheme_files(src):
+            copy_verified(src / relative, dest / relative)
     if minimal_qa:
         (stage / "data/assets").mkdir()
     else:

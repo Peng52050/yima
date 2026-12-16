@@ -1,7 +1,8 @@
-# 逸码（二码顶）默认方案配置 — 挂载对应码表文件后开箱即用
 id = "yima"
 name = "逸码 V20"
 type = "code"
+table = "table.tsv"
+description = "二码顶单字方案；实际码表使用大小码 AUB* 规则。"
 ding_category = "two_key"
 mode = "ding_set"
 ding_major_keys = "abcdfghjklmnpqstvwxyz"

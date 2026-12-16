@@ -77,6 +77,7 @@ if ($ReviewMigratedRoot) {
 }
 
 $data = @(
+    'data\schemes\schemes.toml',
     'data\schemes\yima\scheme.toml',
     'data\schemes\yima\table.tsv',
     'data\schemes\yima_easy\scheme.toml',

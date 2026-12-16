@@ -1,7 +1,8 @@
-# 易码（42顶）默认方案配置 — 挂载对应码表文件后开箱即用
 id = "yima_easy"
 name = "易码（42顶）"
 type = "code"
+table = "table.tsv"
+description = "易码四二顶单字方案；保留码表源文件的同码顺序。"
 ding_category = "hybrid"
 mode = "ding_set"
 ding_42 = true

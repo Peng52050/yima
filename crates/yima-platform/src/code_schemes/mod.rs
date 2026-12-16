@@ -6,6 +6,7 @@
 //! 用户目录里与随包同 id 的方案盖过随包那套；老位置 `wubi/wubi86.tsv` 仍认，只换随包五笔的码表。
 //! 用户导入的形码词库在用户目录 `code_dicts/` 下（见 [`yima_dictionary::import::import_code_words`]），按文件头记的方案 id
 //! 跟那套方案的码表合在一起，不用整份换掉码表。
+//! 随包 `schemes.toml` 可声明显示顺序；用户清单仍可覆盖。
 //! 随包的 `schemes` 目录在哪由壳给（macOS 在 `Resources/`，其他平台在随包根的 `data/generated/`）。
 
 mod descriptor;
@@ -59,7 +60,12 @@ pub fn is_valid_id(id: &str) -> bool {
 /// 全部可用的方案：随包的在前，用户的在后，各自按 id 排；用户方案与随包同 id 时占随包那个位置。
 /// `bundled` 是随包的 `schemes` 目录。
 pub fn list(user_dir: Option<&Path>, bundled: Option<&Path>) -> Vec<CodeSchemeEntry> {
-    let mut entries = bundled.map_or_else(Vec::new, |dir| scan(dir, true));
+    let mut entries = bundled.map_or_else(Vec::new, |dir| {
+        let mut entries = scan(dir, true);
+        let catalog = crate::scheme_manifest::SchemeManifest::load(dir);
+        catalog.apply(&mut entries, KIND, |e| &e.id, |e| &mut e.label);
+        entries
+    });
     if let Some(user_dir) = user_dir {
         let legacy = user_dir.join(LEGACY_WUBI_TABLE);
         if legacy.is_file()
