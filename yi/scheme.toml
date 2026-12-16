@@ -1,0 +1,15 @@
+# 逸码（二码顶）默认方案配置 — 挂载对应码表文件后开箱即用
+id = "yi"
+name = "逸·二码顶"
+kind = "code"
+ding_category = "two_key"
+mode = "ding_set"
+ding_major_keys = "bcdfghjklmnpqrstwxyz"
+ding_minor_keys = "aeiou"
+ding_pattern = "AUBU"
+auto_commit = true
+top = true
+unique_auto_commit_len = 4
+no_conflict_top = true
+forbid_minor_start = true
+empty_action = "keep"
