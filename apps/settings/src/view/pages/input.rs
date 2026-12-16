@@ -3,7 +3,8 @@
 use bamboo_slip::taffy::LengthPercentage;
 use bamboo_slip::taffy::{Dimension, FlexDirection, FlexWrap, NodeId, Rect, Size, Style};
 use bamboo_slip::{
-    Branch, Button, Checkbox, RenderError, SettingRow, TextField, Ui, Visual, group, section_title,
+    Branch, Button, Checkbox, RenderError, SettingRow, TextField, Ui, Visual, group, paragraph,
+    section_title,
 };
 use yima_core::{CodeInputMode, EmptyCodeAction, FuzzyRules};
 use yima_platform::{KeyHintMode, Scheme, code_schemes, code_tables};
@@ -11,7 +12,7 @@ use yima_platform::{KeyHintMode, Scheme, code_schemes, code_tables};
 use super::shortcuts;
 use crate::i18n::{tr, tr_args};
 use crate::library::Kind;
-use crate::message::{FieldId, Message, Popup};
+use crate::message::{FieldId, Message, Popup, ShortcodeImportChoice};
 use crate::shortcut::Shortcut;
 use crate::support::Feature;
 use crate::view::Page;
@@ -148,67 +149,15 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         general.letter_guide_runv,
         false,
     )?));
-    let sym_on = general.symbol_guide_key().is_some();
-    let sym_toggle = SettingRow::new("符号引导")
-        .info("Windows 下输入 /jt 选箭头。可修改引导键或导入符号表，未安装符号表时使用基本符号。")
-        .control(crate::view::parts::controls::switch(page, sym_on).build(
-            ui,
-            theme,
-            "symbol-guide-toggle",
-            Message::set("general", "symbol_guide_key", if sym_on { "" } else { "/" }),
-        )?)
-        .build(ui, theme)?;
-    rows.push(branch(ui, page, "symbol-guide", sym_toggle, |ui| {
-        let import_btn = Button::new(tr("input.symbol_import")).build(
-            ui,
-            theme,
-            "import-symbols",
-            Message::ImportSymbols,
-        )?;
-        let guide = tr("input.symbol_import_help");
-        let import_row = SettingRow::new(tr("input.symbol_import_title"))
-            .detail(guide)
-            .stacked()
-            .control(import_btn);
-        let check = bamboo_slip::Button::new(tr("input.symbol_check")).build(
-            ui,
-            theme,
-            "check-symbols",
-            Message::CheckSymbols,
-        )?;
-        let restore = bamboo_slip::Button::new(tr("input.symbol_restore")).build(
-            ui,
-            theme,
-            "restore-symbols",
-            Message::RestoreSymbols,
-        )?;
-        Ok(vec![
-            shortcuts::recorder(
-                ui,
-                page,
-                Shortcut::SymbolGuideKey,
-                Some("按下任意单个半角符号键作为引导符（如 /、;、\\ 等）"),
-                !sym_on,
-            )?,
-            crate::view::parts::actions::with_notice(ui, page, import_row, "symbol_guide")?,
-            SettingRow::new(tr("input.symbol_check"))
-                .info(tr("input.symbol_check_info"))
-                .control(check)
-                .build(ui, theme)?,
-            SettingRow::new(tr("input.symbol_restore"))
-                .info(tr("input.symbol_restore_info"))
-                .control(restore)
-                .build(ui, theme)?,
-        ])
-    })?);
     if Feature::SchemeShortcodes.here() {
         let busy = page.settings.shortcode_import_busy();
+        let prompt = page.settings.shortcode_import_prompt();
         let import_scheme_sc = Button::new(tr(if busy {
             "shortcodes.import_working"
         } else {
             "shortcodes.import"
         }))
-        .disabled(busy)
+        .disabled(busy || prompt.is_some())
         .build(
             ui,
             theme,
@@ -228,12 +177,44 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
                 .control(import_scheme_sc),
             "shortcodes",
         )?));
-        let undo = Button::new(tr("shortcodes.undo")).disabled(busy).build(
-            ui,
-            theme,
-            "undo-shortcodes",
-            Message::UndoShortcodes,
-        )?;
+        if let Some((note, columns)) = prompt {
+            use ShortcodeImportChoice::{Cancel, CodeFirst, Merge, Replace, WordFirst};
+            let options = if columns {
+                [
+                    ("shortcodes.code_first", CodeFirst),
+                    ("shortcodes.word_first", WordFirst),
+                ]
+            } else {
+                [("shortcodes.merge", Merge), ("shortcodes.replace", Replace)]
+            };
+            let detail = paragraph(ui, theme, note, None)?;
+            let buttons = options
+                .into_iter()
+                .chain([("shortcodes.cancel", Cancel)])
+                .map(|(key, choice)| {
+                    Button::new(tr(key)).build(
+                        ui,
+                        theme,
+                        key,
+                        Message::ShortcodeImportChoice(choice),
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let buttons = ui.scene().node(
+                Style {
+                    flex_direction: FlexDirection::Row,
+                    flex_wrap: FlexWrap::Wrap,
+                    gap: page.gap(8.0),
+                    ..Style::default()
+                },
+                Visual::Group,
+                &buttons,
+            )?;
+            rows.push(Branch::leaf(group(ui, theme, &[detail, buttons])?));
+        }
+        let undo = Button::new(tr("shortcodes.undo"))
+            .disabled(busy || prompt.is_some())
+            .build(ui, theme, "undo-shortcodes", Message::UndoShortcodes)?;
         rows.push(Branch::leaf(
             SettingRow::new(tr("shortcodes.backup"))
                 .detail(tr("shortcodes.backup_help"))

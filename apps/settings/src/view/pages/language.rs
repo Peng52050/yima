@@ -8,6 +8,7 @@ use yima_platform::{DEFAULT_ENGLISH_CANDIDATES_ON, ShiftLetter, SwitchKey, Third
 
 use crate::i18n::tr;
 use crate::message::{FieldId, Message, Popup};
+use crate::shortcut::Shortcut;
 use crate::support::{Feature, Platform};
 use crate::view::Page;
 use crate::view::parts::actions::with_notice;
@@ -75,6 +76,35 @@ pub fn language(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
     out.push(section_title(ui, theme, tr("language.section_english"))?);
     out.push(nested(ui, page, rows)?);
 
+    let windows_symbols = Platform::CURRENT == Platform::Windows;
+    out.push(section_title(
+        ui,
+        theme,
+        tr(if windows_symbols {
+            "language.symbols_combined"
+        } else {
+            "language.section_punctuation"
+        }),
+    )?);
+    if windows_symbols {
+        let import = Button::new(tr("input.symbol_import")).build(
+            ui,
+            theme,
+            "import-symbols",
+            Message::ImportSymbols,
+        )?;
+        out.push(with_notice(
+            ui,
+            page,
+            SettingRow::new(tr("language.symbols_import_title"))
+                .detail(tr("language.symbols_import_help"))
+                .stacked()
+                .control(import),
+            "symbol_guide",
+        )?);
+        out.push(section_title(ui, theme, tr("language.symbols_direct"))?);
+    }
+
     let chinese = choice(
         ui,
         page,
@@ -126,7 +156,7 @@ pub fn language(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
             false,
         )?;
         rows.push(branch(ui, page, "pair", pair, |ui| {
-            let mut content = vec![toggle_info(
+            Ok(vec![toggle_info(
                 ui,
                 page,
                 tr("language.english_pair_punctuation"),
@@ -134,66 +164,11 @@ pub fn language(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
                 ("general", "english_pair_punctuation"),
                 general.english_pair_punctuation,
                 !general.pair_punctuation,
-            )?];
-            let editor = &page.settings.rime_punctuation_editor;
-            let action = Button::new(tr("language.rime_open")).build(
-                ui,
-                theme,
-                "rime-punctuation-open",
-                Message::OpenRimePunctuation,
-            )?;
-            content.push(with_notice(
-                ui,
-                page,
-                SettingRow::new(tr("language.rime_heading"))
-                    .detail(tr("language.rime_info"))
-                    .stacked()
-                    .control(action),
-                "rime-punctuation",
-            )?);
-            if let Some(edit) = editor {
-                content.push(
-                    TextField::new(edit)
-                        .placeholder("full_shape:")
-                        .rows(6)
-                        .max_rows(12)
-                        .build(
-                            ui,
-                            theme,
-                            "rime-punctuation-editor",
-                            Message::EditRimePunctuation,
-                            None,
-                            Some(Message::CloseRimePunctuation),
-                        )?,
-                );
-                let browse = Button::new(tr("language.rime_choose")).build(
-                    ui,
-                    theme,
-                    "rime-punctuation-browse",
-                    Message::ChooseRimePunctuation,
-                )?;
-                let save = Button::new(tr("language.rime_save")).build(
-                    ui,
-                    theme,
-                    "rime-punctuation-save",
-                    Message::SaveRimePunctuation,
-                )?;
-                let close = Button::new(tr("language.rime_close")).build(
-                    ui,
-                    theme,
-                    "rime-punctuation-close",
-                    Message::CloseRimePunctuation,
-                )?;
-                content.push(bamboo_slip::paragraph(
-                    ui,
-                    theme,
-                    tr("language.rime_choose_info"),
-                    None,
-                )?);
-                content.push(bamboo_slip::toolbar(ui, theme, &[browse, save, close])?);
-            }
-            Ok(content)
+            )?])
         })?);
+        for row in punctuation_editor(ui, page, windows_symbols)? {
+            rows.push(Branch::leaf(row));
+        }
     }
     if Feature::AutoSpace.here() {
         rows.push(Branch::leaf(toggle_info(
@@ -206,12 +181,12 @@ pub fn language(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
             false,
         )?));
     }
-    out.push(section_title(
-        ui,
-        theme,
-        tr("language.section_punctuation"),
-    )?);
     out.push(nested(ui, page, rows)?);
+    if windows_symbols {
+        out.push(section_title(ui, theme, tr("language.symbols_guide"))?);
+        let guide = symbol_guide_rows(ui, page)?;
+        out.push(nested(ui, page, guide)?);
+    }
 
     if Feature::StatusBar.here() {
         let status = toggle(
@@ -248,6 +223,127 @@ pub fn language(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
         out.push(group(ui, theme, &[indicator])?);
     }
     Ok(out)
+}
+
+fn punctuation_editor(
+    ui: &mut Ui<Message>,
+    page: &Page,
+    combined: bool,
+) -> Result<Vec<NodeId>, RenderError> {
+    let theme = &page.theme;
+    let open = Button::new(tr("language.rime_open")).build(
+        ui,
+        theme,
+        "rime-punctuation-open",
+        Message::OpenRimePunctuation,
+    )?;
+    let mut content = vec![with_notice(
+        ui,
+        page,
+        SettingRow::new(tr("language.rime_heading"))
+            .detail(tr("language.rime_info"))
+            .stacked()
+            .control(open),
+        "rime-punctuation",
+    )?];
+    if let Some(edit) = &page.settings.rime_punctuation_editor {
+        content.push(
+            TextField::new(edit)
+                .placeholder("full_shape:")
+                .rows(6)
+                .max_rows(12)
+                .build(
+                    ui,
+                    theme,
+                    "rime-punctuation-editor",
+                    Message::EditRimePunctuation,
+                    None,
+                    Some(Message::CloseRimePunctuation),
+                )?,
+        );
+        let mut buttons = Vec::new();
+        if !combined {
+            buttons.push(Button::new(tr("language.rime_choose")).build(
+                ui,
+                theme,
+                "rime-punctuation-browse",
+                Message::ChooseRimePunctuation,
+            )?);
+        }
+        buttons.push(Button::new(tr("language.rime_save")).build(
+            ui,
+            theme,
+            "rime-punctuation-save",
+            Message::SaveRimePunctuation,
+        )?);
+        buttons.push(Button::new(tr("language.rime_close")).build(
+            ui,
+            theme,
+            "rime-punctuation-close",
+            Message::CloseRimePunctuation,
+        )?);
+        content.push(bamboo_slip::paragraph(
+            ui,
+            theme,
+            tr(if combined {
+                "language.symbols_paste_info"
+            } else {
+                "language.rime_choose_info"
+            }),
+            None,
+        )?);
+        content.push(bamboo_slip::toolbar(ui, theme, &buttons)?);
+    }
+    Ok(content)
+}
+
+fn symbol_guide_rows(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<Branch>, RenderError> {
+    let theme = &page.theme;
+    let sym_on = page.settings.config.general.symbol_guide_key().is_some();
+    let toggle = switch(page, sym_on).build(
+        ui,
+        theme,
+        "symbol-guide-toggle",
+        Message::set("general", "symbol_guide_key", if sym_on { "" } else { "/" }),
+    )?;
+    let toggle = SettingRow::new(tr("language.symbols_guide_toggle"))
+        .info(tr("language.symbols_guide_info"))
+        .control(toggle)
+        .build(ui, theme)?;
+    let check = Button::new(tr("input.symbol_check")).build(
+        ui,
+        theme,
+        "check-symbols",
+        Message::CheckSymbols,
+    )?;
+    let restore = Button::new(tr("input.symbol_restore")).build(
+        ui,
+        theme,
+        "restore-symbols",
+        Message::RestoreSymbols,
+    )?;
+    Ok(vec![
+        Branch::leaf(toggle),
+        Branch::leaf(super::shortcuts::recorder(
+            ui,
+            page,
+            Shortcut::SymbolGuideKey,
+            Some(tr("language.symbols_guide_key_info")),
+            !sym_on,
+        )?),
+        Branch::leaf(
+            SettingRow::new(tr("input.symbol_check"))
+                .info(tr("input.symbol_check_info"))
+                .control(check)
+                .build(ui, theme)?,
+        ),
+        Branch::leaf(
+            SettingRow::new(tr("input.symbol_restore"))
+                .info(tr("input.symbol_restore_info"))
+                .control(restore)
+                .build(ui, theme)?,
+        ),
+    ])
 }
 
 /// 「英文模式」开关下面的细项：切换键、默认英文与按应用记、英文模式也给候选（下面挂「只在写字的应用里给」）。

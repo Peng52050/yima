@@ -140,7 +140,9 @@ impl SymbolGuide {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            if let Some((lhs, rhs)) = line.split_once(':') {
+            if let Some((lhs, rhs)) =
+                crate::punctuation::split_unquoted(crate::punctuation::strip_comment(line), ':')
+            {
                 let key_raw = lhs.trim().trim_matches(|c| c == '\'' || c == '"');
                 if let Some(rest) = key_raw.strip_prefix('/') {
                     let code = rest.trim().to_ascii_lowercase();

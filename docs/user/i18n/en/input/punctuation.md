@@ -42,6 +42,10 @@ Either way:
 - To follow a candidate with half-width punctuation, switch to English mode first, or set Chinese punctuation to half-width.
 - If you've chosen a pair of punctuation keys as paging keys (such as `,` `.`), those two keys page while you type pinyin; see [Changing keys](../personalize/keys-settings.md#Paging-keys).
 
+## Rime punctuation and symbol lookup on Windows
+
+Choose **Settings → Chinese and English → Punctuation and symbols** to import one Rime YAML. Direct punctuation uses the file’s `full_shape` or `half_shape` mappings. Prefixed symbol lookup uses mappings like `'/jt'` and retains its existing on/off setting and prefix key. The import result reports each separately, and sections not supplied keep their prior rules.
+
 ## Symbol panel
 
 macOS and Windows have a symbol panel. Press `↑` after typing (while the highlight is still on the first candidate and hasn't moved) to open it. When you're not typing: on macOS, choose 符号面板… (Symbol panel…) in the input method menu in the menu bar;

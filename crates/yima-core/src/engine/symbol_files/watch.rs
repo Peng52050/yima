@@ -130,7 +130,9 @@ fn validate_guide_lines(text: &str) -> io::Result<()> {
         if !line.trim_start_matches(['\'', '"']).starts_with('/') {
             continue;
         }
-        let (key, value) = line.split_once(':').ok_or_else(invalid_source)?;
+        let (key, value) =
+            crate::punctuation::split_unquoted(crate::punctuation::strip_comment(line), ':')
+                .ok_or_else(invalid_source)?;
         let value = value.trim();
         if !balanced_literal(key.trim())
             || !balanced_literal(value)

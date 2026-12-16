@@ -89,6 +89,48 @@ impl RimePunctuation {
         Ok(parsed)
     }
 
+    /// 导入一侧形态时保留另一侧；输出仅含可用的直输标点规则。
+    pub fn merge_source(&self, previous: &str) -> Result<String, &'static str> {
+        use std::fmt::Write as _;
+
+        let old = Self::parse(previous).unwrap_or_default();
+        let mut output = String::new();
+        for (name, fresh, retained) in [
+            ("full_shape", &self.full, &old.full),
+            ("half_shape", &self.half, &old.half),
+        ] {
+            let rules = if fresh.is_empty() { retained } else { fresh };
+            if rules.is_empty() {
+                continue;
+            }
+            writeln!(output, "{name}:").expect("writing String");
+            for (key, rule) in rules {
+                let value = match rule {
+                    Rule::Commit(s) => yaml_quote(s),
+                    Rule::Choices(items) => {
+                        format!(
+                            "[{}]",
+                            items
+                                .iter()
+                                .map(|s| yaml_quote(s))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
+                    }
+                    Rule::Pair(a, b) => format!(
+                        "{{ pair: [{}, {}] }}",
+                        yaml_quote(&a.to_string()),
+                        yaml_quote(&b.to_string())
+                    ),
+                };
+                writeln!(output, "  {}: {value}", yaml_quote(&key.to_string()))
+                    .expect("writing String");
+            }
+        }
+        Self::parse(&output)?;
+        Ok(output)
+    }
+
     pub fn counts(&self) -> (usize, usize, usize) {
         (self.full.len(), self.half.len(), self.skipped)
     }
@@ -96,6 +138,10 @@ impl RimePunctuation {
     pub(crate) fn get(&self, ch: char, full: bool) -> Option<&Rule> {
         (if full { &self.full } else { &self.half }).get(&ch)
     }
+}
+
+fn yaml_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
 }
 
 fn parse_value(input: &str) -> Option<Rule> {
@@ -189,11 +235,11 @@ fn scalar(text: &str) -> Option<String> {
     Some(text.to_owned())
 }
 
-fn strip_comment(text: &str) -> &str {
+pub(crate) fn strip_comment(text: &str) -> &str {
     find_unquoted(text, '#').map_or(text, |at| &text[..at])
 }
 
-fn split_unquoted(text: &str, needle: char) -> Option<(&str, &str)> {
+pub(crate) fn split_unquoted(text: &str, needle: char) -> Option<(&str, &str)> {
     let at = find_unquoted(text, needle)?;
     Some((&text[..at], &text[at + needle.len_utf8()..]))
 }

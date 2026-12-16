@@ -144,3 +144,7 @@ For a character you can't read, type `u` followed by the pinyin of each componen
 
 With double pinyin and Wubi–pinyin mixed input, v / u / i are all code keys, so hold `Shift` instead: `Shift + V` followed by a calculation (`V1+2`), `Shift + U` followed by pinyin or a code point (`U4e00`), as in Sogou and Microsoft double pinyin. This only works before you've started typing pinyin; if you've changed the prefix letters, use the new letter with `Shift`.
 Wubi on its own has none of these prefixes.
+
+## Current scheme shortcodes (Windows)
+
+Open Settings → Input → Scheme shortcodes → Import current scheme shortcodes. Choose a UTF-8 tab-separated text file or a Rime dictionary. If both columns in some rows look like codes, choose their order on the same settings page. Review the target scheme, entry counts, and examples before choosing Merge, Replace this scheme, or Cancel. The settings window remains usable while the file is processed. Merge keeps the order of existing entries; Cancel leaves the current table untouched.

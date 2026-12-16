@@ -118,6 +118,7 @@ pub enum Message {
     RestoreSymbols,
     /// 仅向当前方案导入，切换方案后重新核对目标。
     ImportShortcodes,
+    ShortcodeImportChoice(ShortcodeImportChoice),
     ManageSingleCodes(
         String,
         yima_platform::code_schemes::SingleTable,
@@ -242,4 +243,14 @@ impl Message {
     ) -> Self {
         Self::Set(section, key, value.into())
     }
+}
+
+/// 简码导入页的显式操作，不把“替换”藏在系统弹窗的“否”按钮里。
+#[derive(Debug, Clone, Copy)]
+pub enum ShortcodeImportChoice {
+    CodeFirst,
+    WordFirst,
+    Merge,
+    Replace,
+    Cancel,
 }

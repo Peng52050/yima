@@ -8,19 +8,20 @@ use yima_core::{ImportPreview, ShortcodeColumns, ShortcodeStamp, ShortcodeTable}
 
 use super::Settings;
 use crate::i18n::{tr, tr_args};
+use crate::message::ShortcodeImportChoice;
 
 const MAX_SOURCE: u64 = 16 * 1024 * 1024;
 
 pub(super) struct ShortcodeJob(mpsc::Receiver<Result<ImportStep, String>>);
 
-struct ImportTarget {
+pub(super) struct ImportTarget {
     root: PathBuf,
     scope: String,
     name: String,
     config: PathBuf,
 }
 
-struct PreparedImport {
+pub(super) struct PreparedImport {
     target: ImportTarget,
     preview: ImportPreview,
     baseline: Option<ShortcodeStamp>,
@@ -28,17 +29,31 @@ struct PreparedImport {
 }
 
 enum ImportStep {
-    ChooseColumns(ImportTarget, String, usize),
-    Confirm(PreparedImport),
+    Prompt(ImportPrompt),
     Saved(String),
+}
+
+pub(super) enum ImportPrompt {
+    Columns(ImportTarget, String, String),
+    Confirm(PreparedImport),
 }
 
 impl ImportTarget {
     fn prepare(self, text: String, columns: ShortcodeColumns) -> Result<ImportStep, String> {
-        let preview = ShortcodeTable::preview_import(&text, columns);
-        if preview.ambiguous > 0 {
-            return Ok(ImportStep::ChooseColumns(self, text, preview.ambiguous));
-        }
+        let preview = if columns == ShortcodeColumns::Auto {
+            match ShortcodeTable::preview_import_auto(&text) {
+                Ok(preview) => preview,
+                Err(count) => {
+                    let note = tr_args(
+                        "shortcodes.choose_columns",
+                        &[("count", &count), ("name", &self.name)],
+                    );
+                    return Ok(ImportStep::Prompt(ImportPrompt::Columns(self, text, note)));
+                }
+            }
+        } else {
+            ShortcodeTable::preview_import(&text, columns)
+        };
         if preview.table.is_empty() {
             return Err(tr("shortcodes.no_entries").to_owned());
         }
@@ -60,12 +75,12 @@ impl ImportTarget {
                 ("examples", &examples),
             ],
         );
-        Ok(ImportStep::Confirm(PreparedImport {
+        Ok(ImportStep::Prompt(ImportPrompt::Confirm(PreparedImport {
             target: self,
             preview,
             baseline,
             note,
-        }))
+        })))
     }
 }
 
@@ -141,8 +156,15 @@ impl Settings {
         self.shortcode_job.is_some()
     }
 
+    pub(crate) fn shortcode_import_prompt(&self) -> Option<(&str, bool)> {
+        match self.shortcode_prompt.as_ref()? {
+            ImportPrompt::Columns(_, _, note) => Some((note, true)),
+            ImportPrompt::Confirm(preview) => Some((&preview.note, false)),
+        }
+    }
+
     pub(super) fn import_shortcodes(&mut self) {
-        if self.shortcode_import_busy() {
+        if self.shortcode_import_busy() || self.shortcode_prompt.is_some() {
             return;
         }
         let (root, scope) = match self.shortcode_target() {
@@ -208,25 +230,31 @@ impl Settings {
         match result {
             Err(error) => self.show_shortcode_result(Err(error)),
             Ok(ImportStep::Saved(text)) => self.show_shortcode_result(Ok(Some(text))),
-            Ok(ImportStep::ChooseColumns(target, text, count)) => {
-                let note = tr_args("shortcodes.choose_columns", &[("count", &count)]);
-                let columns = match ask(tr("shortcodes.import"), &note) {
-                    MessageDialogResult::Yes => ShortcodeColumns::CodeFirst,
-                    MessageDialogResult::No => ShortcodeColumns::WordFirst,
-                    _ => return true,
+            Ok(ImportStep::Prompt(prompt)) => self.shortcode_prompt = Some(prompt),
+        }
+        true
+    }
+
+    pub(super) fn choose_shortcode_import(&mut self, choice: ShortcodeImportChoice) {
+        use ShortcodeImportChoice::{Cancel, CodeFirst, Merge, Replace, WordFirst};
+
+        if self.shortcode_import_busy() {
+            return;
+        }
+        match (self.shortcode_prompt.take(), choice) {
+            (Some(ImportPrompt::Columns(target, text, _)), CodeFirst | WordFirst) => {
+                let columns = match choice {
+                    CodeFirst => ShortcodeColumns::CodeFirst,
+                    _ => ShortcodeColumns::WordFirst,
                 };
                 self.run_shortcode_job(move || target.prepare(text, columns));
             }
-            Ok(ImportStep::Confirm(preview)) => {
-                let merge = match ask(tr("shortcodes.import"), &preview.note) {
-                    MessageDialogResult::Yes => true,
-                    MessageDialogResult::No => false,
-                    _ => return true,
-                };
-                self.run_shortcode_job(move || preview.commit(merge));
+            (Some(ImportPrompt::Confirm(preview)), Merge | Replace) => {
+                self.run_shortcode_job(move || preview.commit(matches!(choice, Merge)));
             }
+            (_, Cancel) => {}
+            (prompt, _) => self.shortcode_prompt = prompt,
         }
-        true
     }
 
     fn shortcode_target(&self) -> Result<(PathBuf, String), String> {
@@ -240,7 +268,7 @@ impl Settings {
     }
 
     pub(super) fn undo_shortcodes(&mut self) {
-        if self.shortcode_import_busy() {
+        if self.shortcode_import_busy() || self.shortcode_prompt.is_some() {
             return;
         }
         let result = (|| -> Result<Option<String>, String> {
@@ -286,14 +314,6 @@ impl Settings {
     }
 }
 
-fn ask(title: &str, note: &str) -> MessageDialogResult {
-    MessageDialog::new()
-        .set_title(title)
-        .set_description(note)
-        .set_buttons(MessageButtons::YesNoCancel)
-        .show()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,13 +340,13 @@ mod tests {
         let target = import_target("commit");
         let root = target.root.clone();
         let scope = target.scope.clone();
-        let ImportStep::ChooseColumns(target, raw, 1) = target
+        let ImportStep::Prompt(ImportPrompt::Columns(target, raw, _)) = target
             .prepare("en\tEnglish\n".into(), ShortcodeColumns::Auto)
             .unwrap()
         else {
             panic!("ASCII columns require a choice");
         };
-        let ImportStep::Confirm(preview) =
+        let ImportStep::Prompt(ImportPrompt::Confirm(preview)) =
             target.prepare(raw, ShortcodeColumns::CodeFirst).unwrap()
         else {
             panic!("an explicit column choice should produce a preview");
@@ -372,11 +392,134 @@ mod tests {
     }
 
     #[test]
+    fn import_prompt_is_inline_and_cancel_never_writes() {
+        let target = import_target("inline");
+        let root = target.root.clone();
+        let scope = target.scope.clone();
+        let mut settings = Settings::load(target.config.clone());
+        let sample = root.join("pinyin_phrase.txt");
+        std::fs::write(&sample, "# sample\r\n中文\tzhongwen\t1\r\nRime\trm\t1\r\n").unwrap();
+        settings.run_shortcode_job(move || {
+            target.prepare(read_import(&sample)?, ShortcodeColumns::Auto)
+        });
+        let finish = |settings: &mut Settings| {
+            let start = std::time::Instant::now();
+            while !settings.finish_shortcode_job() {
+                assert!(start.elapsed() < std::time::Duration::from_secs(5));
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        finish(&mut settings);
+        assert!(matches!(
+            settings.shortcode_import_prompt(),
+            Some((_, true))
+        ));
+        settings.choose_shortcode_import(ShortcodeImportChoice::Replace);
+        assert!(matches!(
+            settings.shortcode_import_prompt(),
+            Some((_, true))
+        ));
+        settings.choose_shortcode_import(ShortcodeImportChoice::WordFirst);
+        finish(&mut settings);
+        assert!(matches!(
+            settings.shortcode_import_prompt(),
+            Some((_, false))
+        ));
+        settings.choose_shortcode_import(ShortcodeImportChoice::Cancel);
+        assert!(settings.shortcode_import_prompt().is_none());
+        assert!(
+            ShortcodeTable::source_stamp(&root, &scope)
+                .unwrap()
+                .is_none()
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires a private local UTF-8 shortcode sample"]
+    fn replay_private_shortcode_import() {
+        let target = import_target("replay");
+        let path = PathBuf::from(std::env::var_os("YIMA_SHORTCODE_SAMPLE").unwrap());
+        let raw = read_import(&path).unwrap();
+        let expected = ShortcodeTable::preview_import(&raw, ShortcodeColumns::Auto).ambiguous;
+        assert!(expected > 0);
+        let mut old_times = Vec::new();
+        let mut new_times = Vec::new();
+        for _ in 0..21 {
+            let start = std::time::Instant::now();
+            assert_eq!(
+                ShortcodeTable::preview_import(std::hint::black_box(&raw), ShortcodeColumns::Auto)
+                    .ambiguous,
+                expected
+            );
+            old_times.push(start.elapsed());
+            let start = std::time::Instant::now();
+            assert_eq!(
+                ShortcodeTable::preview_import_auto(std::hint::black_box(&raw)).unwrap_err(),
+                expected
+            );
+            new_times.push(start.elapsed());
+        }
+        old_times.sort_unstable();
+        new_times.sort_unstable();
+        println!(
+            "{expected} ambiguous; median first pass: {:?} → {:?}",
+            old_times[10], new_times[10]
+        );
+        let root = target.root.clone();
+        let scope = target.scope.clone();
+        let mut settings = Settings::load(target.config.clone());
+        let start = std::time::Instant::now();
+        settings
+            .run_shortcode_job(move || target.prepare(read_import(&path)?, ShortcodeColumns::Auto));
+        let finish = |settings: &mut Settings| {
+            let start = std::time::Instant::now();
+            while !settings.finish_shortcode_job() {
+                assert!(start.elapsed() < std::time::Duration::from_secs(5));
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        finish(&mut settings);
+        let columns = start.elapsed();
+        assert!(matches!(
+            settings.shortcode_import_prompt(),
+            Some((_, true))
+        ));
+        let start = std::time::Instant::now();
+        settings.choose_shortcode_import(ShortcodeImportChoice::WordFirst);
+        finish(&mut settings);
+        let preview = start.elapsed();
+        let Some(ImportPrompt::Confirm(confirmed)) = &settings.shortcode_prompt else {
+            panic!("expected inline preview");
+        };
+        let (entries, duplicates, invalid) = (
+            confirmed.preview.table.len(),
+            confirmed.preview.duplicates,
+            confirmed.preview.invalid,
+        );
+        assert!(
+            ShortcodeTable::source_stamp(&root, &scope)
+                .unwrap()
+                .is_none()
+        );
+        let start = std::time::Instant::now();
+        settings.choose_shortcode_import(ShortcodeImportChoice::Replace);
+        finish(&mut settings);
+        let save = start.elapsed();
+        assert_eq!(ShortcodeTable::for_scheme(&root, &scope).len(), entries);
+        assert!(settings.shortcode_import_prompt().is_none());
+        println!(
+            "{entries} entries; {duplicates} duplicates; {invalid} invalid; column check {columns:?}; preview {preview:?}; save {save:?}"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn import_does_not_replace_a_source_changed_after_preview() {
         let target = import_target("stale");
         let root = target.root.clone();
         let scope = target.scope.clone();
-        let ImportStep::Confirm(preview) = target
+        let ImportStep::Prompt(ImportPrompt::Confirm(preview)) = target
             .prepare("ab\t新詞\n".into(), ShortcodeColumns::Auto)
             .unwrap()
         else {

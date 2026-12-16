@@ -138,6 +138,7 @@ pub struct Settings {
     pub export: ExportJob,
 
     shortcode_job: Option<shortcodes::ShortcodeJob>,
+    shortcode_prompt: Option<shortcodes::ImportPrompt>,
 
     pub scheme_dict_rebuild: Option<std::sync::mpsc::Receiver<(String, Result<(), String>)>>,
 
@@ -296,6 +297,7 @@ impl Settings {
             import: ImportJob::default(),
             export: ExportJob::default(),
             shortcode_job: None,
+            shortcode_prompt: None,
             scheme_dict_rebuild: None,
             download: Downloads::with_config(downloads_dir(), download_config),
             dict_index: DictIndex::new(cache_dir()),

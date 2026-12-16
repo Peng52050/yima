@@ -141,6 +141,7 @@ impl App for Settings {
                 }
             }
             Message::ImportShortcodes => self.import_shortcodes(),
+            Message::ShortcodeImportChoice(choice) => self.choose_shortcode_import(choice),
             Message::ManageSingleCodes(id, variant, action) => {
                 self.manage_single_codes(&id, variant, action);
             }
@@ -236,8 +237,8 @@ impl App for Settings {
             Message::ImportSymbols => {
                 let mut dialog = self
                     .file_dialog()
-                    .set_title("导入符号引导表")
-                    .add_filter("符号表", &["yaml", "yml", "txt"]);
+                    .set_title(tr("language.symbols_import_title"))
+                    .add_filter(tr("language.symbols_import_title"), &["yaml", "yml", "txt"]);
                 if let Some(schemes) = crate::system::paths::user_dir().map(|d| d.join("schemes"))
                     && schemes.is_dir()
                 {
@@ -249,53 +250,7 @@ impl App for Settings {
                         self.notice = Some(("symbol_guide", tr("common.no_data_dir").to_owned()));
                         return true;
                     };
-                    let dst = schemes
-                        .join(yima_core::SYMBOLS_SHARED_DIR)
-                        .join(yima_core::SYMBOLS_BIN_FILE);
-                    let shapes = super::rime_punctuation::read_rime_shapes_for_guide_import(&src);
-                    let compiled = yima_core::import_shared_symbols(&src, &schemes);
-                    let mut writes = Vec::new();
-                    if matches!(compiled, Ok(count) if count > 0)
-                        && self.config.general.symbol_guide_key().is_none()
-                    {
-                        writes.push(("general", "symbol_guide_key", toml_edit::Value::from("/")));
-                    }
-                    let has_shapes = shapes.is_some();
-                    if let Some(source) = shapes {
-                        writes.push((
-                            "general",
-                            "rime_punctuation",
-                            toml_edit::Value::from(source),
-                        ));
-                    }
-                    let saved = writes.is_empty() || self.write_many(writes);
-                    let mut lines = Vec::new();
-                    match compiled {
-                        Ok(0) => {}
-                        Ok(count) => lines.push(tr_args(
-                            "input.symbol_imported",
-                            &[("count", &count.to_string())],
-                        )),
-                        Err(err) => lines.push(tr_args(
-                            "input.symbol_import_failed",
-                            &[
-                                ("source", &src.display().to_string()),
-                                ("target", &dst.display().to_string()),
-                                ("error", &err.to_string()),
-                            ],
-                        )),
-                    }
-                    if has_shapes || !saved {
-                        lines.push(
-                            tr(if saved {
-                                "language.rime_saved"
-                            } else {
-                                "language.rime_write_failed"
-                            })
-                            .to_owned(),
-                        );
-                    }
-                    self.notice = Some(("symbol_guide", lines.join("\n")));
+                    self.import_symbol_table(&src, &schemes);
                 }
             }
             Message::CheckSymbols | Message::RestoreSymbols => {

@@ -30,6 +30,20 @@ pub(super) fn is_canonical(raw: &str) -> bool {
 impl ShortcodeTable {
     /// 显式列序只解决两列均可能是编码的行，不改已经能确定列序的行。
     pub fn preview_import(raw: &str, columns: ShortcodeColumns) -> ImportPreview {
+        Self::preview_impl(raw, columns, false)
+    }
+
+    /// 自动预览。需要选择列序时只返回歧义行数，不构建随后会被丢弃的表。
+    pub fn preview_import_auto(raw: &str) -> Result<ImportPreview, usize> {
+        let preview = Self::preview_impl(raw, ShortcodeColumns::Auto, true);
+        if preview.ambiguous == 0 {
+            Ok(preview)
+        } else {
+            Err(preview.ambiguous)
+        }
+    }
+
+    fn preview_impl(raw: &str, columns: ShortcodeColumns, defer_ambiguous: bool) -> ImportPreview {
         let text = raw.strip_prefix('\u{feff}').unwrap_or(raw);
         let first = text
             .lines()
@@ -68,6 +82,12 @@ impl ShortcodeTable {
                 out.invalid += 1;
                 continue;
             };
+            if defer_ambiguous && out.ambiguous > 0 {
+                if valid_code(a) && valid_code(b) {
+                    out.ambiguous += 1;
+                }
+                continue;
+            }
             let (code, word) = if canonical {
                 (a, b)
             } else if rime {
@@ -79,6 +99,10 @@ impl ShortcodeTable {
                     (true, true) => match columns {
                         ShortcodeColumns::Auto => {
                             out.ambiguous += 1;
+                            if defer_ambiguous {
+                                out.table = Self::default();
+                                seen.clear();
+                            }
                             continue;
                         }
                         ShortcodeColumns::CodeFirst => (a, b),
@@ -183,6 +207,20 @@ mod tests {
         let expected: Vec<_> = (0..3072).map(|i| format!("同码{i}")).collect();
         assert_eq!(table.lookup("xy"), expected);
         assert_eq!(ShortcodeTable::parse_text(&table.canonical_source()), table);
+    }
+
+    #[test]
+    fn automatic_prompt_counts_every_ambiguous_row_without_a_partial_preview() {
+        let raw = "词条\tcode\r\nText\tkey\r\n词条\tcode\r\n---\r\nAnother\tword\r\n";
+        assert_eq!(ShortcodeTable::preview_import_auto(raw).unwrap_err(), 2);
+        let rime = "---\nname: test\n...\nEnglish\teng\t200\n词条\teng\n";
+        let fast = ShortcodeTable::preview_import_auto(rime).unwrap();
+        let normal = ShortcodeTable::preview_import(rime, ShortcodeColumns::Auto);
+        assert_eq!(fast.table, normal.table);
+        assert_eq!(
+            (fast.duplicates, fast.invalid),
+            (normal.duplicates, normal.invalid)
+        );
     }
 
     #[test]

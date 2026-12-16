@@ -5,8 +5,8 @@
 mod pairs;
 mod rime;
 
-pub(crate) use rime::Rule as RimePunctuationRule;
 pub use rime::{MAX_RIME_PUNCTUATION_BYTES, RimePunctuation};
+pub(crate) use rime::{Rule as RimePunctuationRule, split_unquoted, strip_comment};
 
 pub use pairs::{CustomPair, PRESET_PAIRS, PairEdit, Pairs};
 

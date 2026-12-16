@@ -37,6 +37,70 @@ pub(super) fn read_rime_shapes_for_guide_import(path: &Path) -> Option<String> {
 }
 
 impl Settings {
+    pub(super) fn import_symbol_table(&mut self, source: &Path, schemes: &Path) {
+        let shapes = read_rime_shapes_for_guide_import(source);
+        let guide = yima_core::import_shared_symbols(source, schemes);
+        let mut lines = Vec::new();
+        match guide {
+            Ok(0) => lines.push(tr("input.symbol_guide_unchanged").to_owned()),
+            Ok(count) => {
+                lines.push(tr_args("input.symbol_imported", &[("count", &count)]));
+                if let Some(key) = self.config.general.symbol_guide_key() {
+                    lines.push(tr_args("input.symbol_guide_active", &[("key", &key)]));
+                } else {
+                    lines.push(tr("input.symbol_guide_disabled").to_owned());
+                }
+            }
+            Err(error) => {
+                let target = schemes
+                    .join(yima_core::SYMBOLS_SHARED_DIR)
+                    .join(yima_core::SYMBOLS_BIN_FILE);
+                lines.push(tr_args(
+                    "input.symbol_import_failed",
+                    &[
+                        ("source", &source.display()),
+                        ("target", &target.display()),
+                        ("error", &error),
+                    ],
+                ));
+            }
+        }
+        if let Some(shapes) = shapes {
+            let table = RimePunctuation::parse(&shapes).expect("already validated");
+            let saved = table
+                .merge_source(&self.config.general.rime_punctuation)
+                .is_ok_and(|merged| {
+                    self.write_many([(
+                        "general",
+                        "rime_punctuation",
+                        toml_edit::Value::from(merged),
+                    )])
+                });
+            if saved {
+                let (full, half, skipped) = table.counts();
+                let width = tr(if self.config.general.full_width_punctuation {
+                    "input.symbol_width_full"
+                } else {
+                    "input.symbol_width_half"
+                });
+                lines.push(tr_args(
+                    "input.symbol_punctuation_imported",
+                    &[
+                        ("full", &full),
+                        ("half", &half),
+                        ("skipped", &skipped),
+                        ("width", &width),
+                    ],
+                ));
+            } else {
+                lines.push(tr("language.rime_write_failed").to_owned());
+            }
+        } else {
+            lines.push(tr("input.symbol_punctuation_unchanged").to_owned());
+        }
+        self.notice = Some(("symbol_guide", lines.join("\n")));
+    }
+
     pub(super) fn open_rime_punctuation(&mut self) {
         let saved = &self.config.general.rime_punctuation;
         let value = if saved.len() <= MAX_RIME_PUNCTUATION_BYTES {
@@ -138,5 +202,83 @@ mod tests {
             (1, 1, 0)
         );
         assert!(ignored.is_none());
+    }
+    #[test]
+    fn unified_import_applies_mixed_rules_and_preserves_absent_sections_and_trigger() {
+        let dir = std::env::temp_dir().join(format!(
+            "yima-symbol-unified-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("config.toml");
+        std::fs::write(&config, "[general]\nsymbol_guide_key = \"\"\nrime_punctuation = '''\nhalf_shape:\n  ';': '旧'\n'''\n").unwrap();
+        let mixed = dir.join("mixed.yaml");
+        std::fs::write(&mixed, "punctuator:\n  full_shape:\n    ';': '新' # direct key\n  symbols:\n    '/aa': ['甲'] # lookup key\n").unwrap();
+        let schemes = dir.join("schemes");
+        let mut settings = Settings::load(config.clone());
+        settings.import_symbol_table(&mixed, &schemes);
+        let changed = yima_platform::Config::load(&config).unwrap();
+        assert_eq!(changed.general.symbol_guide_key(), None);
+        let dict = yima_dictionary::Dictionary::parse("你\tni\t100\n").unwrap();
+        let mut engine = yima_core::Engine::new(dict).with_symbols_dir(&schemes);
+        engine.set_rime_punctuation(&changed.general.rime_punctuation);
+        use yima_core::punctuation::PairEdit;
+        assert_eq!(
+            engine.rime_punctuation(';', true, false, false),
+            Some(PairEdit::Insert {
+                text: "新".into(),
+                back: 0
+            })
+        );
+        assert_eq!(
+            engine.rime_punctuation(';', false, false, false),
+            Some(PairEdit::Insert {
+                text: "旧".into(),
+                back: 0
+            })
+        );
+        engine.set_symbol_guide_key(Some('/'));
+        for c in "/aa".chars() {
+            engine.push(c);
+        }
+        assert_eq!(engine.query().unwrap().candidates.items[0].text, "甲");
+
+        let guide = dir.join("guide.txt");
+        std::fs::write(&guide, "乙\t/aa\n").unwrap();
+        settings.import_symbol_table(&guide, &schemes);
+        assert_eq!(
+            settings.config.general.rime_punctuation,
+            changed.general.rime_punctuation
+        );
+        let guide_bin = schemes
+            .join(yima_core::SYMBOLS_SHARED_DIR)
+            .join(yima_core::SYMBOLS_BIN_FILE);
+        let guide_bytes = std::fs::read(&guide_bin).unwrap();
+
+        let punctuation = dir.join("punctuation.yaml");
+        std::fs::write(&punctuation, "half_shape:\n  ';': '换'\n").unwrap();
+        settings.import_symbol_table(&punctuation, &schemes);
+        assert_eq!(std::fs::read(&guide_bin).unwrap(), guide_bytes);
+        engine.set_rime_punctuation(&settings.config.general.rime_punctuation);
+        assert_eq!(
+            engine.rime_punctuation(';', true, false, false),
+            Some(PairEdit::Insert {
+                text: "新".into(),
+                back: 0
+            })
+        );
+        assert_eq!(
+            engine.rime_punctuation(';', false, false, false),
+            Some(PairEdit::Insert {
+                text: "换".into(),
+                back: 0
+            })
+        );
+        assert_eq!(settings.config.general.symbol_guide_key(), None);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
