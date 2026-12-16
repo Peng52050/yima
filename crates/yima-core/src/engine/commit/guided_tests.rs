@@ -187,3 +187,28 @@ fn shortcut_refuses_invalid_private_disabled_and_unwritable_words_without_updati
     assert_eq!(engine.composition().text(), "nihao");
     assert_eq!(std::fs::read(dir.yaml()).unwrap(), [0xff]);
 }
+
+#[test]
+fn shortcut_does_not_persist_contact_names_within_a_held_phrase() {
+    use super::ExplicitWordError;
+
+    let (mut engine, dir) = fixture();
+    assert_eq!(
+        engine.set_contacts(&[crate::Contact {
+            name: "你好".to_owned(),
+            details: Vec::new(),
+        }]),
+        1
+    );
+    engine.set_hold_selections(true);
+    type_keys(&mut engine, "nihaowo");
+    assert_eq!(engine.commit(&word("你好", &["ni", "hao"])), "");
+    assert_eq!(engine.held_text(), "你好");
+    assert_eq!(
+        engine.try_commit_explicit_word(Some(&word("我", &["wo"]))),
+        Err(ExplicitWordError::ProtectedWord)
+    );
+    assert_eq!(engine.composition().text(), "wo");
+    assert_eq!(engine.held_text(), "你好");
+    assert!(!dir.yaml().exists());
+}

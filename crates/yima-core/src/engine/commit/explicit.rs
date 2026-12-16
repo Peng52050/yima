@@ -12,6 +12,7 @@ pub enum ExplicitWordError {
     Private,
     Disabled,
     UnsupportedInput,
+    ProtectedWord,
     NoCandidate,
     Incomplete,
     MissingReadings,
@@ -131,11 +132,6 @@ impl Engine {
                 | CandidateKind::Sentence
                 | CandidateKind::Generated
         ) && candidate.text.chars().all(crate::sentence::is_han)
-            && !self.is_contact(&candidate.text)
-            && self
-                .traditional
-                .restore(&candidate.text)
-                .is_none_or(|text| !self.is_contact(&text))
     }
 
     fn prepare_word(&self, candidate: &Candidate) -> Result<PreparedWord, ExplicitWordError> {
@@ -168,19 +164,23 @@ impl Engine {
         }
         all_aux_hints.extend(self.resolve_candidate_aux_hints(candidate));
 
-        let text = self.traditional.restore(&raw_text).unwrap_or(raw_text);
+        let restored = self.traditional.restore(&raw_text);
+        let text = restored.as_ref().unwrap_or(&raw_text);
         let count = text.chars().count();
         if !(2..=BUFFER_PHRASE_MAX_CHARS).contains(&count)
             || count != all_syllables.len()
-            || self.is_contact(&text)
             || all_syllables
                 .iter()
                 .any(|s| s.is_empty() || !s.bytes().all(|c| c.is_ascii_lowercase()))
         {
             return Err(ExplicitWordError::MissingReadings);
         }
+        // 联系人也可能是前面暂存的一段，不仅是最后一个候选。
+        if self.mentions_contact(text) || (restored.is_some() && self.mentions_contact(&raw_text)) {
+            return Err(ExplicitWordError::ProtectedWord);
+        }
         let code = format_user_word_code(
-            &text,
+            text,
             &all_syllables,
             &all_aux_hints,
             |ch| self.lookup_char_aux(ch),
@@ -188,7 +188,10 @@ impl Engine {
             self.user_word_code_rule,
         );
         Ok(PreparedWord {
-            receipt: MadeWord { text, code },
+            receipt: MadeWord {
+                text: restored.unwrap_or(raw_text),
+                code,
+            },
             syllables: all_syllables,
         })
     }

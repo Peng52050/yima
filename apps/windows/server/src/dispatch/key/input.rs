@@ -1124,15 +1124,16 @@ impl Router {
 }
 
 fn word_error_notice(reason: yima_core::ExplicitWordError) -> &'static str {
-    use yima_core::ExplicitWordError::*;
+    use yima_core::ExplicitWordError as Error;
     match reason {
-        Private => "未造词：当前输入框为私密或无法确认安全",
-        Disabled => "未造词：学习或造词已关闭",
-        UnsupportedInput => "未造词：请使用拼音或注音的中文候选",
-        NoCandidate => "未造词：没有可选候选，已保留输入",
-        Incomplete => "未造词：请先选到整段末尾，已保留输入",
-        MissingReadings => "未造词：需要至少两个读音齐全的汉字",
-        Storage => "未造词：无法写入用户词库，已保留输入",
+        Error::Private => "未造词：当前输入框为私密或无法确认安全",
+        Error::Disabled => "未造词：学习或造词已关闭",
+        Error::UnsupportedInput => "未造词：请使用拼音或注音的中文候选",
+        Error::ProtectedWord => "未造词：当前词组含受保护内容",
+        Error::NoCandidate => "未造词：没有可选候选，已保留输入",
+        Error::Incomplete => "未造词：请先选到整段末尾，已保留输入",
+        Error::MissingReadings => "未造词：需要至少两个读音齐全的汉字",
+        Error::Storage => "未造词：无法写入用户词库，已保留输入",
     }
 }
 
