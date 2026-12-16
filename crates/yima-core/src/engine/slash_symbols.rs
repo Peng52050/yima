@@ -17,12 +17,12 @@ pub(super) struct SemicolonPhrases {
     entries: BTreeMap<String, Vec<String>>,
 }
 
-/// 符号引导二进制文件魔数与默认文件名（存放在 `user/schemes/symbols.ymsym`）。
+/// 符号引导二进制文件魔数与默认文件名（存放在 `user/schemes/public/symbols.ymsym`）。
 pub const SYMBOLS_BIN_FILE: &str = "symbols.ymsym";
 const BASIC_SYMBOLS: &str = "'/jt': ['→', '←', '↑', '↓']\n'/xh': ['★', '☆']\n'/dh': ['✓', '✗']\n";
 const SYMBOLS_BIN_MAGIC: &[u8; 8] = b"YMSYM001";
 
-/// 可自定义引导符的符号表（从 `user/schemes/symbols.ymsym` 或 `symbols.yaml` 加载，默认引导符 `/`）。
+/// 可自定义引导符的符号表（从 `user/schemes/public/symbols.ymsym` 或 `symbols.yaml` 加载，默认引导符 `/`）。
 #[derive(Debug)]
 pub(super) struct SymbolGuide {
     /// 去掉前导 `/` 后的编码 -> 符号候选列表（如 `"bq"` -> `["😀", "😁", ...]`）

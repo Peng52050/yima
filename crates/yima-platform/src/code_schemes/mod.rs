@@ -57,7 +57,7 @@ pub fn is_valid_id(id: &str) -> bool {
         && id.to_ascii_lowercase().parse::<Scheme>().is_err()
 }
 
-/// 全部可用的方案：随包的在前，用户的在后，各自按 id 排；用户方案与随包同 id 时占随包那个位置。
+/// 全部可用的方案：默认随包的在前、用户的在后；清单可以改排序、显示名和显隐。
 /// `bundled` 是随包的 `schemes` 目录。
 pub fn list(user_dir: Option<&Path>, bundled: Option<&Path>) -> Vec<CodeSchemeEntry> {
     let mut entries = bundled.map_or_else(Vec::new, |dir| {
@@ -284,7 +284,9 @@ fn read(dir: &Path, bundled: bool) -> Option<CodeSchemeEntry> {
             }
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            tracing::warn!(dir = %dir.display(), "scheme.toml missing from code scheme directory, skipped");
+            if !id.eq_ignore_ascii_case("public") {
+                tracing::warn!(dir = %dir.display(), "scheme.toml missing from code scheme directory, skipped");
+            }
             return None;
         }
         Err(error) => {

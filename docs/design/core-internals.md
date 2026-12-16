@@ -271,13 +271,15 @@ Linux 在 `apps/linux/server/src/protocol/` 另有一套 JSON 消息，候选连
 
 ### 符号引导的文件热加载
 
-用户方案目录下的自定义符号表优先使用 `symbols.ymsym`，其次是
-`symbols.yaml`。文件为空、损坏或无法读取都记录具体路径。
-导入先解析并校验大小，再将上一份有效表备份为 `symbols.ymsym.previous`；
-表文件和备份均用同目录暂存后原子替换，失败时不直接覆盖。
-有异常且没有可用主表时尝试备份，正常删除主表时则回到内置表。
-Windows 只在空闲轮询中对这些小文件计算有大小上限的内容指纹，
-相同长度和修改时间的文件替换也能被发现。
+符号优先读取 `user/schemes/public/symbols.ymsym`、`symbols.yaml`，再回退到
+原位置的 `user/schemes/symbols.ymsym` 或 `symbols.yaml`。
+导入 YAML 时，原文与编译产物一起保存在本地共用目录，不改动选择的原文件；只含标点的 YAML
+单独保存为 `punctuation.yaml`，不影响引导表。
+导入前校验大小，之后将实际生效的上一份二进制保存为 `symbols.ymsym.previous`；同内容不消耗回退机会。
+切换到 TXT 源时，旧活动 YAML 保留为 `symbols.yaml.previous`，不再作为现用表回退。
+恢复时仅恢复与目标二进制匹配的活动 YAML，旧位置的表和备份保持不动。
+表损坏且无可用主表时尝试共用、旧备份；正常删除所有主表时回到内置表。
+Windows 空闲轮询通过有大小上限的内容指纹监测新旧位置，相同长度和修改时间的替换也能发现。
 
 ### 本地神经重排的边界
 

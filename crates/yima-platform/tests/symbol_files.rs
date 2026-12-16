@@ -4,8 +4,9 @@ use std::fs::{self, File, FileTimes};
 use std::path::PathBuf;
 
 use yima_core::{
-    Engine, SYMBOLS_BIN_FILE, SymbolFileIssueKind, compile_symbols_to_bin, restore_symbols_backup,
-    symbol_file_issues, symbol_file_snapshot, symbol_shortcut_conflicts,
+    Engine, SYMBOLS_BIN_FILE, SYMBOLS_SHARED_DIR, SymbolFileIssueKind, compile_symbols_to_bin,
+    import_shared_symbols, restore_symbols_backup, symbol_file_issues, symbol_file_snapshot,
+    symbol_shortcut_conflicts,
 };
 use yima_dictionary::Dictionary;
 
@@ -64,10 +65,14 @@ fn diagnostics_and_restore_preserve_last_valid_table() {
         symbol_file_issues(&root)[0].kind,
         SymbolFileIssueKind::Unreadable
     );
+    let shared = root.join(SYMBOLS_SHARED_DIR).join(SYMBOLS_BIN_FILE);
+    fs::create_dir_all(&shared).unwrap();
     assert!(restore_symbols_backup(&root).is_err());
+    fs::remove_dir(&shared).unwrap();
     fs::remove_dir(&dest).unwrap();
     restore_symbols_backup(&root).unwrap();
-    assert_eq!(fs::read(&dest).unwrap(), original);
+    assert_eq!(fs::read(&shared).unwrap(), original);
+    assert!(!dest.exists());
     assert!(symbol_file_issues(&root).is_empty());
     fs::remove_dir_all(&root).unwrap();
 }
@@ -124,4 +129,136 @@ fn lookup_falls_back_to_yaml_then_backup_then_builtin_after_removal() {
     engine.reload_symbols_dir(&root);
     assert_eq!(first_symbol(&mut engine, "/jt"), "→");
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn shared_import_reuses_last_effective_table_without_touching_legacy_files() {
+    let root = scratch("shared-import");
+    let yaml = root.join("symbols.yaml");
+    let source = root.join("import.txt");
+    let legacy = root.join(SYMBOLS_BIN_FILE);
+    let shared = root.join(SYMBOLS_SHARED_DIR);
+    let active = shared.join(SYMBOLS_BIN_FILE);
+    let backup = active.with_extension("ymsym.previous");
+    fs::write(&yaml, "'/xx': ['源']\n").unwrap();
+    fs::write(&source, "旧\t/xx\n").unwrap();
+    compile_symbols_to_bin(&source, &legacy).unwrap();
+    let old_primary = fs::read(&legacy).unwrap();
+    let old_backup = fs::read(legacy.with_extension("ymsym.previous")).unwrap();
+    let old_snapshot = symbol_file_snapshot(&root);
+
+    let dict = Dictionary::parse("你\tni\t100\n").unwrap();
+    let mut engine = Engine::new(dict).with_symbols_dir(&root);
+    assert_eq!(first_symbol(&mut engine, "/xx"), "旧");
+
+    fs::write(&source, "").unwrap();
+    assert!(import_shared_symbols(&source, &root).is_err());
+    assert!(!shared.exists());
+    fs::write(&source, "新\t/xx\n").unwrap();
+    assert_eq!(import_shared_symbols(&source, &root).unwrap(), 1);
+    assert_ne!(old_snapshot, symbol_file_snapshot(&root));
+    assert_eq!(fs::read(&backup).unwrap(), old_primary);
+    engine.reload_symbols_dir(&root);
+    assert_eq!(first_symbol(&mut engine, "/xx"), "新");
+
+    // 两次导入相同内容仍能恢复旧版。
+    import_shared_symbols(&source, &root).unwrap();
+    assert_eq!(fs::read(&backup).unwrap(), old_primary);
+    restore_symbols_backup(&root).unwrap();
+    engine.reload_symbols_dir(&root);
+    assert_eq!(first_symbol(&mut engine, "/xx"), "旧");
+
+    fs::write(&active, b"broken shared cache").unwrap();
+    assert_eq!(symbol_file_issues(&root)[0].path, active);
+    engine.reload_symbols_dir(&root);
+    assert_eq!(first_symbol(&mut engine, "/xx"), "旧");
+    assert_eq!(
+        fs::read(legacy.with_extension("ymsym.previous")).unwrap(),
+        old_backup
+    );
+    assert_eq!(fs::read(&legacy).unwrap(), old_primary);
+    assert_eq!(fs::read_to_string(&yaml).unwrap(), "'/xx': ['源']\n");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn shared_import_does_not_follow_linked_public_directory() {
+    let root = scratch("shared-no-link");
+    let target = root.join("outside");
+    fs::create_dir(&target).unwrap();
+    std::os::unix::fs::symlink(&target, root.join(SYMBOLS_SHARED_DIR)).unwrap();
+    let source = root.join("import.txt");
+    fs::write(&source, "新\t/xx\n").unwrap();
+    assert!(import_shared_symbols(&source, &root).is_err());
+    assert!(restore_symbols_backup(&root).is_err());
+    assert_eq!(fs::read_dir(target).unwrap().count(), 0);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn shared_import_and_restore_reject_linked_bin_or_backup() {
+    let root = scratch("shared-leaf-no-link");
+    let public = root.join(SYMBOLS_SHARED_DIR);
+    fs::create_dir_all(&public).unwrap();
+    let source = root.join("import.txt");
+    let outside = root.join("preserve.txt");
+    fs::write(&source, "新\t/xx\n").unwrap();
+    fs::write(&outside, b"preserve").unwrap();
+    let current = public.join(SYMBOLS_BIN_FILE);
+    for path in [current.clone(), current.with_extension("ymsym.previous")] {
+        std::os::unix::fs::symlink(&outside, &path).unwrap();
+        assert!(import_shared_symbols(&source, &root).is_err());
+        assert!(restore_symbols_backup(&root).is_err());
+        assert_eq!(fs::read_link(&path).unwrap(), outside);
+        assert_eq!(fs::read(&outside).unwrap(), b"preserve");
+        fs::remove_file(path).unwrap();
+    }
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn shared_yaml_is_verbatim_and_txt_replacement_does_not_use_it_as_fallback() {
+    let root = scratch("shared-yaml");
+    let public = root.join(SYMBOLS_SHARED_DIR);
+    let yaml = root.join("input.yaml");
+    let raw = b"\xef\xbb\xbf# retain the user's YAML\r\n'/xx': [old]\r\n";
+    fs::write(&yaml, raw).unwrap();
+    let saved_yaml = public.join("symbols.yaml");
+    let archived_yaml = public.join("symbols.yaml.previous");
+    let current = public.join(SYMBOLS_BIN_FILE);
+    assert_eq!(import_shared_symbols(&yaml, &root).unwrap(), 1);
+    assert_eq!(fs::read(&saved_yaml).unwrap(), raw);
+    assert_eq!(fs::read(&yaml).unwrap(), raw);
+    let dict = Dictionary::parse("你\tni\t100\n").unwrap();
+    let mut engine = Engine::new(dict).with_symbols_dir(&root);
+    fs::write(&current, b"invalid binary").unwrap();
+    engine.reload_symbols_dir(&root);
+    assert_eq!(first_symbol(&mut engine, "/xx"), "old");
+
+    let punctuation = root.join("punct.yaml");
+    let punctuation_yaml = "punctuator:\n  full_shape:\n    '.': '。'\n";
+    fs::write(&punctuation, punctuation_yaml).unwrap();
+    assert_eq!(import_shared_symbols(&punctuation, &root).unwrap(), 0);
+    assert_eq!(
+        fs::read_to_string(public.join("punctuation.yaml")).unwrap(),
+        punctuation_yaml
+    );
+    assert_eq!(fs::read(&saved_yaml).unwrap(), raw);
+    assert_eq!(fs::read(&current).unwrap(), b"invalid binary");
+
+    let text = root.join("input.txt");
+    fs::write(&text, "new\t/xx\n").unwrap();
+    assert_eq!(import_shared_symbols(&text, &root).unwrap(), 1);
+    assert!(!saved_yaml.exists());
+    assert_eq!(fs::read(&archived_yaml).unwrap(), raw);
+    engine.reload_symbols_dir(&root);
+    assert_eq!(first_symbol(&mut engine, "/xx"), "new");
+    restore_symbols_backup(&root).unwrap();
+    assert_eq!(fs::read(&saved_yaml).unwrap(), raw);
+    engine.reload_symbols_dir(&root);
+    assert_eq!(first_symbol(&mut engine, "/xx"), "old");
+    assert_eq!(fs::read(&yaml).unwrap(), raw);
+    fs::remove_dir_all(&root).unwrap();
 }

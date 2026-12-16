@@ -73,13 +73,14 @@ pub use engine::{
     NEURAL_WEIGHT, NoGlossFiller, NoInputLogger, NoLearner, NoPredictor, NoTranslator,
     NoUsageMeter, NoVocabularyTracker, Prediction, PredictionKind, PredictionPolicy,
     PredictionRequest, Predictor, QUESTION_PREFIX, Query, RESCORE_CONTEXT_CHARS, RawPreedit,
-    ReverseCategory, ReverseSettings, ReverseTable, SYMBOLS_BIN_FILE, SequenceAction,
-    ShortcodeColumns, ShortcodeStamp, ShortcodeTable, ShortcodeUndoGeneration, SurroundingText,
-    SymbolFileIssue, SymbolFileIssueKind, SymbolFileSnapshot, TIPS_BIN_FILE, Timings, TipsTable,
-    Translator, Usage, UsageMeter, UsageSummary, UserWordCodeRule, VocabularySummary,
-    VocabularyTracker, Wake, book_scale, compile_reverse_to_bin, compile_symbols_to_bin,
-    compile_tips_to_bin, export_words_with_codes, is_valid_aux_code_key, load_or_compile_reverse,
-    restore_symbols_backup, symbol_file_issues, symbol_file_snapshot, symbol_shortcut_conflicts,
+    ReverseCategory, ReverseSettings, ReverseTable, SYMBOLS_BIN_FILE, SYMBOLS_SHARED_DIR,
+    SequenceAction, ShortcodeColumns, ShortcodeStamp, ShortcodeTable, ShortcodeUndoGeneration,
+    SurroundingText, SymbolFileIssue, SymbolFileIssueKind, SymbolFileSnapshot, TIPS_BIN_FILE,
+    Timings, TipsTable, Translator, Usage, UsageMeter, UsageSummary, UserWordCodeRule,
+    VocabularySummary, VocabularyTracker, Wake, book_scale, compile_reverse_to_bin,
+    compile_symbols_to_bin, compile_tips_to_bin, export_words_with_codes, import_shared_symbols,
+    is_valid_aux_code_key, load_or_compile_reverse, restore_symbols_backup, symbol_file_issues,
+    symbol_file_snapshot, symbol_shortcut_conflicts,
 };
 pub use fuzzy::{CustomRule, FuzzyRules};
 pub use history::{DEFAULT_FRESH_SECONDS, InputHistory};

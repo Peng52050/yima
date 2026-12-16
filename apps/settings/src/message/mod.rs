@@ -107,7 +107,7 @@ pub enum Message {
     TogglePhrase(usize),
     /// 选文件导入短语，与已有的合并。
     ImportPhrases,
-    /// 选文件导入符号引导表（`.yaml` / `.yml` / `.txt`），编译为二进制文件存入 `user/schemes/symbols.ymsym`。
+    /// 选文件导入符号引导表（`.yaml` / `.yml` / `.txt`），编译为二进制文件存入 `user/schemes/public/symbols.ymsym`。
     OpenRimePunctuation,
     EditRimePunctuation(bamboo_slip::Edit),
     SaveRimePunctuation,

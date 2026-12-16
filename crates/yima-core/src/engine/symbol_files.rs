@@ -10,6 +10,10 @@ use super::slash_symbols::{SYMBOLS_BIN_FILE, SemicolonPhrases, SymbolGuide};
 
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const YAML_FILE: &str = "symbols.yaml";
+const YAML_BACKUP: &str = "symbols.yaml.previous";
+const PUNCTUATION_YAML: &str = "punctuation.yaml";
+/// 方案共用的本地符号目录，不是网络共享。
+pub const SYMBOLS_SHARED_DIR: &str = "public";
 const BACKUP_EXT: &str = "ymsym.previous";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +31,7 @@ pub struct SymbolFileIssue {
 
 /// 文件缺失、可读内容摘要和读取失败分别记录；不依赖修改时间或长度。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SymbolFileSnapshot([Option<Result<u64, io::ErrorKind>>; 3]);
+pub struct SymbolFileSnapshot([Option<Result<u64, io::ErrorKind>>; 6]);
 
 fn open(path: &Path) -> io::Result<File> {
     let metadata = std::fs::metadata(path)?;
@@ -74,6 +78,20 @@ fn paths(dir: &Path) -> [PathBuf; 3] {
     ]
 }
 
+/// 新旧表均可读取；所有当前表的优先级都在恢复备份之前。
+fn readable_paths(dir: &Path) -> [(PathBuf, bool); 6] {
+    let [shared, shared_yaml, shared_backup] = paths(&dir.join(SYMBOLS_SHARED_DIR));
+    let [legacy, legacy_yaml, legacy_backup] = paths(dir);
+    [
+        (shared, true),
+        (shared_yaml, false),
+        (legacy, true),
+        (legacy_yaml, false),
+        (shared_backup, true),
+        (legacy_backup, true),
+    ]
+}
+
 fn fingerprint(path: &Path) -> io::Result<u64> {
     let mut reader = open(path)?.take(MAX_BYTES + 1);
     let mut hash = DefaultHasher::new();
@@ -106,11 +124,13 @@ fn fingerprint(path: &Path) -> io::Result<u64> {
 }
 
 pub fn symbol_file_snapshot(dir: &Path) -> SymbolFileSnapshot {
-    SymbolFileSnapshot(paths(dir).map(|path| match fingerprint(&path) {
-        Ok(hash) => Some(Ok(hash)),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
-        Err(err) => Some(Err(err.kind())),
-    }))
+    SymbolFileSnapshot(
+        readable_paths(dir).map(|(path, _)| match fingerprint(&path) {
+            Ok(hash) => Some(Ok(hash)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+            Err(err) => Some(Err(err.kind())),
+        }),
+    )
 }
 
 fn load_file(path: &Path, binary: bool) -> Result<Option<SymbolGuide>, SymbolFileIssueKind> {
@@ -151,24 +171,27 @@ fn load_file(path: &Path, binary: bool) -> Result<Option<SymbolGuide>, SymbolFil
 
 /// 按实际加载顺序返回有问题的路径；缺表表示使用内置符号，不算错误。
 pub fn symbol_file_issues(dir: &Path) -> Vec<SymbolFileIssue> {
-    paths(dir)
+    readable_paths(dir)
         .into_iter()
-        .enumerate()
-        .filter_map(|(idx, path)| {
-            let kind = load_file(&path, idx != 1).err()?;
+        .filter_map(|(path, binary)| {
+            let kind = load_file(&path, binary).err()?;
             Some(SymbolFileIssue { path, kind })
         })
         .collect()
 }
 
 pub(super) fn load_dir(dir: &Path) -> SymbolGuide {
+    load_custom(dir).unwrap_or_else(SymbolGuide::builtin)
+}
+
+fn load_custom(dir: &Path) -> Option<SymbolGuide> {
     let mut use_backup = false;
-    for (idx, path) in paths(dir).into_iter().enumerate() {
-        if idx == 2 && !use_backup {
+    for (idx, (path, binary)) in readable_paths(dir).into_iter().enumerate() {
+        if idx == 4 && !use_backup {
             break;
         }
-        match load_file(&path, idx != 1) {
-            Ok(Some(guide)) => return guide,
+        match load_file(&path, binary) {
+            Ok(Some(guide)) => return Some(guide),
             Ok(None) => continue,
             Err(kind) => {
                 use_backup = true;
@@ -176,7 +199,7 @@ pub(super) fn load_dir(dir: &Path) -> SymbolGuide {
             }
         }
     }
-    SymbolGuide::builtin()
+    None
 }
 
 /// 返回与造词键、分号词库分别冲突的状态，不改变现有按键优先级。
@@ -210,15 +233,20 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     crate::storage::write_atomic_strict(path, |writer| writer.write_all(bytes))
 }
 
-/// 导入有效源表，保留上一版；新源表无效时不改动目标与备份。
-pub fn compile_symbols_to_bin(src: &Path, dst: &Path) -> io::Result<usize> {
+fn compile_source(src: &Path) -> io::Result<(usize, Vec<u8>)> {
     let err = || io::Error::new(io::ErrorKind::InvalidData, "no valid symbol entries");
     let guide = SymbolGuide::parse(&String::from_utf8(read(src)?).map_err(|_| err())?);
     if guide.is_empty() {
         return Err(err());
     }
-    let new_bytes = guide.encode_bin()?;
-    check_size(&new_bytes)?;
+    let bytes = guide.encode_bin()?;
+    check_size(&bytes)?;
+    Ok((guide.len(), bytes))
+}
+
+/// 导入有效源表，保留上一版；新源表无效时不改动目标与备份。
+pub fn compile_symbols_to_bin(src: &Path, dst: &Path) -> io::Result<usize> {
+    let (count, new_bytes) = compile_source(src)?;
     let backup = dst.with_extension(BACKUP_EXT);
     match read(dst) {
         Ok(bytes) if SymbolGuide::decode_bin(&bytes).is_some() => write_atomic(&backup, &bytes)?,
@@ -236,18 +264,145 @@ pub fn compile_symbols_to_bin(src: &Path, dst: &Path) -> io::Result<usize> {
         Err(err) => return Err(err),
     }
     write_atomic(dst, &new_bytes)?;
+    Ok(count)
+}
+
+fn shared_write_directory(dir: &Path) -> io::Result<PathBuf> {
+    let shared = dir.join(SYMBOLS_SHARED_DIR);
+    // 不在目录链接或文件链接上写入，也不跟随链接读取备份。
+    check_type(&shared, true)?;
+    for name in [SYMBOLS_BIN_FILE, YAML_FILE, YAML_BACKUP, PUNCTUATION_YAML] {
+        check_type(&shared.join(name), false)?;
+    }
+    check_type(&paths(&shared)[2], false)?;
+    Ok(shared)
+}
+
+fn check_type(path: &Path, expect_dir: bool) -> io::Result<()> {
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    #[cfg(windows)]
+    let linked = {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x400 != 0
+    };
+    #[cfg(not(windows))]
+    let linked = meta.file_type().is_symlink();
+    if linked || (expect_dir && !meta.is_dir()) || (!expect_dir && !meta.is_file()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "shared symbol path has an unexpected type",
+        ));
+    }
+    Ok(())
+}
+
+fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    match read(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        result => result.map(Some),
+    }
+}
+
+fn set_yaml(path: &Path, bytes: Option<&[u8]>) -> io::Result<()> {
+    if let Some(bytes) = bytes {
+        write_atomic(path, bytes)
+    } else {
+        match std::fs::remove_file(path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    }
+}
+
+fn replace_shared_table(shared: &Path, bytes: &[u8], yaml: Option<&[u8]>) -> io::Result<()> {
+    let [destination, source, _] = paths(shared);
+    let old = read_optional(&source)?;
+    let source_changed = old.as_deref() != yaml;
+    if source_changed {
+        if let Some(old) = &old {
+            write_atomic(&shared.join(YAML_BACKUP), old)?;
+        }
+        set_yaml(&source, yaml)?;
+    }
+    if let Err(error) = write_atomic(&destination, bytes) {
+        if source_changed && let Err(rollback) = set_yaml(&source, old.as_deref()) {
+            tracing::warn!(%rollback, "Failed to restore the prior shared symbol YAML");
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// 设置页导入共用符号与原 YAML。仅含标点时保留在独立源文件，不替换已有引导表。
+pub fn import_shared_symbols(src: &Path, schemes_dir: &Path) -> io::Result<usize> {
+    let raw = read(src)?;
+    let text = std::str::from_utf8(&raw)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let guide = SymbolGuide::parse(text);
+    let yaml = src
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml"));
+    if guide.is_empty() {
+        if yaml && crate::punctuation::RimePunctuation::parse(text).is_ok() {
+            let shared = shared_write_directory(schemes_dir)?;
+            write_atomic(&shared.join(PUNCTUATION_YAML), &raw)?;
+            return Ok(0);
+        }
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "no valid symbol entries",
+        ));
+    }
+    let bytes = guide.encode_bin()?;
+    check_size(&bytes)?;
+    let shared = shared_write_directory(schemes_dir)?;
+    let [_, _, backup] = paths(&shared);
+    if let Some(previous) = load_custom(schemes_dir) {
+        let prior = previous.encode_bin()?;
+        // 同内容重导不消耗一次回退机会。
+        if prior != bytes {
+            write_atomic(&backup, &prior)?;
+        }
+    }
+    replace_shared_table(&shared, &bytes, yaml.then_some(raw.as_slice()))?;
     Ok(guide.len())
 }
 
-/// 仅用已验证的备份恢复目标，备份本身不动。
+fn matches_binary(yaml: &[u8], bin: &[u8]) -> bool {
+    std::str::from_utf8(yaml).ok().is_some_and(|text| {
+        SymbolGuide::parse(text)
+            .encode_bin()
+            .is_ok_and(|encoded| encoded == bin)
+    })
+}
+
+/// 恢复共用表。不把与目标二进制不匹配的 YAML 留作活动源，旧位置不动。
 pub fn restore_symbols_backup(dir: &Path) -> io::Result<()> {
-    let [path, _, backup] = paths(dir);
-    let bytes = read(&backup)?;
+    let shared = shared_write_directory(dir)?;
+    let [_, yaml, backup] = paths(&shared);
+    let bytes = match read(&backup) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => read(&paths(dir)[2])?,
+        result => result?,
+    };
     if SymbolGuide::decode_bin(&bytes).is_none() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "invalid symbol table backup",
         ));
     }
-    write_atomic(&path, &bytes)
+    let mut restored_yaml = None;
+    for source in [yaml, shared.join(YAML_BACKUP)] {
+        if let Some(raw) = read_optional(&source)?
+            && matches_binary(&raw, &bytes)
+        {
+            restored_yaml = Some(raw);
+            break;
+        }
+    }
+    replace_shared_table(&shared, &bytes, restored_yaml.as_deref())
 }

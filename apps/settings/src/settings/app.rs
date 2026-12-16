@@ -249,11 +249,15 @@ impl App for Settings {
                         self.notice = Some(("symbol_guide", tr("common.no_data_dir").to_owned()));
                         return true;
                     };
-                    let dst = schemes.join(yima_core::SYMBOLS_BIN_FILE);
+                    let dst = schemes
+                        .join(yima_core::SYMBOLS_SHARED_DIR)
+                        .join(yima_core::SYMBOLS_BIN_FILE);
                     let shapes = super::rime_punctuation::read_rime_shapes_for_guide_import(&src);
-                    let compiled = yima_core::compile_symbols_to_bin(&src, &dst);
+                    let compiled = yima_core::import_shared_symbols(&src, &schemes);
                     let mut writes = Vec::new();
-                    if compiled.is_ok() && self.config.general.symbol_guide_key().is_none() {
+                    if matches!(compiled, Ok(count) if count > 0)
+                        && self.config.general.symbol_guide_key().is_none()
+                    {
                         writes.push(("general", "symbol_guide_key", toml_edit::Value::from("/")));
                     }
                     let has_shapes = shapes.is_some();
@@ -267,11 +271,11 @@ impl App for Settings {
                     let saved = writes.is_empty() || self.write_many(writes);
                     let mut lines = Vec::new();
                     match compiled {
+                        Ok(0) => {}
                         Ok(count) => lines.push(tr_args(
                             "input.symbol_imported",
                             &[("count", &count.to_string())],
                         )),
-                        Err(_) if has_shapes && saved => {}
                         Err(err) => lines.push(tr_args(
                             "input.symbol_import_failed",
                             &[
