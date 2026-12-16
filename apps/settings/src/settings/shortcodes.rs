@@ -35,7 +35,7 @@ enum ImportStep {
 
 pub(super) enum ImportPrompt {
     Columns(ImportTarget, String, String),
-    Confirm(PreparedImport),
+    Confirm(Box<PreparedImport>),
 }
 
 impl ImportTarget {
@@ -75,12 +75,14 @@ impl ImportTarget {
                 ("examples", &examples),
             ],
         );
-        Ok(ImportStep::Prompt(ImportPrompt::Confirm(PreparedImport {
-            target: self,
-            preview,
-            baseline,
-            note,
-        })))
+        Ok(ImportStep::Prompt(ImportPrompt::Confirm(Box::new(
+            PreparedImport {
+                target: self,
+                preview,
+                baseline,
+                note,
+            },
+        ))))
     }
 }
 
