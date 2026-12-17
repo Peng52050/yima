@@ -72,7 +72,7 @@ pub struct TextPainter {
     weight_aliases: WeightAliases,
 
     /// 系统字体（各地区版本都在），换 locale 时从它重建 [`Self::font_system`]。
-    library: FontLibrary,
+    library: Arc<FontLibrary>,
 
     /// 当前的 locale，决定汉字用哪个地区的字形。
     locale: String,
@@ -82,7 +82,8 @@ pub struct TextPainter {
 }
 
 impl TextPainter {
-    pub fn new(library: FontLibrary) -> Self {
+    pub fn new(library: impl Into<Arc<FontLibrary>>) -> Self {
+        let library = library.into();
         let locale = library.locale().to_owned();
         let mut font_system = library.font_system(&locale);
         let mut weight_aliases = WeightAliases::default();

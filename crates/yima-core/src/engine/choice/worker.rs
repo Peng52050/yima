@@ -44,16 +44,19 @@ impl ChoiceWorker {
                     if let Some((serial, request)) = score
                         && serial == valid.load(Ordering::Relaxed)
                     {
+                        let _cancel = crate::sentence::guard_inference_serial(serial, &valid);
                         done.push((serial, run_score(&*model, request)));
                     }
                     if let Some((serial, requests)) = compose
                         && serial == valid.load(Ordering::Relaxed)
                     {
+                        let _cancel = crate::sentence::guard_inference_serial(serial, &valid);
                         done.push((serial, run_compose(&*model, &requests)));
                     }
                     if let Some((serial, request)) = marks
                         && serial == valid.load(Ordering::Relaxed)
                     {
+                        let _cancel = crate::sentence::guard_inference_serial(serial, &valid);
                         done.push((serial, run_marks(&*model, request)));
                     }
                     // 序号小的先交：壳只在最近一次请求的结果到了才重查

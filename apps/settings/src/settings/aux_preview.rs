@@ -183,10 +183,12 @@ pub fn run_trial(
         sample.push(c);
     }
     let gather_example = if direct {
-        encode("ni").and_then(|keys| {
-            table.codes_of("你").into_iter().find_map(|code| {
-                (code.len() == 2 && code.chars().all(|c| c.is_ascii_lowercase()))
-                    .then(|| format!("{keys}{code}{}", engine.aux_gather_key()))
+        engine.aux_gather_key().and_then(|gather_key| {
+            encode("ni").and_then(|keys| {
+                table.codes_of("你").into_iter().find_map(|code| {
+                    (code.len() == 2 && code.chars().all(|c| c.is_ascii_lowercase()))
+                        .then(|| format!("{keys}{code}{gather_key}"))
+                })
             })
         })
     } else {

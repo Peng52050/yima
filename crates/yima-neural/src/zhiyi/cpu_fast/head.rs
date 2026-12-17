@@ -22,7 +22,7 @@ impl CpuForward {
         prefix_len: usize,
         record_prefix: Option<(usize, &mut KvLayers)>,
         state: &mut CpuState,
-    ) {
+    ) -> Result<(), NeuralError> {
         let w = self.width;
         let heads = self.heads;
         let hd = self.head_dim;
@@ -49,6 +49,9 @@ impl CpuForward {
         }
 
         for (layer_idx, layer) in layers.iter().enumerate() {
+            if yima_core::sentence::inference_cancelled() {
+                return Err(NeuralError::Cancelled);
+            }
             layer_norm_rows(
                 &state.x,
                 len,
@@ -143,6 +146,7 @@ impl CpuForward {
                 state.x[i] += state.proj_out[i];
             }
         }
+        Ok(())
     }
 
     /// 跑编码器 + 选词头：
@@ -171,7 +175,7 @@ impl CpuForward {
                 t,
                 state,
             )?;
-            self.run_encoder(t, 0, block, None, 0, None, state);
+            self.run_encoder(t, 0, block, None, 0, None, state)?;
             self.run_head_layers(
                 &self.choice_head,
                 &self.type_emb_choice,
@@ -182,7 +186,7 @@ impl CpuForward {
                 0,
                 None,
                 state,
-            );
+            )?;
             return Ok((0, t));
         }
 
@@ -197,36 +201,37 @@ impl CpuForward {
         {
             let cached = state.prefix_cache.remove(idx);
             let suf_len = t - prefix_len;
-            let res = self.embed_range(
-                &sequence.ids,
-                &sequence.units,
-                &sequence.markers,
-                prefix_len,
-                suf_len,
-                state,
-            );
-            if res.is_ok() {
-                self.run_encoder(
+            let res = self
+                .embed_range(
+                    &sequence.ids,
+                    &sequence.units,
+                    &sequence.markers,
+                    prefix_len,
                     suf_len,
-                    prefix_len,
-                    None,
-                    Some(&cached.enc_kv),
-                    prefix_len,
-                    None,
                     state,
-                );
-                self.run_head_layers(
-                    &self.choice_head,
-                    &self.type_emb_choice,
-                    suf_len,
-                    prefix_len,
-                    None,
-                    Some(&cached.head_kv),
-                    prefix_len,
-                    None,
-                    state,
-                );
-            }
+                )
+                .and_then(|()| {
+                    self.run_encoder(
+                        suf_len,
+                        prefix_len,
+                        None,
+                        Some(&cached.enc_kv),
+                        prefix_len,
+                        None,
+                        state,
+                    )?;
+                    self.run_head_layers(
+                        &self.choice_head,
+                        &self.type_emb_choice,
+                        suf_len,
+                        prefix_len,
+                        None,
+                        Some(&cached.head_kv),
+                        prefix_len,
+                        None,
+                        state,
+                    )
+                });
             state.prefix_cache.push(cached);
             res?;
             return Ok((prefix_len, suf_len));
@@ -250,7 +255,7 @@ impl CpuForward {
             0,
             Some((prefix_len, &mut enc_kv)),
             state,
-        );
+        )?;
         let mut head_kv = Vec::with_capacity(self.choice_head.len());
         self.run_head_layers(
             &self.choice_head,
@@ -262,7 +267,7 @@ impl CpuForward {
             0,
             Some((prefix_len, &mut head_kv)),
             state,
-        );
+        )?;
         if state.prefix_cache.len() >= PREFIX_CACHE_SLOTS {
             state.prefix_cache.remove(0);
         }
@@ -303,7 +308,7 @@ impl CpuForward {
                 t,
                 state,
             )?;
-            self.run_encoder(t, 0, block, None, 0, None, state);
+            self.run_encoder(t, 0, block, None, 0, None, state)?;
             let type_emb = self
                 .type_emb_p2c
                 .as_deref()
@@ -318,7 +323,7 @@ impl CpuForward {
                 0,
                 None,
                 state,
-            );
+            )?;
             0
         };
 

@@ -535,7 +535,7 @@ fn build_engine(args: &Args) -> Result<Engine, CliError> {
     engine.set_aux_code_key(config.general.aux_code_key(), config.general.page_keys());
     engine.set_aux_gather_key(
         args.aux_gather_key
-            .unwrap_or_else(|| config.general.aux_code_gather_key()),
+            .or_else(|| config.general.aux_code_gather_key()),
         config.general.page_keys(),
     );
     engine.set_aux_keep_empty(config.general.aux_code_keep_empty);

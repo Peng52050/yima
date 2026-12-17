@@ -80,6 +80,7 @@ pub(crate) struct SpellingOptions<'a> {
     pub uv_equivalence: bool,
     pub tolerant: bool,
     pub aliases: Option<&'a std::collections::HashMap<String, String>>,
+    pub super_abbrev: Option<&'a crate::correction::SuperAbbrevProfile>,
 }
 
 impl Default for SpellingOptions<'_> {
@@ -88,6 +89,7 @@ impl Default for SpellingOptions<'_> {
             uv_equivalence: true,
             tolerant: false,
             aliases: None,
+            super_abbrev: None,
         }
     }
 }
@@ -250,6 +252,95 @@ pub(crate) fn segment_with_spelling(
     Ok(results)
 }
 
+pub(crate) fn segment_longest_prefix_with_spelling<'a>(
+    input: &'a str,
+    extra: Option<&SyllableTrie>,
+    options: SpellingOptions<'_>,
+) -> Result<(Vec<Segmentation>, &'a str), ParseError> {
+    match segment_with_spelling(input, extra, options) {
+        Ok(segmentations) => Ok((segmentations, "")),
+        Err(ParseError::NoSegmentation) => segment_longest_prefix_inner(input, extra, options),
+        Err(error) => Err(error),
+    }
+}
+
+/// 单次前向 DP 求可切分的最长合法前缀（避免逐字节回退重复跑 N 次完整 DP）。
+fn segment_longest_prefix_inner<'a>(
+    input: &'a str,
+    extra: Option<&SyllableTrie>,
+    options: SpellingOptions<'_>,
+) -> Result<(Vec<Segmentation>, &'a str), ParseError> {
+    let input = input.trim();
+    if input.is_empty() {
+        return Err(ParseError::Empty);
+    }
+    if let Some((prefix, _)) = input.split_once('\'')
+        && let Ok(segs) = segment_with_spelling(prefix, extra, options)
+    {
+        let prefix_len = prefix.len();
+        if let Ok((rest_segs, tail)) = segment_longest_prefix_inner(&input[prefix_len..], extra, options) {
+            let mut combined = Vec::with_capacity(segs.len() * rest_segs.len());
+            for a in &segs {
+                for b in &rest_segs {
+                    let mut syllables = a.syllables.clone();
+                    syllables.extend(b.syllables.iter().cloned());
+                    combined.push(Segmentation { syllables });
+                }
+            }
+            prune(&mut combined);
+            return Ok((combined, tail));
+        }
+        return Ok((segs, &input[prefix_len..]));
+    }
+    for (position, ch) in input.chars().enumerate() {
+        if !(ch.is_ascii_lowercase() || ch == '\'') {
+            return Err(ParseError::InvalidChar {
+                position: position + 1,
+                ch,
+            });
+        }
+    }
+    let chunk = input.trim_start_matches('\'');
+    if chunk.is_empty() || chunk.contains('\'') {
+        let mut best_end = 0usize;
+        for (at, _) in input.char_indices().skip(1) {
+            if segment_with_spelling(&input[..at], extra, options).is_ok() {
+                best_end = at;
+            }
+        }
+        if best_end > 0 {
+            return segment_with_spelling(&input[..best_end], extra, options)
+                .map(|s| (s, &input[best_end..]));
+        }
+        return Err(ParseError::NoSegmentation);
+    }
+    let mut best = segment_chunk_dp(chunk, true, extra, options);
+    let n = chunk.len();
+    let Some(end) = (1..=n).rfind(|&i| !best[i].is_empty()) else {
+        return Err(ParseError::NoSegmentation);
+    };
+    let consumed = input.len() - chunk.len() + end;
+    let mut result = std::mem::take(&mut best[end]);
+    prune(&mut result);
+    if options.aliases.is_some() || options.tolerant || extra.is_some() {
+        let standard = SpellingOptions {
+            tolerant: false,
+            aliases: None,
+            ..options
+        };
+        if let Ok(std_segs) = segment_inner(&input[..consumed], None, standard)
+            && let Some(preserved) = std_segs.into_iter().find(|s| s.incomplete_count() == 0)
+        {
+            result.push(preserved.clone());
+            prune(&mut result);
+            if !result.contains(&preserved) && !result.is_empty() {
+                *result.last_mut().expect("non-empty") = preserved;
+            }
+        }
+    }
+    Ok((result, &input[consumed..]))
+}
+
 fn segment_inner(
     input: &str,
     extra: Option<&SyllableTrie>,
@@ -342,6 +433,18 @@ fn segment_chunk(
     extra: Option<&SyllableTrie>,
     options: SpellingOptions<'_>,
 ) -> Vec<Segmentation> {
+    let mut best = segment_chunk_dp(chunk, is_last, extra, options);
+    let mut result = std::mem::take(&mut best[chunk.len()]);
+    prune(&mut result);
+    result
+}
+
+fn segment_chunk_dp(
+    chunk: &str,
+    is_last: bool,
+    extra: Option<&SyllableTrie>,
+    options: SpellingOptions<'_>,
+) -> Vec<Vec<Segmentation>> {
     let allow_partial = is_last;
     let n = chunk.len();
     let mut best: Vec<Vec<Segmentation>> = vec![Vec::new(); n + 1];
@@ -393,7 +496,23 @@ fn segment_chunk(
         // 是用户自己隔出来的（`e'liao`），这种输入本来就是简写，不降权；段还能往下切时是从
         // 长串里猜的（`rengemianju` 的 `e` 也能当 `en`），那种要排在正常全拼切分后面 ——
         // 否则两条一样长的切分一起进候选，词频会把「人格面具」挤成「仍恩面具」。
-        for (eaten, syllable) in zero_initial_syllables(rest).filter(|_| zero_initial_enabled()) {
+        let mut zero_candidates: Vec<(usize, &'static str)> = Vec::new();
+        if zero_initial_enabled() {
+            zero_candidates.extend(zero_initial_syllables(rest));
+        } else if let Some(profile) = options.super_abbrev
+            && let Some(first) = rest.chars().next()
+            && let Some(targets) = profile.zero_initial_targets(first)
+        {
+            for &syllable in targets {
+                let eaten = if rest.starts_with(syllable) {
+                    syllable.len()
+                } else {
+                    1
+                };
+                zero_candidates.push((eaten, syllable));
+            }
+        }
+        for (eaten, syllable) in zero_candidates {
             // 整串的最后一格只剩一个字母：那是词尾，不展开（`xia` 的 `a`）
             if eaten == 1 && rest.len() <= 1 && is_last {
                 continue;
@@ -459,9 +578,7 @@ fn segment_chunk(
             prune(&mut best[start + len]);
         }
     }
-    let mut result = std::mem::take(&mut best[n]);
-    prune(&mut result);
-    result
+    best
 }
 
 #[cfg(test)]

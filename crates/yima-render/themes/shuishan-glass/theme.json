@@ -14,8 +14,8 @@
   // 3) 压缩外边距与项内留白，放大候选词字号与行内占比。
   "variables": {
     "text": { "light": "#0f172a", "dark": "#f5f7fa" },
-    "gloss": { "light": "#334155c4", "dark": "#e2e8f0b8" },
-    "faint": { "light": "#4755699e", "dark": "#cbd5e188" },
+    "gloss": { "light": "#334155e6", "dark": "#e2e8f0e0" },
+    "faint": { "light": "#334155bf", "dark": "#cbd5e1c2" },
     "dim": { "light": "#47556938", "dark": "#cbd5e130" },
     "fresh": { "light": "#ea580c", "dark": "#fb923c" },
     "cloud": { "light": "#0284c7", "dark": "#38bdf8" },
@@ -358,15 +358,14 @@
       "border": { "width": 1, "color": "@edge" },
       "effects": [{ "type": "drop-shadow", "y": 4, "blur": 12, "color": "#00000026" }],
       "children": [
-        { "type": "use", "component": "top_line", "margin": [0, 2, 0, 2] },
+        { "type": "use", "component": "header_line", "margin": [0, 2, 0, 2] },
         {
           "type": "frame",
           "when": "candidates",
           "align_self": "stretch",
           "gap": 1,
           "children": [
-            { "type": "repeat", "bind": "candidates", "component": "item" },
-            { "type": "use", "component": "glass-pager" }
+            { "type": "repeat", "bind": "candidates", "component": "item" }
           ]
         },
         {

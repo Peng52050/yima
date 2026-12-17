@@ -5,7 +5,7 @@ use memmap2::Mmap;
 
 /// 一段 UTF-8 文本（arena）：从 TSV 解析出来时是自己的 `String`，从 `.qj` 打开时是映射文件里的一段，
 /// 打开时校验过一次 UTF-8。对外都是 `&str`。
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Text {
     /// 内存里自己的。
     Owned(String),
@@ -35,6 +35,12 @@ impl Text {
         let bytes = map.get(offset..offset + len)?;
         // 中文 arena 上 simdutf8 比标准库快 5–12 倍（实测见基准报告），语义与 `str::from_utf8` 相同。
         simdutf8::basic::from_utf8(bytes).ok()?;
+        Some(Self::Mapped { map, offset, len })
+    }
+
+    /// 跳过全分节 `simdutf8` 扫描（仅在容器头带 [`crate::FLAG_UTF8_VALIDATED`] 时使用，仍校验边界）。
+    pub(crate) fn mapped_trusted(map: Arc<Mmap>, offset: usize, len: usize) -> Option<Self> {
+        let _ = map.get(offset..offset + len)?;
         Some(Self::Mapped { map, offset, len })
     }
 }

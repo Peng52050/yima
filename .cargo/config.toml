@@ -3,3 +3,7 @@
 [target.x86_64-pc-windows-gnu]
 linker = "rust-lld"
 rustflags = ["-C", "target-feature=+crt-static", "-C", "link-self-contained=yes"]
+
+[env]
+TEMP = "D:\\ProgramData\\.Temp"
+TMP = "D:\\ProgramData\\.Temp"

@@ -39,7 +39,10 @@ pub use lattice_edge::LatticeEdge;
 pub use personal::Personal;
 pub use phrase_model::PhraseModel;
 pub use pieces::text_pieces;
-pub use scorer::{GenerationMode, SentenceScorer};
+pub use scorer::{
+    GenerationMode, InferenceCancelGuard, InferenceCancelToken, SentenceScorer,
+    current_cancel_token, guard_inference_serial, inference_cancelled, install_cancel_token,
+};
 pub use search_input::SearchInput;
 pub use sentence_word::SentenceWord;
 pub use span::{MAX_SPAN_CACHE_ENTRIES, SpanCache, SpanWord, kept_hits};

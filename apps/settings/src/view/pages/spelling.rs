@@ -121,6 +121,15 @@ pub(super) fn rules(
             .disabled(!editor.dirty())
             .build(ui, theme, ids[3], save)?;
         let reset = Button::new(tr("spelling.restore")).build(ui, theme, ids[4], restore)?;
+        let clear = crate::view::parts::actions::clear_button(
+            ui,
+            page,
+            if tolerant {
+                crate::message::ClearTarget::TolerantSpelling
+            } else {
+                crate::message::ClearTarget::SpellingCorrection
+            },
+        )?;
         let actions = ui.scene().node(
             Style {
                 flex_direction: FlexDirection::Row,
@@ -129,7 +138,7 @@ pub(super) fn rules(
                 ..Style::default()
             },
             Visual::Group,
-            &[save, reset],
+            &[save, reset, clear],
         )?;
         let mut content = vec![hint, input, actions];
         if let Some(error) = editor.saved_error {

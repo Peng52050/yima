@@ -11,6 +11,7 @@ mod ding_preview;
 pub mod experimental;
 pub mod input;
 pub mod language;
+pub mod model;
 pub mod phrases;
 pub mod shortcuts;
 mod spelling;

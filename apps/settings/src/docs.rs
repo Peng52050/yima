@@ -373,6 +373,7 @@ const PAGES: &[(PageId, &str, &str)] = &[
     (PageId::Shortcuts, "personalize/keys-settings", ""),
     (PageId::Phrases, "personalize/phrases", ""),
     (PageId::Dictionaries, "personalize/dictionaries", ""),
+    (PageId::Model, "input/sentence", ""),
     (PageId::Cloud, "cloud/index", ""),
     (PageId::Stats, "learning/statistics", ""),
     (PageId::Vocabulary, "learning/vocabulary", ""),

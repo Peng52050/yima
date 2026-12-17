@@ -39,6 +39,10 @@ impl Engine {
             text: last.text.clone(),
             chosen: text.to_owned(),
         });
+        // 退格删掉误上屏词并在同一输入串下改选另一候选时，记录轻量个人混淆惩罚，将该误选词顺延一格
+        if !self.learner.muted() && !text.is_empty() && !last.input.is_empty() {
+            self.learner.demote(&last.input, &last.text);
+        }
         if let Some(chosen) = &last.chosen {
             self.learner.unrecord(chosen);
         }
@@ -92,3 +96,104 @@ const RETYPE_MIN_LETTERS: usize = 3;
 
 /// 跨上屏重打最多差几处编辑。
 const RETYPE_MAX_EDITS: usize = 2;
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use yima_dictionary::Dictionary;
+
+    use crate::candidate::Candidate;
+    use crate::engine::Engine;
+    use crate::engine::learning::Learner;
+
+    #[derive(Default)]
+    struct DemoteTracker {
+        demoted: HashMap<(String, String), u32>,
+    }
+
+    impl Learner for DemoteTracker {
+        fn record(&mut self, _candidate: &Candidate) {}
+        fn weight(&self, _text: &str) -> u32 {
+            0
+        }
+        fn has_weights(&self) -> bool {
+            false
+        }
+        fn has_choices_for(&self, _input: &str) -> bool {
+            false
+        }
+        fn demote(&mut self, input: &str, text: &str) {
+            *self
+                .demoted
+                .entry((input.to_owned(), text.to_owned()))
+                .or_default() += 1;
+        }
+        fn demotion(&self, input: &str, text: &str) -> u32 {
+            self.demoted
+                .get(&(input.to_owned(), text.to_owned()))
+                .copied()
+                .unwrap_or(0)
+        }
+    }
+
+    fn test_engine() -> Engine {
+        let dict = Dictionary::parse("沃德\two de\t8000\n我的\two de\t5000\n").unwrap();
+        Engine::new(dict).with_learner(Box::new(DemoteTracker::default()))
+    }
+
+    #[test]
+    fn retracted_commit_demotes_confused_word_for_same_input() {
+        let mut engine = test_engine();
+        engine.set_input("wode");
+        let first = engine.query().unwrap().candidates.items[0].clone();
+        assert_eq!(first.text, "沃德");
+        let committed = engine.commit(&first);
+        assert_eq!(committed, "沃德");
+
+        // 退格删掉误选词「沃德」并重输同一拼音改选「我的」
+        engine.note_backspace();
+        engine.note_backspace();
+        engine.set_input("wode");
+        let second = engine.query().unwrap().candidates.items[1].clone();
+        assert_eq!(second.text, "我的");
+        let _ = engine.commit(&second);
+
+        engine.set_input("wode");
+        let after: Vec<String> = engine
+            .query()
+            .unwrap()
+            .candidates
+            .items
+            .into_iter()
+            .map(|c| c.text)
+            .collect();
+        assert_eq!(&after[..2], ["我的", "沃德"]);
+    }
+
+    #[test]
+    fn retracted_commit_does_not_demote_in_private_mode() {
+        let mut engine = test_engine();
+        engine.set_private(true);
+        engine.set_input("wode");
+        let first = engine.query().unwrap().candidates.items[0].clone();
+        let _ = engine.commit(&first);
+
+        engine.note_backspace();
+        engine.note_backspace();
+        engine.set_input("wode");
+        let second = engine.query().unwrap().candidates.items[1].clone();
+        let _ = engine.commit(&second);
+
+        engine.set_input("wode");
+        let after: Vec<String> = engine
+            .query()
+            .unwrap()
+            .candidates
+            .items
+            .into_iter()
+            .map(|c| c.text)
+            .collect();
+        assert_eq!(&after[..2], ["沃德", "我的"]);
+    }
+}

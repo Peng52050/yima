@@ -288,6 +288,7 @@ impl PhrasesPage {
             text: self.text.string().to_string(),
             weight: parse_weight(&self.weight.stringValue().to_string())?,
             enabled: self.enabled.state() == NSControlStateValueOn,
+            scheme: None,
         })
     }
 }

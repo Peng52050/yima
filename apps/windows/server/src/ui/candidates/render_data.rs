@@ -127,6 +127,8 @@ impl RenderData {
                     self.english_reading_ipa,
                     marker,
                     &frame.marker_position,
+                    frame.marker_scale,
+                    frame.marker_opacity,
                     reranked,
                 );
                 let mut diff = frame.differs.get(i).cloned().unwrap_or_default();

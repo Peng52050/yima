@@ -21,7 +21,8 @@ pub use costs::TypoCosts;
 pub use edit::{Edit, variants};
 pub use result::Correction;
 pub use rime::{
-    RimeDerivations, RimeRuleError, RimeRuleIssue, RimeRuleWarning, compile_rime_derivations,
+    DEFAULT_RIME_SUPER_ABBREV_RULES, RimeDerivations, RimeRuleError, RimeRuleIssue,
+    RimeRuleWarning, SuperAbbrevProfile, compile_rime_derivations, compile_rime_super_abbrev,
     compile_rime_tolerant_derivations,
 };
 pub use rule::{MAX_EXPANDED_SPELLING_RULES, SpellingRule, validate_spelling_rules};

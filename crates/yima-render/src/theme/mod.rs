@@ -327,11 +327,13 @@ pub struct Theme {
     /// 用深色那一套值。
     dark: bool,
 
-    /// 图片与字体素材，同一主题的浅色 / 深色共用。用户主题读目录时就填好；
-    /// 内置主题第一次画到才从 `embedded` 解码：内置主题有好几个带图的，而一次只画一个。
+    /// 图片与字体素材，同一主题的浅色 / 深色共用。无论内置或用户主题均按需通过 `OnceLock` 延迟解码。
     assets: Arc<OnceLock<Assets>>,
 
-    /// 内置主题编进程序的图片；别的主题为空。
+    /// 用户主题目录；内置或纯 JSON 主题为 `None`。
+    assets_dir: Option<PathBuf>,
+
+    /// 内置主题（或其继承主题）编进程序的图片；别的主题为空。
     embedded: EmbeddedFiles,
 
     /// 字族表与命名样式，同一主题的浅色 / 深色共用。
@@ -390,12 +392,13 @@ impl Theme {
         Self::from_value(value, &[], dark)
     }
 
-    /// 读主题目录：`dir/theme.json`、同目录的显示面文件（见 `surface_files.rs`），加它们用到的图片与字体（路径相对 `dir`）。
+    /// 读主题目录：`dir/theme.json`、同目录的显示面文件（见 `surface_files.rs`），图片与字体按需延迟解码。
     pub fn from_dir(dir: &Path, dark: bool) -> Result<Self, ThemeError> {
         let source = surface_files::read_dir(dir)?;
         let inherited = extends::base_id(&source.value).map_or(&[][..], |id| builtin_files(&id));
         let mut theme = Self::from_value(source.value, &source.surfaces, dark)?;
-        theme.assets = Arc::new(OnceLock::from(Assets::load(&theme.file, dir, inherited)));
+        theme.assets_dir = Some(dir.to_path_buf());
+        theme.embedded = inherited;
         Ok(theme)
     }
 
@@ -404,7 +407,8 @@ impl Theme {
         let value = skin_toml::read_dir(dir, id)?;
         let inherited = extends::base_id(&value).map_or(&[][..], |base| builtin_files(&base));
         let mut theme = Self::from_value(value, &[skin_toml::SKIN_FILE], dark)?;
-        theme.assets = Arc::new(OnceLock::from(Assets::load(&theme.file, dir, inherited)));
+        theme.assets_dir = Some(dir.to_path_buf());
+        theme.embedded = inherited;
         Ok(theme)
     }
 
@@ -438,6 +442,7 @@ impl Theme {
             file: Arc::new(file),
             dark,
             assets: Arc::default(),
+            assets_dir: None,
             embedded: &[],
         };
         Ok(theme.with_dark(dark))
@@ -454,6 +459,7 @@ impl Theme {
             file: Arc::clone(&self.file),
             dark: self.locked_dark().unwrap_or(dark),
             assets: Arc::clone(&self.assets),
+            assets_dir: self.assets_dir.clone(),
             embedded: self.embedded,
             families: Arc::clone(&self.families),
             sizes: self.sizes,
@@ -579,6 +585,14 @@ impl Theme {
         &self.file.meta.license
     }
 
+    /// 主题是否锁定为仅浅色 (`Some(false)`) / 仅深色 (`Some(true)`)；双模式跟随外观时返回 `None`。
+    pub fn appearance_locked(&self) -> Option<bool> {
+        self.file
+            .meta
+            .appearance
+            .map(|appearance| matches!(appearance, LockedAppearance::Dark))
+    }
+
     /// 样式里写到的系统字族名（不含 `system`）。壳按名字查出字体文件，交给 [`crate::Renderer::load_theme_fonts`]。
     /// 主题变量按当前外观取的颜色（`surface`、`accent`…）；没有这个变量时为 `None`。
     /// 渲染器之外还要配色的地方用（手机壳的候选条底色、键盘）。
@@ -617,12 +631,10 @@ impl Theme {
     }
 
     fn assets(&self) -> &Assets {
-        self.assets.get_or_init(|| {
-            if self.embedded.is_empty() {
-                Assets::default()
-            } else {
-                Assets::embedded(&self.file, self.embedded)
-            }
+        self.assets.get_or_init(|| match &self.assets_dir {
+            Some(dir) => Assets::load(&self.file, dir, self.embedded),
+            None if self.embedded.is_empty() => Assets::default(),
+            None => Assets::embedded(&self.file, self.embedded),
         })
     }
 
@@ -903,5 +915,63 @@ mod tests {
             theme.with_candidate_weight(None).font("candidate"),
             theme.font("candidate")
         );
+    }
+
+    fn composite_over(fg: Color, bg: (f32, f32, f32)) -> (f32, f32, f32) {
+        let a = f32::from(fg.a) / 255.0;
+        (
+            f32::from(fg.r) / 255.0 * a + bg.0 * (1.0 - a),
+            f32::from(fg.g) / 255.0 * a + bg.1 * (1.0 - a),
+            f32::from(fg.b) / 255.0 * a + bg.2 * (1.0 - a),
+        )
+    }
+
+    fn rel_lum(c: (f32, f32, f32)) -> f32 {
+        let lin = |v: f32| {
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c.0) + 0.7152 * lin(c.1) + 0.0722 * lin(c.2)
+    }
+
+    fn contrast_ratio(a: (f32, f32, f32), b: (f32, f32, f32)) -> f32 {
+        let (l1, l2) = (rel_lum(a), rel_lum(b));
+        (l1.max(l2) + 0.05) / (l1.min(l2) + 0.05)
+    }
+
+    #[test]
+    fn builtin_glass_and_contrast_themes_meet_wcag_aa() {
+        let lib = ThemeLibrary::load(None);
+        for (id, dark_modes) in [
+            ("glass", &[false, true][..]),
+            ("shuishan-glass", &[false, true][..]),
+            ("liquid-highlight", &[false, true][..]),
+            ("high-contrast-light", &[false][..]),
+            ("high-contrast-dark", &[true][..]),
+        ] {
+            for &dark in dark_modes {
+                let theme = lib.resolve(id, dark);
+                let backdrop = if dark { (0.12, 0.13, 0.16) } else { (0.95, 0.96, 0.98) };
+                let surface = composite_over(theme.color(&ColorRef::Variable("surface".into())), backdrop);
+                for var in ["text", "gloss", "faint"] {
+                    let fg = composite_over(theme.color(&ColorRef::Variable(var.into())), surface);
+                    let ratio = contrast_ratio(fg, surface);
+                    assert!(
+                        ratio >= 4.5,
+                        "theme {id} (dark={dark}) `{var}` contrast {ratio:.2} < 4.5"
+                    );
+                }
+                let accent = composite_over(theme.color(&ColorRef::Variable("accent".into())), surface);
+                let hl_text = composite_over(theme.color(&ColorRef::Variable("hl_text".into())), accent);
+                let hl_ratio = contrast_ratio(hl_text, accent);
+                assert!(
+                    hl_ratio >= 4.5,
+                    "theme {id} (dark={dark}) `hl_text` on `accent` contrast {hl_ratio:.2} < 4.5"
+                );
+            }
+        }
     }
 }

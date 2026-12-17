@@ -9,6 +9,20 @@ use crate::message::FieldId;
 
 impl Settings {
     /// 方案实表描述优先铺底，配置仅覆盖显式填写的字段。
+    fn current_code_input_mode(&self) -> yima_core::CodeInputMode {
+        let Some(id) = self.config.general.code() else {
+            return yima_core::CodeInputMode::Auto;
+        };
+        if let Some(mode) = self.config.code_rules(&id).input_mode() {
+            return mode;
+        }
+        self.library
+            .code_schemes
+            .iter()
+            .find(|entry| entry.id == id)
+            .map_or(yima_core::CodeInputMode::Auto, |entry| entry.input_mode)
+    }
+
     fn current_ding_rule(&self) -> yima_core::DingRule {
         let Some(id) = self.config.general.code() else {
             return yima_core::DingRule::default();
@@ -28,6 +42,7 @@ impl Settings {
         for id in FieldId::ALL {
             self.reset_field(id);
         }
+        self.reset_field(FieldId::ThemeSearch);
         self
     }
 
@@ -40,7 +55,7 @@ impl Settings {
             FieldId::ApiKey => String::new(),
             FieldId::HalfWidthSymbols => self.config.general.half_width_symbols.clone(),
             FieldId::FuzzyCustom => self.config.fuzzy.custom.join(" "),
-            FieldId::VocabularySearch => String::new(),
+            FieldId::VocabularySearch | FieldId::ThemeSearch => String::new(),
             // 屏蔽词输入框每次都是空的，等这一条敲完再提交
             FieldId::BlockedWord => String::new(),
             FieldId::WebDavUrl => self.config.webdav.url.clone(),
@@ -64,6 +79,8 @@ impl Settings {
             FieldId::ReversePinyinPrefix => self.config.reverse_lookup.pinyin_prefix.clone(),
             FieldId::DownloadCustomMirror => self.config.download.custom_mirror_url.clone(),
             FieldId::DownloadProxy => self.config.download.proxy.clone(),
+            FieldId::PairDisabled => self.config.general.pair_disabled.join(" "),
+            FieldId::PairCustom => self.config.general.pair_custom.join(" "),
             FieldId::PhraseCode | FieldId::PhraseWeight | FieldId::PhraseText => return,
         };
         self.fields.insert(id, TextEdit::new(value));
@@ -111,7 +128,8 @@ impl Settings {
             FieldId::PhraseCode
             | FieldId::PhraseWeight
             | FieldId::PhraseText
-            | FieldId::VocabularySearch => return,
+            | FieldId::VocabularySearch
+            | FieldId::ThemeSearch => return,
             FieldId::ApiKey if text.is_empty() => {}
             // 密码框看不见内容，粘贴多了（带上了终端提示符、命令）用户发现不了
             FieldId::ApiKey if text.chars().any(|c| !c.is_ascii_graphic()) => {
@@ -140,13 +158,13 @@ impl Settings {
                 };
                 match yima_platform::save_webdav_password(user_dir, &text) {
                     Ok(()) => {
-                        self.notice = Some((
-                            "webdav",
-                            "WebDAV 密码已安全保存至本地 .env（不会上传云端）".to_owned(),
-                        ));
+                        self.notice = Some(("webdav", tr("notice.webdav_pwd_saved").to_owned()));
                     }
                     Err(err) => {
-                        self.notice = Some(("webdav", format!("保存 WebDAV 密码失败：{err}")));
+                        self.notice = Some((
+                            "webdav",
+                            tr_args("notice.webdav_pwd_failed", &[("error", &err)]),
+                        ));
                     }
                 }
             }
@@ -164,12 +182,10 @@ impl Settings {
                     let s = ch.to_string();
                     self.write("aux_code", "separator", s.as_str());
                     self.write("general", "aux_code_key", s.as_str());
-                    self.notice = Some(("aux_custom", format!("直接辅码分隔符已设为 {ch}")));
+                    self.notice =
+                        Some(("aux_custom", tr_args("notice.aux_sep_saved", &[("key", &ch)])));
                 } else {
-                    self.notice = Some((
-                        "aux_custom",
-                        "分隔符须为单个半角符号（如 ; 或 /），且不能与翻页键冲突".to_owned(),
-                    ));
+                    self.notice = Some(("aux_custom", tr("notice.aux_sep_invalid").to_owned()));
                 }
             }
             FieldId::AuxAlphabet => {
@@ -184,9 +200,9 @@ impl Settings {
                     self.write("aux_code", "alphabet", clean.as_str());
                 }
                 let msg = if clean.is_empty() {
-                    "已取消辅码字母集限制（沿用码表全部字符）".to_owned()
+                    tr("notice.aux_alphabet_cleared").to_owned()
                 } else {
-                    format!("辅码有效键集已设为：{clean}")
+                    tr_args("notice.aux_alphabet_saved", &[("keys", &clean)])
                 };
                 self.notice = Some(("aux_custom", msg));
             }
@@ -225,7 +241,7 @@ impl Settings {
                 if norm == current {
                     return;
                 }
-                match norm.validate() {
+                match norm.validate_for_mode(self.current_code_input_mode()) {
                     Ok(()) => {
                         let value = match id {
                             FieldId::DingMajorKeys => norm.major_keys,
@@ -233,7 +249,7 @@ impl Settings {
                             _ => norm.pattern,
                         };
                         self.write(&format!("code.{scheme_id}"), id.key(), value);
-                        self.notice = Some(("code_ding", "顶功集合与模板已保存".to_owned()));
+                        self.notice = Some(("code_ding", tr("notice.ding_rules_saved").to_owned()));
                     }
                     Err(err) => {
                         self.notice = Some(("code_ding", err));
@@ -250,20 +266,20 @@ impl Settings {
                         if c == p0 || c == p1 {
                             self.notice = Some((
                                 "super_tips",
-                                format!(
-                                    "已保存 {c}，但与当前翻页键 [{p0}{p1}] 冲突（翻页优先），建议换用非翻页键"
+                                tr_args(
+                                    "notice.tips_key_conflict",
+                                    &[("key", &c), ("p0", &p0), ("p1", &p1)],
                                 ),
                             ));
                         } else {
-                            self.notice =
-                                Some(("super_tips", format!("Super Tips 快捷上屏键已设为 {c}")));
+                            self.notice = Some((
+                                "super_tips",
+                                tr_args("notice.tips_key_saved", &[("key", &c)]),
+                            ));
                         }
                     }
                     _ => {
-                        self.notice = Some((
-                            "super_tips",
-                            "请输入单个 ASCII 标点符号（如 . / ' ；字母数字无效）".to_owned(),
-                        ));
+                        self.notice = Some(("super_tips", tr("notice.tips_key_invalid").to_owned()));
                     }
                 }
             }
@@ -278,16 +294,19 @@ impl Settings {
                         _ => "z",
                     };
                     self.write("reverse_lookup", id.key(), fallback);
-                    self.notice =
-                        Some(("reverse_lookup", format!("已恢复默认反查前缀：{fallback}")));
-                } else if !norm.chars().all(|c| c.is_ascii_graphic()) {
                     self.notice = Some((
                         "reverse_lookup",
-                        "反查前缀仅支持 ASCII 字母或符号（如 ub / ux / z）".to_owned(),
+                        tr_args("notice.rev_prefix_reset", &[("prefix", &fallback)]),
                     ));
+                } else if !norm.chars().all(|c| c.is_ascii_graphic()) {
+                    self.notice =
+                        Some(("reverse_lookup", tr("notice.rev_prefix_invalid").to_owned()));
                 } else {
                     self.write("reverse_lookup", id.key(), norm.as_str());
-                    self.notice = Some(("reverse_lookup", format!("反查前缀已设为：{norm}")));
+                    self.notice = Some((
+                        "reverse_lookup",
+                        tr_args("notice.rev_prefix_saved", &[("prefix", &norm)]),
+                    ));
                 }
             }
             FieldId::DownloadCustomMirror => {
@@ -304,6 +323,25 @@ impl Settings {
                 };
                 if value != self.config.download.proxy {
                     self.write("download", "proxy", value);
+                }
+            }
+            FieldId::PairDisabled => {
+                let items: Vec<String> = text
+                    .split_whitespace()
+                    .filter_map(|s| s.chars().next().map(|c| c.to_string()))
+                    .collect();
+                if items != self.config.general.pair_disabled {
+                    self.write_list("general", "pair_disabled", &items);
+                }
+            }
+            FieldId::PairCustom => {
+                let items: Vec<String> = text
+                    .split_whitespace()
+                    .filter(|s| s.contains('|'))
+                    .map(str::to_owned)
+                    .collect();
+                if items != self.config.general.pair_custom {
+                    self.write_list("general", "pair_custom", &items);
                 }
             }
         }

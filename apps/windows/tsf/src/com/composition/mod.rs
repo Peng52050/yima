@@ -179,10 +179,13 @@ fn report_caret(shared: &Shared, engine: &SharedClient, context: &ITfContext, ec
         None => return,
     };
     let rect = match measured {
-        Some(rect) => rect,
-        None => match shared.anchor() {
+        Some(rect) => {
+            shared.set_session_anchor(Some(rect));
+            rect
+        }
+        None => match shared.anchor().or_else(|| shared.session_anchor()) {
             Some(rect) => {
-                super::log::log("候选锚点 来源=沿用本段");
+                super::log::log("候选锚点 来源=沿用本段或会话");
                 rect
             }
             None => {

@@ -6,14 +6,14 @@
   // 照 macOS 26 自带简体拼音：胶囊条、淡灰描边、轻阴影，选中项是蓝色胶囊，右端分隔线加箭头
   "variables": {
     "text": { "light": "#1d1d1f", "dark": "#f5f5f7" },
-    "gloss": { "light": "#1d1d1f99", "dark": "#f5f5f7a6" },
-    "faint": { "light": "#1d1d1f73", "dark": "#f5f5f780" },
+    "gloss": { "light": "#1d1d1fcc", "dark": "#f5f5f7d9" },
+    "faint": { "light": "#1d1d1fb8", "dark": "#f5f5f7b8" },
     "dim": { "light": "#1d1d1f2e", "dark": "#f5f5f72e" },
     "surface": { "light": "#fbfbfde6", "dark": "#2c2c2ee6" },
     "edge": { "light": "#00000029", "dark": "#ffffff2e" },
     "divider": { "light": "#0000001f", "dark": "#ffffff26" },
-    "accent": { "light": "#2f7cf6", "dark": "#2f7cf6" },
-    "status_accent": { "light": "#2f7cf6", "dark": "#4a90ff" },
+    "accent": { "light": "#1d5fd6", "dark": "#2563eb" },
+    "status_accent": { "light": "#1d5fd6", "dark": "#4a90ff" },
 
     "hl_text": "#ffffff",
     "hl_gloss": "#ffffffd9",
@@ -85,10 +85,9 @@
       "fill": "@surface", "radius": 12, "border": { "width": 1, "color": "@edge" },
       "effects": [{ "type": "drop-shadow", "y": 4, "blur": 14, "color": "#00000026" }],
       "children": [
-        { "type": "use", "component": "top_line", "margin": [0, 8, 0, 8] },
+        { "type": "use", "component": "header_line", "margin": [0, 8, 0, 8] },
         { "type": "frame", "when": "candidates", "table": { "row_height": 26 }, "align_self": "stretch",
-          "children": [{ "type": "repeat", "bind": "candidates", "component": "row" }] },
-        { "type": "use", "component": "pager", "align_self": "end", "margin": [2, 6, 2, 0] }
+          "children": [{ "type": "repeat", "bind": "candidates", "component": "row" }] }
       ]
     },
     "horizontal": {
@@ -96,11 +95,10 @@
       "fill": "@surface", "radius": 14, "border": { "width": 1, "color": "@edge" },
       "effects": [{ "type": "drop-shadow", "y": 4, "blur": 14, "color": "#00000026" }],
       "children": [
-        { "type": "use", "component": "top_line", "margin": [0, 11, 0, 11] },
+        { "type": "use", "component": "header_line", "margin": [0, 11, 0, 11] },
         { "type": "frame", "when": "candidates", "align_self": "stretch", "gap": 2,
           "children": [
-            { "type": "repeat", "bind": "candidates", "component": "item" },
-            { "type": "use", "component": "glass-pager" }
+            { "type": "repeat", "bind": "candidates", "component": "item" }
           ] },
         { "type": "annotation", "bind": "highlighted.annotation", "when": "highlighted.annotation|annotation_slot",
           "font": "annotation", "gloss": "@gloss", "fresh": "@fresh", "faint": "@faint",

@@ -5,7 +5,7 @@ use bamboo_slip::{Button, RenderError, SettingRow, TextField, Ui, Visual, group,
 use yima_download::webdav::WebDavAction;
 use yima_platform::LogLevel;
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_args};
 use crate::message::{FieldId, Message};
 use crate::system::action::Action;
 use crate::view::Page;
@@ -73,39 +73,65 @@ pub fn advanced(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
         ui,
         page,
         FieldId::WebDavUrl,
-        "WebDAV 目录地址",
-        Some("例如坚果云 https://dav.jianguoyun.com/dav/yima/（回车保存）"),
+        tr("advanced.webdav_url"),
+        Some(tr("advanced.webdav_url_info")),
         "https://dav.jianguoyun.com/dav/yima/",
     )?;
     let dav_user = webdav_field(
         ui,
         page,
         FieldId::WebDavUsername,
-        "用户名",
+        tr("advanced.webdav_username"),
         None,
-        "账号 / 邮箱",
+        tr("advanced.webdav_username_ph"),
     )?;
     let dav_pass = webdav_field(
         ui,
         page,
         FieldId::WebDavPassword,
-        "密码 / 应用授权码",
-        Some("仅保存在本地 user\\.env，不写入 config.toml 也不会上传云端"),
+        tr("advanced.webdav_password"),
+        Some(tr("advanced.webdav_password_info")),
         if has_pwd {
-            "已保存（输入新密码可覆盖）"
+            tr("advanced.webdav_password_saved")
         } else {
-            "输入密码或应用授权码后回车"
+            tr("advanced.webdav_password_prompt")
         },
     )?;
     let dav_auto = toggle_info(
         ui,
         page,
-        "定时自动双向同步",
-        Some("后台只同步界面偏好和下方明确授权的数据"),
+        tr("advanced.webdav_auto_sync"),
+        Some(tr("advanced.webdav_auto_sync_info")),
         ("webdav", "auto_sync"),
         webdav.auto_sync,
         false,
     )?;
+    let dav_interval_mins = webdav.effective_interval_minutes().min(240);
+    let dav_interval_label =
+        tr_args("advanced.webdav_interval_mins", &[("n", &dav_interval_mins)]);
+    let dav_interval = SettingRow::new(tr("advanced.webdav_interval"))
+        .info(tr("advanced.webdav_interval_info"))
+        .control(
+            bamboo_slip::Stepper::new(&dav_interval_label)
+                .limits(dav_interval_mins > 5, dav_interval_mins < 240)
+                .disabled(!webdav.auto_sync || busy)
+                .build(
+                    ui,
+                    theme,
+                    "webdav-interval",
+                    Message::set(
+                        "webdav",
+                        "interval_minutes",
+                        dav_interval_mins.saturating_sub(5).max(5) as i64,
+                    ),
+                    Message::set(
+                        "webdav",
+                        "interval_minutes",
+                        (dav_interval_mins + 5).min(240) as i64,
+                    ),
+                )?,
+        )
+        .build(ui, theme)?;
     let dav_words = toggle_info(
         ui,
         page,
@@ -133,29 +159,37 @@ pub fn advanced(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
         webdav.sync_scenes,
         busy,
     )?;
-    let btn_test = Button::new("测试连接").disabled(busy).build(
+    let btn_test = Button::new(tr("advanced.webdav_test")).disabled(busy).build(
         ui,
         theme,
         "webdav-test",
         Message::WebDav(WebDavAction::Test),
     )?;
-    let btn_upload = Button::new("立即上传").disabled(busy).build(
+    let btn_upload = Button::new(tr("advanced.webdav_upload")).disabled(busy).build(
         ui,
         theme,
         "webdav-upload",
         Message::WebDav(WebDavAction::Upload),
     )?;
-    let btn_pull = Button::new("立即拉取").disabled(busy).build(
+    let btn_pull = Button::new(tr("advanced.webdav_pull")).disabled(busy).build(
         ui,
         theme,
         "webdav-pull",
         Message::WebDav(WebDavAction::Pull),
     )?;
-    let btn_sync = Button::new("双向同步").primary().disabled(busy).build(
+    let btn_sync = Button::new(tr("advanced.webdav_sync"))
+        .primary()
+        .disabled(busy)
+        .build(
+            ui,
+            theme,
+            "webdav-sync",
+            Message::WebDav(WebDavAction::Sync),
+        )?;
+    let btn_clear = crate::view::parts::actions::clear_button(
         ui,
-        theme,
-        "webdav-sync",
-        Message::WebDav(WebDavAction::Sync),
+        page,
+        crate::message::ClearTarget::WebDav,
     )?;
     let dav_btns = ui.scene().node(
         Style {
@@ -164,17 +198,17 @@ pub fn advanced(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
             ..Style::default()
         },
         Visual::Group,
-        &[btn_test, btn_upload, btn_pull, btn_sync],
+        &[btn_test, btn_upload, btn_pull, btn_sync, btn_clear],
     )?;
     let dav_actions = with_notice(
         ui,
         page,
-        SettingRow::new("同步操作")
-            .info("拉取会备份被修改的配置；旧远端配置保留，不自动迁移")
+        SettingRow::new(tr("advanced.webdav_actions"))
+            .info(tr("advanced.webdav_actions_info"))
             .control(dav_btns),
         "webdav",
     )?;
-    out.push(section_title(ui, theme, "WebDAV 云同步")?);
+    out.push(section_title(ui, theme, tr("advanced.webdav_section"))?);
     out.push(group(
         ui,
         theme,
@@ -183,6 +217,7 @@ pub fn advanced(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
             dav_user,
             dav_pass,
             dav_auto,
+            dav_interval,
             dav_words,
             dav_frequency,
             dav_scenes,

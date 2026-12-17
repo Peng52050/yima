@@ -64,6 +64,12 @@ impl FrequencyLearner {
                 return Err(io::Error::other("user code words changed before undo").into());
             }
             replace(&path, &current, previous)?;
+            if let Some(dir) = path.parent() {
+                let yaml_path = yima_core::user_words_yaml_path(dir, Some(&edit.key.0));
+                if yaml_path.is_file() {
+                    let _ = yima_core::append_user_word_yaml(&yaml_path, &edit.key.1, &edit.code);
+                }
+            }
             self.code_words.learn(&edit.key.0, &edit.key.1, &edit.code);
             self.code_words.dirty = false;
             Ok(None)
@@ -99,6 +105,12 @@ impl FrequencyLearner {
             }
 
             replace(&path, &current, &shortened)?;
+            if let Some(dir) = path.parent() {
+                let yaml_path = yima_core::user_words_yaml_path(dir, Some(&edit.key.0));
+                if yaml_path.is_file() {
+                    let _ = yima_core::remove_user_code_word_yaml(&yaml_path, &edit.key.1, &edit.code);
+                }
+            }
             self.code_words.remove_record(&edit.key);
             Ok(Some(CodeWordEdit {
                 key: edit.key.clone(),

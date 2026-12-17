@@ -11,10 +11,20 @@ use super::{Composed, marked_parts};
 use crate::dispatch::Router;
 
 impl Router {
-    /// 按当前状态生成一帧：翻译评审优先；没在组句给空帧；否则给高亮所在的那一页。
-    /// 焦点会话的 DLL 比 Server 老时按老协议降级（见 [`Self::downgrade_for_old_dll`]）。
+    /// 按当前状态生成一帧（DLL 版）；推荐同时需要自绘帧和 DLL 帧时调 [`Self::frame_pair`]，免得重复计算。
     pub(in crate::dispatch) fn current_frame(&self) -> Frame {
-        let mut frame = self.raw_frame();
+        self.frame_for_dll(&self.raw_frame())
+    }
+
+    /// 按当前状态一次性算出 `(自绘帧, DLL 帧)`：只跑一次 `composed_frame()` 与 `annotate()`。
+    pub(in crate::dispatch) fn frame_pair(&self) -> (Frame, Frame) {
+        let shown = self.self_drawn_frame();
+        let dll = self.frame_for_dll(&shown);
+        (shown, dll)
+    }
+
+    fn frame_for_dll(&self, shown: &Frame) -> Frame {
+        let mut frame = shown.clone();
         self.show_typed_keys(&mut frame);
         self.downgrade_for_old_dll(&mut frame);
         frame
@@ -115,10 +125,19 @@ impl Router {
         frame.window_preedit = None;
     }
 
+    fn effective_preedit_mode(&self) -> PreeditMode {
+        if self.config.apps.preedit_window_only_on(self.focused_app()) {
+            PreeditMode::Window
+        } else {
+            self.config.preedit
+        }
+    }
+
     fn composed_frame(&self) -> Frame {
+        let preedit_mode = self.effective_preedit_mode();
         match &self.composed {
             None => Frame {
-                preedit_mode: self.config.preedit,
+                preedit_mode,
                 ..Frame::default()
             },
             Some(Composed::Vietnamese { text, candidates }) => Frame {
@@ -126,7 +145,7 @@ impl Router {
                     text: text.clone(),
                     kind: PreeditKind::Typed,
                 }],
-                preedit_mode: self.config.preedit,
+                preedit_mode,
                 cursor: text.chars().count(),
                 window_preedit: None,
                 candidates: CandidateList {
@@ -160,7 +179,7 @@ impl Router {
                     text: text.clone(),
                     kind: PreeditKind::Typed,
                 }],
-                preedit_mode: self.config.preedit,
+                preedit_mode,
                 cursor: *cursor,
                 window_preedit: None,
                 candidates: CandidateList { items: Vec::new() },
@@ -413,7 +432,7 @@ impl Router {
                 Frame {
                     preedit,
                     phrase_aux_index,
-                    preedit_mode: self.config.preedit,
+                    preedit_mode,
                     cursor,
                     window_preedit,
                     candidates,

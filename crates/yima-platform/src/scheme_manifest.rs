@@ -55,10 +55,6 @@ pub struct ManifestScheme {
     #[serde(default)]
     pub reverse: Vec<String>,
 
-    /// 方案专属键位图路径（相对方案目录，借鉴小小 `keymap=`）。
-    #[serde(default)]
-    pub keymap: String,
-
     /// 显式引用方案目录下的 `public/<name>.toml`；不扫描其他公用文件。
     #[serde(default)]
     pub defaults: Option<String>,
@@ -488,7 +484,6 @@ name = "简体拼音 · 四角辅码"
 kind = "aux"
 order = 1
 dicts = ["public/xiaonb.dict.yaml"]
-keymap = "keymap.png"
 
 [scheme.overlay]
 page_size = 7

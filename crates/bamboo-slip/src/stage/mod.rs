@@ -8,6 +8,7 @@ mod painted;
 mod partial;
 mod retained;
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use taffy::NodeId;
@@ -42,7 +43,7 @@ pub struct Stage {
 }
 
 impl Stage {
-    pub fn new(library: FontLibrary) -> Self {
+    pub fn new(library: impl Into<Arc<FontLibrary>>) -> Self {
         Self {
             text: TextPainter::new(library),
             shadows: ShadowCache::default(),

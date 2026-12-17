@@ -71,6 +71,9 @@ pub(crate) struct Shared {
     /// 这一段最近报给 Server 的候选窗锚点：之后量不到光标时沿用它，不追着鼠标走。组句结束时清掉。
     anchor: Cell<Option<ScreenRect>>,
 
+    /// 当前焦点会话内最近一次实测到的光标锚点：首键测量失败时兜底，避免跳回鼠标。失焦时清掉。
+    session_anchor: Cell<Option<ScreenRect>>,
+
     /// 这一段的输入框状态（私密与否、光标前文）已经报给 Server 了。
     /// 行内模式下靠「组句刚起」判断，`preedit = window` 模式应用里没有组句，得另记一个标记。
     context_reported: Cell<bool>,
@@ -154,6 +157,7 @@ impl Shared {
             composing: Cell::new(false),
             emptied_backspace: Cell::new(false),
             anchor: Cell::new(None),
+            session_anchor: Cell::new(None),
             context_reported: Cell::new(false),
             word_guide_scope_verified: Cell::new(false),
             private: Cell::new(true),
@@ -302,6 +306,14 @@ impl Shared {
 
     pub(crate) fn set_anchor(&self, anchor: Option<ScreenRect>) {
         self.anchor.set(anchor);
+    }
+
+    pub(crate) fn session_anchor(&self) -> Option<ScreenRect> {
+        self.session_anchor.get()
+    }
+
+    pub(crate) fn set_session_anchor(&self, anchor: Option<ScreenRect>) {
+        self.session_anchor.set(anchor);
     }
 
     pub(crate) fn word_guide_scope_verified(&self) -> bool {

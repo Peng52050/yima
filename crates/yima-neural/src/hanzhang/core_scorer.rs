@@ -16,6 +16,7 @@ impl SentenceScorer for CharScorer {
         }
         match CharScorer::score(self, context, texts) {
             Ok(scores) => scores,
+            Err(crate::NeuralError::Cancelled) => Vec::new(),
             Err(error) => {
                 tracing::warn!(%error, "神经重打分失败，本次不用");
                 Vec::new()
@@ -46,6 +47,7 @@ impl SentenceScorer for P2cScorer {
         }
         match self.0.score_p2c_with_context(keys, context, texts) {
             Ok(scores) => scores,
+            Err(crate::NeuralError::Cancelled) => Vec::new(),
             Err(error) => {
                 tracing::warn!(%error, "P2C rescoring failed");
                 Vec::new()
@@ -104,6 +106,7 @@ impl SentenceScorer for P2cScorer {
                 .into_iter()
                 .map(|item| (item.text, item.score))
                 .collect(),
+            Err(crate::NeuralError::Cancelled) => Vec::new(),
             Err(error) => {
                 tracing::warn!(%error, "P2C generation failed");
                 Vec::new()
@@ -123,6 +126,7 @@ impl SentenceScorer for P2cScorer {
         }
         match self.0.score_p2c_with_mode(keys, context, mode, texts, true) {
             Ok(scores) => scores,
+            Err(crate::NeuralError::Cancelled) => Vec::new(),
             Err(error) => {
                 tracing::warn!(%error, "P2C mode rescoring failed");
                 Vec::new()

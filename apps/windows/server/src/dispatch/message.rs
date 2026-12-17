@@ -154,7 +154,7 @@ impl Router {
                     self.reset_composition();
                     self.focused = None;
                 }
-                self.flush_learning();
+                self.schedule_learning_flush(super::LEARNING_CLOSE_FLUSH_MIN);
                 tracing::debug!(?session, "会话关闭");
                 None
             }
@@ -235,13 +235,13 @@ impl Router {
             && self.open_translate_panel()
         {
             tracing::debug!(?session, "translate panel opened by shortcut");
-            let shown = self.self_drawn_frame();
+            let (shown, frame) = self.frame_pair();
             self.reconcile_candidates(&shown);
             return ServerMessage::KeyResult {
                 session,
                 outcome: KeyOutcome::Consumed,
                 commit: None,
-                frame: self.current_frame(),
+                frame,
                 english: None,
                 caret: None,
             };
@@ -285,14 +285,14 @@ impl Router {
             .and_then(|text| self.finalize_commit(text));
         self.poll_prediction();
         self.engine.tick_panel_translation(Instant::now());
-        // 自绘窗吃未降级的帧；发给 DLL 的那份按老协议降级（见 composed 的 current_frame）
-        let shown = self.self_drawn_frame();
+        // 自绘窗吃未降级的帧；发给 DLL 的那份按老协议降级，共算一帧避免重复 annotate/构建。
+        let (shown, frame) = self.frame_pair();
         self.reconcile_candidates(&shown);
         ServerMessage::KeyResult {
             session,
             outcome,
             commit,
-            frame: self.current_frame(),
+            frame,
             english: None,
             caret: self.pending_caret.take(),
         }
@@ -308,9 +308,9 @@ impl Router {
         let frame = if self.focused == Some(session) {
             self.poll_prediction();
             self.engine.tick_panel_translation(Instant::now());
-            let shown = self.self_drawn_frame();
+            let (shown, frame) = self.frame_pair();
             self.reconcile_candidates(&shown);
-            self.current_frame()
+            frame
         } else {
             Frame::default()
         };

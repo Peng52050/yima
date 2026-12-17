@@ -9,15 +9,15 @@
 <p align="center"><strong>本地智能，精准成句。</strong></p>
 
 <p align="center">
-  <a href="https://github.com/Peng52050/yima/download"><img src="https://img.shields.io/github/v/release/Peng52050/yima?label=stable" alt="stable release"></a>
+  <a href="https://github.com/Peng52050/yima/releases"><img src="https://img.shields.io/github/v/release/Peng52050/yima?label=stable" alt="stable release"></a>
   <a href="https://github.com/Peng52050/yima/releases"><img src="https://img.shields.io/github/downloads/Peng52050/yima/total?label=downloads" alt="GitHub downloads"></a>
   <a href="https://github.com/Peng52050/yima/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/Peng52050/yima/ci.yml?branch=main&amp;label=CI" alt="CI"></a>
   <a href="https://github.com/Peng52050/yima/stargazers"><img src="https://img.shields.io/github/stars/Peng52050/yima?style=flat&amp;label=Stars" alt="GitHub Stars"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
-  <a href="https://github.com/Peng52050/yima/docs/getting-started/install"><img src="https://img.shields.io/badge/macOS-13%2B-blue?logo=apple&amp;logoColor=white" alt="macOS 13+"></a>
-  <a href="https://github.com/Peng52050/yima/docs/getting-started/install"><img src="https://img.shields.io/badge/Windows-10%2F11-blue?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg==" alt="Windows 10/11"></a>
-  <a href="https://github.com/Peng52050/yima/docs/platforms/linux"><img src="https://img.shields.io/badge/Linux-Fcitx5%20%7C%20IBus%20%7C%20Fcitx4-blue?logo=linux&amp;logoColor=white" alt="Linux：Fcitx5、IBus、Fcitx4"></a>
-  <a href="https://github.com/Peng52050/yima/docs/platforms/android"><img src="https://img.shields.io/badge/Android-8.0%2B%20preview-lightgrey?logo=android&amp;logoColor=white" alt="Android 8.0+，预览版"></a>
+  <a href="docs/user/getting-started/install.md"><img src="https://img.shields.io/badge/macOS-13%2B-blue?logo=apple&amp;logoColor=white" alt="macOS 13+"></a>
+  <a href="docs/user/getting-started/install.md"><img src="https://img.shields.io/badge/Windows-10%2F11-blue?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg==" alt="Windows 10/11"></a>
+  <a href="docs/user/platforms/linux.md"><img src="https://img.shields.io/badge/Linux-Fcitx5%20%7C%20IBus%20%7C%20Fcitx4-blue?logo=linux&amp;logoColor=white" alt="Linux：Fcitx5、IBus、Fcitx4"></a>
+  <a href="docs/user/platforms/android.md"><img src="https://img.shields.io/badge/Android-8.0%2B%20preview-lightgrey?logo=android&amp;logoColor=white" alt="Android 8.0+，预览版"></a>
 </p>
 
 <p align="center">
@@ -76,13 +76,18 @@ https://github.com/user-attachments/assets/d145fde9-a641-4543-8b15-dd7a2685de3d
 
 逸码在[官方渠道](https://github.com/Peng52050/yima/download)免费提供。代码采用 [GPL-3.0-or-later](LICENSE) 许可；项目名称与 logo 不包含在代码授权中。随包数据有各自的来源与许可，见[数据来源清单](docs/design/landscape.md)。
 
+## 引用说明与致谢
+
+- **核心框架源自青简输入法**：逸码（Yima）以开源项目 [青简输入法（Qingjian）](https://gitee.com/qingjian-team/qingjian) 为核心架构基础开发与适配，遵循 GPL-3.0-or-later 开源协议。**衷心感谢青简输入法团队**提供优秀的跨平台 Rust 输入法引擎、自绘渲染框架（`bamboo-slip` / `yima-render`）与无私开源贡献。
+- **生态与方案参考**：同时感谢 [知意输入法](https://github.com/dd1000001000/zhiyi_ime)、[水杉输入法](https://github.com/metasequoiaime/msime-windows)、[万象拼音](https://github.com/amzxyz/rime-wanxiang)、[《顶功·集萃》](https://github.com/tansongchen/ding) 以及 [Rime](https://github.com/rime) 社区的开源贡献。
+
 ## Star History
 
 <p align="center">
-  <a href="https://www.star-history.com/#yima/yima&Date">
+  <a href="https://www.star-history.com/#Peng52050/yima&Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=yima/yima&type=Date&theme=dark">
-      <img src="https://api.star-history.com/svg?repos=yima/yima&type=Date" alt="逸码的 GitHub Star 增长曲线" width="600">
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Peng52050/yima&type=Date&theme=dark">
+      <img src="https://api.star-history.com/svg?repos=Peng52050/yima&type=Date" alt="逸码的 GitHub Star 增长曲线" width="600">
     </picture>
   </a>
 </p>

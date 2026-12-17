@@ -19,8 +19,19 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from zlib import error as CompressionError
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
+REAL_ROOT = HERE.parents[2]
+ROOT = REAL_ROOT
 RELEASE = ROOT / "tools/release"
+
+
+def release_data_dir() -> Path:
+    if ROOT != REAL_ROOT:
+        return ROOT / "target/release-data"
+    if env := os.environ.get("YIMA_RELEASE_DATA_DIR"):
+        return Path(env)
+    if os.name == "nt":
+        return Path(r"D:\ProgramData\.Temp\yima-release-data")
+    return ROOT / "target/release-data"
 BASE_DICTIONARY = Path("data/generated/dict.qj")
 MIGRATED_BASE_DICTIONARY = BASE_DICTIONARY.with_suffix(".ym")
 BINARIES = {
@@ -91,7 +102,7 @@ def verify_minimal_dictionary(staged: Path, lock: Path) -> str:
     tag, digest = candidates[0]
     if not re.fullmatch(r"base-v[0-9]+\.[0-9]+\.[0-9]+", tag) or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("基础词库的锁定标签或 SHA-256 无效")
-    packed = ROOT / "target/release-data/dicts" / f"{tag}.qjz"
+    packed = release_data_dir() / "dicts" / f"{tag}.qjz"
     if not packed.is_file() or packed.is_symlink():
         raise ValueError(f"缺少锁定的基础词库缓存：{packed}")
     with packed.open("rb") as archive:
@@ -150,7 +161,7 @@ def describe_portable(config: dict, version: str, unsigned_qa: bool) -> str:
         f"\n首次启动的随包配置（版本 {version}，{signature}）\n"
         f"- 主题：{theme}；{orientation}；每页 {general.get('page_size', 9)} 项；翻页键：{general.get('page_keys', '[]')}\n"
         f"- 紧凑面板：{on_off(general.get('compact_panel', True))}；"
-        f"玻璃：{on_off(general.get('glass_backdrop', True))}；不透明度：{general.get('glass_opacity', 72)}%\n"
+        f"玻璃：{on_off(general.get('glass_backdrop', True))}；不透明度：{general.get('glass_opacity', 82)}%\n"
         f"- 预编辑位置：{places.get(preedit, preedit)}；首次写入目录：user；日志目录：logs\n"
         f"- 基础模型：{static_model}；额外神经模型：{state}；更新检查：{on_off(update.get('check', True))}\n"
         "例：输入 nihao，候选序号按设置中的方向排列；此处是配置预览，不是 Windows 截图。\n"
@@ -311,7 +322,12 @@ def package(version: str, release_dir: Path, output: Path, *, unsigned_qa: bool 
     if final.exists() or final.is_symlink():
         raise FileExistsError(f"不覆盖旧包: {final}")
     output.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".yima-", dir=output) as temp:
+    work_temp = os.environ.get("YIMA_WORK_TEMP")
+    if not work_temp and ROOT == REAL_ROOT and os.name == "nt" and Path(r"D:\ProgramData\.Temp").is_dir():
+        work_temp = r"D:\ProgramData\.Temp"
+    temp_parent = Path(work_temp) if work_temp else output
+    temp_parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".yima-", dir=temp_parent) as temp:
         scratch = Path(temp)
         stage = scratch / "payload"
         stage.mkdir()
@@ -326,12 +342,17 @@ def package(version: str, release_dir: Path, output: Path, *, unsigned_qa: bool 
                               for path in paths)
             verify_archive(archive, expected)
         digest = sha256(partial)
-        # Windows 的同盘 rename 不替换现有文件，也支持 FAT/exFAT 便携盘。
-        # POSIX 用硬链接一次性公布，避免 rename 的默认覆盖行为。
+        # 同盘优先原子 rename；跨盘（如 Temp -> 其他盘符）使用 shutil.move。
         if os.name == "nt":
-            partial.rename(final)
+            if partial.drive.lower() == final.drive.lower():
+                partial.rename(final)
+            else:
+                shutil.move(str(partial), str(final))
         else:
-            os.link(partial, final)
+            try:
+                os.link(partial, final)
+            except OSError:
+                shutil.move(str(partial), str(final))
     print(f"{digest}  {filename}")
     return final
 

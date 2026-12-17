@@ -43,9 +43,12 @@ fn open_response(
         .take(4096)
         .read_line(&mut header)
         .map_err(|_| protocol_error())?;
-    if n == 0 || !header.ends_with("\r\n") || header.split_ascii_whitespace().nth(1) != Some("200")
-    {
+    if n == 0 || !header.ends_with("\r\n") {
         return Err(protocol_error());
+    }
+    let status = header.split_ascii_whitespace().nth(1).unwrap_or("");
+    if status != "200" {
+        return Err(format!("HTTP {status}"));
     }
     let mut chunked = false;
     for _ in 0..64 {
@@ -179,8 +182,16 @@ pub(super) fn pull_model(
         }
         let value: serde_json::Value =
             serde_json::from_str(line.trim()).map_err(|_| protocol_error())?;
-        if value.get("error").is_some() {
-            return Err(tr("ollama_runtime.pull_failed").into());
+        if let Some(err_val) = value.get("error") {
+            let detail = err_val
+                .as_str()
+                .map(|s| s.chars().filter(|c| !c.is_control()).take(120).collect::<String>())
+                .unwrap_or_default();
+            return Err(if detail.is_empty() {
+                tr("ollama_runtime.pull_failed").into()
+            } else {
+                format!("{}: {detail}", tr("ollama_runtime.pull_failed")).into()
+            });
         }
         if value.get("status").and_then(|v| v.as_str()) == Some("success") {
             return Ok(());

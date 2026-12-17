@@ -524,13 +524,25 @@ fn node_transition(
     if supports_ids {
         let previous = &nodes[start][index];
         let base = model
-            .log_prob_trigram_by_id(
+            .log_prob_trigram_composite(
+                context.earlier,
+                context.previous,
+                word,
                 start > 0,
                 previous.start == 0,
                 previous.word_id,
                 previous.history,
                 word_id,
             )
+            .unwrap_or_else(|| {
+                model.log_prob_trigram_by_id(
+                    start > 0,
+                    previous.start == 0,
+                    previous.word_id,
+                    previous.history,
+                    word_id,
+                )
+            })
             .unwrap_or(fallback);
         personal.blend(context, word, base)
     } else {

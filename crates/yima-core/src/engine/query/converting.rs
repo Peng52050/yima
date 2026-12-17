@@ -251,23 +251,6 @@ impl Engine {
             return Vec::new();
         }
         let patterns = best.patterns();
-        // 末尾只敲了一个声母（viterbi 放行的落单声母，见 #619）时，词级已有一个整词逐音节对上
-        // 全部输入（`houxuank` → 候选框、`zaiw` → 在外），整句把同一个声母猜成另一句话
-        // （后悬空、在我）就不该插到那个词前面：与「整段本就是词库词时不出整句」同一道理。
-        let trailing_single_initial =
-            best.last_is_partial() && best.syllables.last().is_some_and(|s| s.text.len() == 1);
-        if trailing_single_initial
-            && items.iter().any(|c| {
-                c.kind == CandidateKind::Chinese
-                    && c.syllables.len() == patterns.len()
-                    && c.syllables
-                        .iter()
-                        .zip(&patterns)
-                        .all(|(syllable, pattern)| pattern.accepts(syllable))
-            })
-        {
-            return Vec::new();
-        }
         let wanted = if alternates && best.syllables.len() >= ALTERNATE_MIN_SYLLABLES {
             if self.has_choice_model() {
                 CHOICE_SENTENCE_CANDIDATES
@@ -497,14 +480,21 @@ impl Engine {
                 }
                 continue;
             }
-            // 半打混拼（如 `bzhida` 差最后一字母 `o`）：词级按末音节真前缀已命中主词库整词（不知道），
-            // 而整句把末音节锁死成完整音节只能拼出得分更低的碎片（北至 + 大）时，不抢到整词前面
-            if first
-                && !conversion.altered()
-                && conversion.word_count() >= 2
-                && self.prefix_extended_word_beats_sentence(items, best, conversion.score)
-            {
-                return Vec::new();
+            // 半打混拼（如 `bzhida` 差最后一字母 `o`，或 `houxuank` / `zaiw` 末尾落单声母）：
+            // 仅当词级已命中的主词库整词（考虑语言模型与个人权重）高于当前整句时，才让整词留首位；
+            // 若混合全拼+简拼整句（如 `haol` → 好了）得分更高，则放行整句上屏而非一刀切屏蔽。
+            if first && !conversion.altered() && conversion.word_count() >= 2 {
+                if self.prefix_extended_word_beats_sentence(items, best, conversion.score) {
+                    return Vec::new();
+                }
+                if best.last_is_partial()
+                    && best.syllables.last().is_some_and(|s| s.text.len() == 1)
+                    && self
+                        .best_matching_word_score(items, patterns, 1, false)
+                        .is_some_and(|word_score| word_score > conversion.score)
+                {
+                    return Vec::new();
+                }
             }
             // 整段本来就是一个词时不出整句；但路径靠敲错变体把整段读成的一个词（`meiganxi` → 没关系）是噪声信道的判断，
             // 词级查询按原样查不到它，作为普通词候选插到最前。只读了一部分（末尾没打完的音节没算进去）的不插。
@@ -705,40 +695,53 @@ impl Engine {
         let mut patterns = best.patterns();
         let count = patterns.len();
         patterns[count - 1].complete = false;
+        self.best_matching_word_score(items, &patterns, last.text.len(), true)
+            .is_some_and(|word_score| word_score > sentence_score)
+    }
+
+    fn best_matching_word_score(
+        &self,
+        items: &[Candidate],
+        patterns: &[yima_dictionary::SyllablePattern<'_>],
+        last_len: usize,
+        proper_prefix_only: bool,
+    ) -> Option<f64> {
+        let count = patterns.len();
         let log_total = (self.total_frequency() as f64).max(1.0).ln();
-        items.iter().any(|c| {
-            if c.kind != CandidateKind::Chinese
-                || c.syllables.len() != count
-                || c.syllables[count - 1].len() <= last.text.len()
-                || !c
+        items
+            .iter()
+            .filter_map(|c| {
+                if c.kind != CandidateKind::Chinese
+                    || c.syllables.len() != count
+                    || (proper_prefix_only && c.syllables[count - 1].len() <= last_len)
+                    || !c
+                        .syllables
+                        .iter()
+                        .zip(patterns)
+                        .all(|(syllable, pattern)| pattern.accepts(syllable))
+                {
+                    return None;
+                }
+                let exact: Vec<_> = c
                     .syllables
                     .iter()
-                    .zip(&patterns)
-                    .all(|(syllable, pattern)| pattern.accepts(syllable))
-            {
-                return false;
-            }
-            let exact: Vec<_> = c
-                .syllables
-                .iter()
-                .map(|s| yima_dictionary::SyllablePattern::complete(s))
-                .collect();
-            let Some(hit) = self
-                .all_dictionaries()
-                .into_iter()
-                .filter(|d| !d.is_secondary())
-                .find_map(|d| {
-                    d.lookup_exact(&exact)
-                        .into_iter()
-                        .find(|m| m.text == c.text)
-                })
-            else {
-                return false;
-            };
-            let word_score = self.word_log_prob(&hit, log_total)
-                + crate::ranking::path_weight_bonus(self.learner.weight(&c.text), count);
-            word_score > sentence_score
-        })
+                    .map(|s| yima_dictionary::SyllablePattern::complete(s))
+                    .collect();
+                let hit = self
+                    .all_dictionaries()
+                    .into_iter()
+                    .filter(|d| !d.is_secondary())
+                    .find_map(|d| {
+                        d.lookup_exact(&exact)
+                            .into_iter()
+                            .find(|m| m.text == c.text)
+                    })?;
+                Some(
+                    self.word_log_prob(&hit, log_total)
+                        + crate::ranking::path_weight_bonus(self.learner.weight(&c.text), count),
+                )
+            })
+            .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
     }
 
     /// 整句与生成整句列表内部按选择记忆提拔：若靠后的整句或生成整句比首位选得更多
@@ -816,4 +819,26 @@ pub(in crate::engine) fn trim_sentence_alternates(items: &mut Vec<Candidate>) {
         kept += 1;
         kept <= SENTENCE_CANDIDATES
     });
+}
+
+#[cfg(test)]
+mod mixed_abbrev_tests {
+    use crate::Engine;
+    use yima_dictionary::Dictionary;
+
+    #[test]
+    fn mixed_full_plus_initial_produces_sentence_haol_to_haole() {
+        let dict = Dictionary::parse("好\thao\t8000\n了\tle\t7000\n豪礼\thao li\t2\n").unwrap();
+        let mut engine = Engine::new(dict);
+        engine.set_input("haol");
+        let query = engine.query().unwrap();
+        let items: Vec<&str> = query
+            .candidates
+            .items
+            .iter()
+            .map(|c| c.text.as_str())
+            .collect();
+        assert_eq!(items[0], "好了");
+        assert!(items.contains(&"豪礼"));
+    }
 }

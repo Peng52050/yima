@@ -56,13 +56,15 @@ impl Engine {
         self.aux_mode
     }
 
-    /// 换双拼直接辅码聚拢键（配置项 `[general] aux_code_gather_key`）。非法的键退回缺省 `/`。
-    pub fn set_aux_gather_key(&mut self, key: char, page_keys: (char, char)) {
-        let next = if is_valid_aux_code_key(key, page_keys) {
-            key
-        } else {
-            DEFAULT_AUX_GATHER_KEY
-        };
+    /// 换双拼直接辅码聚拢键（配置项 `[general] aux_code_gather_key`）。`None` 表示关闭聚拢键；非法的键退回缺省 `/`。
+    pub fn set_aux_gather_key(&mut self, key: Option<char>, page_keys: (char, char)) {
+        let next = key.map(|ch| {
+            if is_valid_aux_code_key(ch, page_keys) {
+                ch
+            } else {
+                DEFAULT_AUX_GATHER_KEY
+            }
+        });
         if self.aux_gather_key != next {
             self.aux_gather_key = next;
             self.cancel_rescoring();
@@ -70,7 +72,7 @@ impl Engine {
         }
     }
 
-    pub fn aux_gather_key(&self) -> char {
+    pub fn aux_gather_key(&self) -> Option<char> {
         self.aux_gather_key
     }
 

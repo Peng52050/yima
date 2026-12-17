@@ -12,14 +12,117 @@ use super::query::Query;
 use crate::Timings;
 use crate::candidate::{Candidate, CandidateKind, CandidateList};
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(super) struct SemicolonPhrases {
-    entries: BTreeMap<String, Vec<String>>,
+    pub(super) entries: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum YamlSymSection {
+    Top,
+    Punctuator,
+    IgnoredSub,
+    Symbols,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct YamlSectionTracker {
+    punctuator_indent: Option<usize>,
+    sub: Option<(YamlSymSection, usize)>,
+}
+
+impl YamlSectionTracker {
+    pub(super) fn section(&self) -> YamlSymSection {
+        if let Some((sec, _)) = self.sub {
+            sec
+        } else if self.punctuator_indent.is_some() {
+            YamlSymSection::Punctuator
+        } else {
+            YamlSymSection::Top
+        }
+    }
+
+    pub(super) fn allow_entries(&self) -> bool {
+        self.section() != YamlSymSection::IgnoredSub
+    }
+
+    pub(super) fn advance(&mut self, raw: &str) -> bool {
+        let indent = raw.len() - raw.trim_start().len();
+        let line = raw.trim();
+        if let Some(p_ind) = self.punctuator_indent
+            && indent <= p_ind
+        {
+            self.punctuator_indent = None;
+            self.sub = None;
+        }
+        if let Some((_, s_ind)) = self.sub
+            && indent <= s_ind
+        {
+            self.sub = None;
+        }
+        let cleaned = crate::punctuation::strip_comment(line);
+        let Some((lhs, rhs)) = crate::punctuation::split_unquoted(cleaned, ':') else {
+            return false;
+        };
+        let key = lhs.trim().trim_matches(|c| c == '\'' || c == '"');
+        let val = rhs.trim();
+        if val.is_empty() && !key.starts_with(['/', ';']) {
+            if key == "punctuator" {
+                self.punctuator_indent = Some(indent);
+                self.sub = None;
+                return true;
+            }
+            if matches!(key, "symbols" | "punctuator/symbols") {
+                self.sub = Some((YamlSymSection::Symbols, indent));
+                return true;
+            }
+            if matches!(key, "full_shape" | "half_shape")
+                || key.starts_with("punctuator/")
+                || (self.punctuator_indent.is_none()
+                    && matches!(
+                        key,
+                        "schema"
+                            | "switches"
+                            | "engine"
+                            | "speller"
+                            | "translator"
+                            | "add_user_dict"
+                            | "custom_phrase"
+                            | "abbrev_phrase"
+                            | "ym_english"
+                            | "ym_mixedcode"
+                            | "ym_reverse"
+                            | "ym_lookup"
+                            | "recognizer"
+                            | "key_binder"
+                            | "menu"
+                            | "style"
+                            | "charset"
+                            | "quick_symbol_text"
+                            | "paired_symbols"
+                    ))
+            {
+                self.sub = Some((YamlSymSection::IgnoredSub, indent));
+                return true;
+            }
+        }
+        false
+    }
 }
 
 /// 符号引导二进制文件魔数与默认文件名（存放在 `user/schemes/public/symbols.ymsym`）。
 pub const SYMBOLS_BIN_FILE: &str = "symbols.ymsym";
-const BASIC_SYMBOLS: &str = "'/jt': ['→', '←', '↑', '↓']\n'/xh': ['★', '☆']\n'/dh': ['✓', '✗']\n";
+const BASIC_SYMBOLS: &str = "\
+'/jt': ['→', '←', '↑', '↓']
+'/fx': ['⇒', '⇐', '↔', '↕']
+'/xh': ['★', '☆', '✦', '✧', '✿', '❀']
+'/dh': ['✓', '✗', '✔', '✘']
+'/bd': ['，', '。', '、', '；', '：', '？', '！', '“', '”', '‘', '’', '—', '…']
+'/fh': ['※', '§', '№', '°', '℃', '℉', '‰', '™', '©', '®']
+'/sx': ['±', '×', '÷', '≈', '≠', '≤', '≥', '∞', '∑', '√', 'π']
+'/dw': ['㎜', '㎝', '㎞', '㎡', '㎥', '㎏', '㎖', '℃']
+'/sz': ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩']
+";
 const SYMBOLS_BIN_MAGIC: &[u8; 8] = b"YMSYM001";
 
 /// 可自定义引导符的符号表（从 `user/schemes/public/symbols.ymsym` 或 `symbols.yaml` 加载，默认引导符 `/`）。
@@ -131,87 +234,84 @@ impl SymbolGuide {
         Self::parse(&text)
     }
 
-    /// 解析 Rime `symbols.yaml`（`'/code': [a, b]`、`';code': 'a'`）以及 `符号\t/编码` TSV，
-    /// 去掉前导 `/`（或 `;`）存储以便自由替换引导符。
+    /// 解析 Rime `symbols.yaml`（支持三层 `patch/punctuator/symbols`、单行/多行 YAML 列表、`{ pair: ... }`、`{ commit: ... }`、制表符 `'/tab'`）以及 TSV（`符号\t/编码` / `符号\t;编码`），
+    /// 自动隔离 `full_shape` / `half_shape` 直输标点段；`/` 规则去掉前导 `/` 存储，`;` 规则保留前导 `;` 以便在默认 `/` 模式下同时响应 `;` 引导。
     pub(super) fn parse(text: &str) -> Self {
         let mut entries: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut pending_list_code: Option<(String, usize)> = None;
+        let mut pending_bracket: Option<(String, String)> = None;
+        let mut sections = YamlSectionTracker::default();
+
         for raw in text.trim_start_matches('\u{feff}').lines() {
             let line = raw.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
+            let indent = raw.len() - raw.trim_start().len();
+
+            if let Some((code, mut buf)) = pending_bracket.take() {
+                buf.push(' ');
+                buf.push_str(crate::punctuation::strip_comment(line));
+                if let Some(end_idx) = find_closing_bracket(&buf) {
+                    let inner = &buf[..end_idx];
+                    let items = parse_yaml_bracket_items(inner);
+                    if !items.is_empty() {
+                        push_unique_items(&mut entries, &code, items);
+                    }
+                } else {
+                    pending_bracket = Some((code, buf));
+                }
+                continue;
+            }
+
+            if let Some((ref list_code, list_indent)) = pending_list_code {
+                if indent > list_indent
+                    && let Some(item) = line.strip_prefix("- ").or_else(|| line.strip_prefix('-'))
+                {
+                    let items = parse_yaml_value(item.trim());
+                    if !items.is_empty() {
+                        push_unique_items(&mut entries, list_code, items);
+                    }
+                    continue;
+                }
+                pending_list_code = None;
+            }
+
+            if sections.advance(raw) || !sections.allow_entries() {
+                continue;
+            }
+
             if let Some((lhs, rhs)) =
                 crate::punctuation::split_unquoted(crate::punctuation::strip_comment(line), ':')
             {
                 let key_raw = lhs.trim().trim_matches(|c| c == '\'' || c == '"');
-                if let Some(rest) = key_raw.strip_prefix(['/', ';']) {
-                    let code = rest.trim().to_ascii_lowercase();
-                    if !code.is_empty() {
-                        let val = rhs.trim();
-                        let mut items = Vec::new();
-                        if let Some(inner) = val.strip_prefix('[').and_then(|s| s.strip_suffix(']'))
-                        {
-                            for part in inner.split(',') {
-                                let sym = part.trim().trim_matches(|c| c == '\'' || c == '"');
-                                if !sym.is_empty() {
-                                    items.push(sym.to_owned());
-                                }
-                            }
-                        } else if let Some(obj) =
-                            val.strip_prefix('{').and_then(|s| s.strip_suffix('}'))
-                        {
-                            // 兼容万象超级符号库成对包裹与提交模板：`{ pair: ['（', '）'] }` / `{ commit: '…' }`
-                            if let Some((_, pair_rhs)) = obj.split_once("pair:")
-                                && let Some(inner) = pair_rhs
-                                    .trim()
-                                    .strip_prefix('[')
-                                    .and_then(|s| s.split(']').next())
-                            {
-                                let parts: Vec<&str> = inner
-                                    .split(',')
-                                    .map(|p| p.trim().trim_matches(|c| c == '\'' || c == '"'))
-                                    .filter(|p| !p.is_empty())
-                                    .collect();
-                                if parts.len() == 2 {
-                                    items.push(format!("{}{}", parts[0], parts[1]));
-                                }
-                            } else if let Some((_, commit_rhs)) = obj.split_once("commit:") {
-                                let sym = commit_rhs
-                                    .trim()
-                                    .trim_end_matches(',')
-                                    .trim()
-                                    .trim_matches(|c| c == '\'' || c == '"');
-                                if !sym.is_empty() {
-                                    items.push(sym.to_owned());
-                                }
-                            }
-                        } else if !val.starts_with(['[', '{']) {
-                            let sym = val.trim_matches(|c| c == '\'' || c == '"');
-                            if !sym.is_empty() {
-                                items.push(sym.to_owned());
-                            }
-                        }
+                let normalized_code = normalize_symbol_key(key_raw);
+                if let Some(code) = normalized_code {
+                    let val = rhs.trim();
+                    if val.is_empty() {
+                        pending_list_code = Some((code, indent));
+                    } else if val.starts_with('[') && find_closing_bracket(&val[1..]).is_none() {
+                        let inner = val.strip_prefix('[').unwrap_or(val).to_owned();
+                        pending_bracket = Some((code, inner));
+                    } else {
+                        let items = parse_yaml_value(val);
                         if !items.is_empty() {
-                            entries.entry(code).or_default().extend(items);
+                            push_unique_items(&mut entries, &code, items);
                         }
                     }
                     continue;
                 }
             }
-            // 兼容 TSV：`符号\t/编码` 或 `符号\t编码`
+            // 兼容 TSV：`符号\t/编码` 或 `符号\t;编码`
             let mut cols = line.split('\t');
             if let (Some(sym), Some(code_raw)) = (cols.next(), cols.next()) {
                 let sym = sym.trim();
-                let code = code_raw
-                    .trim()
-                    .trim_start_matches(['/', ';'])
-                    .to_ascii_lowercase();
-                if !sym.is_empty() && !code.is_empty() {
-                    let slot = entries.entry(code).or_default();
-                    let owned = sym.to_owned();
-                    if !slot.contains(&owned) {
-                        slot.push(owned);
-                    }
+                let code_raw = code_raw.trim();
+                if let Some(code) = normalize_symbol_key(code_raw)
+                    .or_else(|| (!code_raw.is_empty()).then(|| code_raw.to_ascii_lowercase()))
+                    && !sym.is_empty()
+                {
+                    push_unique_items(&mut entries, &code, vec![sym.to_owned()]);
                 }
             }
         }
@@ -262,28 +362,41 @@ impl SymbolGuide {
             return vec![make_candidate(keys, None)];
         };
         let body = keys.strip_prefix(t).unwrap_or(keys).to_ascii_lowercase();
+        let allow_semicolon_key = t == ';';
         let mut items = Vec::new();
         if body.is_empty() {
-            for (k, vals) in self.entries.iter().take(24) {
+            for (k, vals) in self.entries.iter() {
+                if !allow_semicolon_key && k.starts_with(';') {
+                    continue;
+                }
+                let display_key = k.strip_prefix(';').unwrap_or(k);
                 if let Some(first) = vals.first() {
-                    items.push(make_candidate(first, Some(format!("{t}{k}"))));
+                    items.push(make_candidate(first, Some(format!("{t}{display_key}"))));
+                    if items.len() >= 24 {
+                        break;
+                    }
                 }
             }
         } else {
-            if let Some(exact) = self.entries.get(&body) {
+            if let Some(exact) = self.entries.get(&body).or_else(|| {
+                allow_semicolon_key
+                    .then(|| self.entries.get(&format!(";{body}")))
+                    .flatten()
+            }) {
                 for s in exact {
                     items.push(make_candidate(s, None));
                 }
             }
-            for (k, vals) in self.entries.range(body.clone()..) {
-                if !k.starts_with(&body) {
-                    break;
+            for (k, vals) in self.entries.iter() {
+                if !allow_semicolon_key && k.starts_with(';') {
+                    continue;
                 }
-                if k == &body {
+                let display_key = k.strip_prefix(';').unwrap_or(k);
+                if display_key == body || !display_key.starts_with(&body) {
                     continue;
                 }
                 if let Some(first) = vals.first() {
-                    items.push(make_candidate(first, Some(format!("{t}{k}"))));
+                    items.push(make_candidate(first, Some(format!("{t}{display_key}"))));
                     if items.len() >= 36 {
                         break;
                     }
@@ -295,6 +408,194 @@ impl SymbolGuide {
         }
         items
     }
+
+    pub(super) fn has_semicolon_entries(&self) -> bool {
+        self.entries.keys().any(|k| k.starts_with(';'))
+    }
+
+    pub(super) fn semicolon_exact_unique(&self, keys: &str) -> Option<&str> {
+        let key = keys.to_ascii_lowercase();
+        let vals = self.entries.get(&key)?;
+        if vals.len() != 1 {
+            return None;
+        }
+        let has_longer = self
+            .entries
+            .range(key.clone()..)
+            .any(|(k, _)| k.len() > key.len() && k.starts_with(&key));
+        (!has_longer).then_some(vals[0].as_str())
+    }
+
+    pub(super) fn lookup_semicolon(&self, keys: &str) -> Vec<Candidate> {
+        let key = keys.to_ascii_lowercase();
+        let mut items = Vec::new();
+        if let Some(exact) = self.entries.get(&key) {
+            for w in exact {
+                items.push(make_candidate(w, None));
+            }
+        }
+        for (k, vals) in self.entries.range(key.clone()..) {
+            if !k.starts_with(&key) {
+                break;
+            }
+            if k == &key {
+                continue;
+            }
+            for w in vals {
+                items.push(make_candidate(w, Some(k.clone())));
+                if items.len() >= 36 {
+                    return items;
+                }
+            }
+        }
+        items
+    }
+}
+
+fn normalize_symbol_key(key_raw: &str) -> Option<String> {
+    if let Some(rest) = key_raw.strip_prefix('/') {
+        let code = rest.trim().to_ascii_lowercase();
+        (!code.is_empty()).then_some(code)
+    } else if key_raw.starts_with(';') && key_raw.len() >= 2 {
+        Some(key_raw.trim().to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+fn push_unique_items(
+    entries: &mut BTreeMap<String, Vec<String>>,
+    code: &str,
+    items: Vec<String>,
+) {
+    let slot = entries.entry(code.to_owned()).or_default();
+    for item in items {
+        if !item.is_empty() && !slot.contains(&item) {
+            slot.push(item);
+        }
+    }
+}
+
+fn find_closing_bracket(text: &str) -> Option<usize> {
+    let mut quote: Option<char> = None;
+    let mut chars = text.char_indices().peekable();
+    while let Some((idx, ch)) = chars.next() {
+        match quote {
+            Some('\'') if ch == '\'' && chars.peek().is_some_and(|(_, next)| *next == '\'') => {
+                chars.next();
+            }
+            Some('"') if ch == '\\' => {
+                chars.next();
+            }
+            Some(mark) if ch == mark => quote = None,
+            Some(_) => {}
+            None if ch == ']' => return Some(idx),
+            None if matches!(ch, '\'' | '"') => quote = Some(ch),
+            None => {}
+        }
+    }
+    None
+}
+
+fn unquote_scalar(s: &str) -> String {
+    let s = s.trim();
+    if s.len() >= 2 && s.starts_with('\'') && s.ends_with('\'') {
+        s[1..s.len() - 1].replace("''", "'")
+    } else if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
+        let inner = &s[1..s.len() - 1];
+        let mut out = String::with_capacity(inner.len());
+        let mut chars = inner.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '\\' {
+                match chars.next() {
+                    Some('t') => out.push('\t'),
+                    Some('n') => out.push('\n'),
+                    Some('r') => out.push('\r'),
+                    Some(other) => out.push(other),
+                    None => break,
+                }
+            } else {
+                out.push(ch);
+            }
+        }
+        out
+    } else {
+        s.to_owned()
+    }
+}
+
+fn parse_yaml_bracket_items(inner: &str) -> Vec<String> {
+    let mut items = Vec::new();
+    let mut quote: Option<char> = None;
+    let mut cur = String::new();
+    let mut chars = inner.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match quote {
+            Some('\'') if ch == '\'' && chars.peek() == Some(&'\'') => {
+                chars.next();
+                cur.push('\'');
+                cur.push('\'');
+            }
+            Some('"') if ch == '\\' => {
+                cur.push('\\');
+                if let Some(esc) = chars.next() {
+                    cur.push(esc);
+                }
+            }
+            Some(q) if ch == q => {
+                quote = None;
+                cur.push(ch);
+            }
+            Some(_) => cur.push(ch),
+            None if matches!(ch, '\'' | '"') => {
+                quote = Some(ch);
+                cur.push(ch);
+            }
+            None if ch == ',' => {
+                let sym = unquote_scalar(&cur);
+                if !sym.is_empty() {
+                    items.push(sym);
+                }
+                cur.clear();
+            }
+            None => cur.push(ch),
+        }
+    }
+    let sym = unquote_scalar(&cur);
+    if !sym.is_empty() {
+        items.push(sym);
+    }
+    items
+}
+
+fn parse_yaml_value(val: &str) -> Vec<String> {
+    let mut items = Vec::new();
+    if let Some(inner) = val.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        items.extend(parse_yaml_bracket_items(inner));
+    } else if let Some(obj) = val.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+        if let Some((_, pair_rhs)) = obj.split_once("pair:")
+            && let Some(inner) = pair_rhs
+                .trim()
+                .strip_prefix('[')
+                .and_then(|s| find_closing_bracket(s).map(|end| &s[..end]))
+        {
+            let parts = parse_yaml_bracket_items(inner);
+            if parts.len() == 2 {
+                items.push(format!("{}{}", parts[0], parts[1]));
+            }
+        } else if let Some((_, commit_rhs)) = obj.split_once("commit:") {
+            let sym = unquote_scalar(commit_rhs.trim().trim_end_matches(','));
+            if !sym.is_empty() {
+                items.push(sym);
+            }
+        }
+    } else if !val.starts_with(['[', '{']) {
+        let sym = unquote_scalar(val);
+        if !sym.is_empty() {
+            items.push(sym);
+        }
+    }
+    items
 }
 
 impl SemicolonPhrases {
@@ -305,22 +606,85 @@ impl SemicolonPhrases {
         Self::parse(&text)
     }
 
+    /// 双作用域加载：`全局通用`（`public/pinyin_phrase.txt` 或兼容 `schemes/pinyin_phrase.txt`）打底，
+    /// 再叠加 `方案专用`（`<scope>/pinyin_phrase.txt`），同键以方案专用优先。
+    pub(super) fn load_for_scheme(schemes_dir: &Path, scope: Option<&str>) -> Self {
+        let global_path = super::symbol_files::semicolon_global_read_path(schemes_dir);
+        let mut table = global_path
+            .as_deref()
+            .map(Self::load)
+            .unwrap_or_default();
+        if let Some(id) = scope
+            && super::ShortcodeTable::valid_scope(id)
+            && !id.eq_ignore_ascii_case(super::SYMBOLS_SHARED_DIR)
+        {
+            let scoped_path = schemes_dir.join(id).join(super::SEMICOLON_PHRASE_FILE);
+            if scoped_path.is_file() {
+                let scoped = Self::load(&scoped_path);
+                for (code, words) in scoped.entries {
+                    table.entries.insert(code, words);
+                }
+            }
+        }
+        table
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.entries.values().map(Vec::len).sum()
+    }
+
+    pub(super) fn merge(&mut self, other: Self) {
+        for (code, words) in other.entries {
+            let slot = self.entries.entry(code).or_default();
+            for word in words {
+                if !slot.contains(&word) {
+                    slot.push(word);
+                }
+            }
+        }
+    }
+
+    pub(super) fn canonical_tsv(&self) -> String {
+        let mut out = String::new();
+        for (code, words) in &self.entries {
+            for word in words {
+                out.push_str(word);
+                out.push('\t');
+                out.push_str(code);
+                out.push('\n');
+            }
+        }
+        out
+    }
+
     pub(super) fn parse(text: &str) -> Self {
         let mut entries: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for raw in text.lines() {
-            let line = raw.trim_end();
+        let body = text.trim_start_matches('\u{feff}');
+        let mut in_body = !body.lines().any(|l| l.trim() == "...");
+        for raw in body.lines() {
+            let line = raw.trim();
+            if !in_body {
+                if line == "..." {
+                    in_body = true;
+                }
+                continue;
+            }
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
             let mut cols = line.split('\t');
-            let (Some(word), Some(code)) = (cols.next(), cols.next()) else {
+            let (Some(a), Some(b)) = (cols.next(), cols.next()) else {
                 continue;
             };
-            let word = word.trim();
-            let code = code.trim();
-            if word.is_empty() || !code.starts_with(';') || code.len() < 2 {
+            let a = a.trim();
+            let b = b.trim();
+            let (word, code) = if b.starts_with(';') && b.len() >= 2 && !a.is_empty() {
+                (a, b)
+            } else if a.starts_with(';') && a.len() >= 2 && !b.is_empty() {
+                (b, a)
+            } else {
                 continue;
-            }
+            };
             let key = code.to_ascii_lowercase();
             let slot = entries.entry(key).or_default();
             let owned = word.to_owned();
@@ -475,6 +839,17 @@ impl Engine {
         self
     }
 
+    /// 双作用域载入 `;` 引导词库（`方案专用 > 全局通用`）。
+    pub fn with_semicolon_phrases_dir(mut self, schemes_dir: &Path, scope: &str) -> Self {
+        self.semicolon_phrases = SemicolonPhrases::load_for_scheme(schemes_dir, Some(scope));
+        self
+    }
+
+    /// 热重载双作用域 `;` 引导词库（`方案专用 > 全局通用`）。
+    pub fn reload_semicolon_phrases_dir(&mut self, schemes_dir: &Path, scope: &str) {
+        self.semicolon_phrases = SemicolonPhrases::load_for_scheme(schemes_dir, Some(scope));
+    }
+
     /// 从 `user/schemes/` 载入符号引导表（优先 `symbols.ymsym` 二进制，回退 `symbols.yaml`）。
     pub fn with_symbols_dir(mut self, schemes_dir: &Path) -> Self {
         let trigger = self.symbol_guide.trigger();
@@ -527,20 +902,28 @@ impl Engine {
         self.build_shortcut_query(keys, rest, items, start)
     }
 
-    /// 是否已载入 `;` 引导词库。
+    /// 是否已载入 `;` 引导词库（`pinyin_phrase.txt` 只读兜底或符号表中的 `;` 规则）。
     pub fn has_semicolon_phrases(&self) -> bool {
         !self.semicolon_phrases.is_empty()
+            || (self.symbol_guide.trigger() != Some(';')
+                && self.symbol_guide.has_semicolon_entries())
     }
 
     /// 当前组句是否处于 `;` 引导词库态。
     pub fn in_semicolon_phrase(&self) -> bool {
-        self.semicolon_phrases.is_active(self.composition.scope())
+        let scope = self.composition.scope();
+        self.semicolon_phrases.is_active(scope)
+            || (self.symbol_guide.trigger() != Some(';')
+                && self.symbol_guide.has_semicolon_entries()
+                && scope.starts_with(';'))
     }
 
     /// `;` 引导词库唯一精确匹配（如 `;;` → `；`）时直接返回上屏文本。
     pub fn semicolon_exact_unique(&self) -> Option<String> {
+        let scope = self.composition.scope();
         self.semicolon_phrases
-            .exact_unique(self.composition.scope())
+            .exact_unique(scope)
+            .or_else(|| self.symbol_guide.semicolon_exact_unique(scope))
             .map(str::to_owned)
     }
 
@@ -558,7 +941,15 @@ impl Engine {
         rest: String,
         start: Instant,
     ) -> Query {
-        let items = self.semicolon_phrases.lookup(keys);
+        let mut items = self.semicolon_phrases.lookup(keys);
+        for extra in self.symbol_guide.lookup_semicolon(keys) {
+            if !items.iter().any(|c| c.text == extra.text) {
+                items.push(extra);
+            }
+        }
+        if items.is_empty() {
+            items.push(make_candidate(keys, None));
+        }
         self.build_shortcut_query(keys, rest, items, start)
     }
 
@@ -647,5 +1038,41 @@ mod tests {
         assert_eq!(a_list, vec!["@", "@126.com"]);
         let r = query_runv("R1234").unwrap();
         assert!(r[0].text.contains("壹仟贰佰叁拾肆"));
+    }
+
+    #[test]
+    fn parses_multiline_yaml_and_semicolon_symbol_entries_round_trip() {
+        let yaml = r#"
+symbols:
+  '/bd':
+    - '，'
+    - '。'
+  '/fh': [
+    '※',
+    '§',
+  ]
+  ';;': '；'
+  ';j': ['→']
+"#;
+        let guide = SymbolGuide::parse(yaml);
+        assert_eq!(guide.entries["bd"], ["，", "。"]);
+        assert_eq!(guide.entries["fh"], ["※", "§"]);
+        assert!(guide.has_semicolon_entries());
+        let encoded = guide.encode_bin().unwrap();
+        let decoded = SymbolGuide::decode_bin(&encoded).unwrap();
+        assert_eq!(decoded.entries["bd"], ["，", "。"]);
+        assert_eq!(decoded.semicolon_exact_unique(";;"), Some("；"));
+        let semi = decoded.lookup_semicolon(";j");
+        assert_eq!(semi[0].text, "→");
+    }
+
+    #[test]
+    fn parses_patch_symbols_yaml_with_tab_and_ignores_punctuator_shapes() {
+        let yaml = "config_version: '1.3'\npatch:\npunctuator:\n  full_shape:\n    '/' : [ ／, ÷ ]\n    ';' : { commit: ； }\n  half_shape:\n    '/' : [ 、, '/', ／ ]\n  symbols:\n    '/tab' : '\t'\n    '/zxh' : [ '*', ＊, ',', '\"' ] # 星号\n    '/bd' : [\n      '，',\n      '。'\n    ]\n";
+        let guide = SymbolGuide::parse(yaml);
+        assert_eq!(guide.entries.get("tab").map(Vec::as_slice), Some(["\t".into()].as_slice()));
+        assert_eq!(guide.entries["zxh"], ["*", "＊", ",", "\""]);
+        assert_eq!(guide.entries["bd"], ["，", "。"]);
+        assert!(!guide.entries.contains_key(""));
     }
 }

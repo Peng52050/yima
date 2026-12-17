@@ -79,9 +79,18 @@ impl ServiceId {
 
 pub(crate) struct Event(HANDLE);
 
+unsafe impl Send for Event {}
+
 impl Event {
     pub(crate) fn signaled(&self) -> bool {
         unsafe { WaitForSingleObject(self.0, 0) == WAIT_OBJECT_0 }
+    }
+
+    #[allow(dead_code)] // server stop waiter
+    pub(crate) fn wait(&self) {
+        unsafe {
+            let _ = WaitForSingleObject(self.0, windows::Win32::System::Threading::INFINITE);
+        }
     }
 
     pub(crate) fn signal(&self) -> io::Result<()> {

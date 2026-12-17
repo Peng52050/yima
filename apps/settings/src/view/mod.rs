@@ -180,6 +180,45 @@ pub fn index(settings: &Settings) -> Vec<Entry> {
             keywords: item.keywords,
             regions: item.regions,
         }));
+        if id == PageId::Dictionaries {
+            let alt = match settings.dict_shelf {
+                crate::jobs::dict_index::Shelf::Dictionaries => {
+                    crate::jobs::dict_index::Shelf::Glossaries
+                }
+                crate::jobs::dict_index::Shelf::Glossaries => {
+                    crate::jobs::dict_index::Shelf::Dictionaries
+                }
+            };
+            let mut alt_ui = Ui::new(&interaction);
+            let _ = pages::dictionaries::downloads_for_shelf(&mut alt_ui, &page, alt);
+            entries.extend(alt_ui.take_searchables().into_iter().map(|item| Entry {
+                page: id,
+                key: Some(item.key),
+                title: item.title,
+                detail: item.detail,
+                keywords: item.keywords,
+                regions: item.regions,
+            }));
+        } else if id == PageId::Vocabulary {
+            let current_view = settings
+                .vocabulary
+                .as_ref()
+                .map_or(crate::vocabulary::View::Timeline, |v| v.view);
+            let alt = match current_view {
+                crate::vocabulary::View::Timeline => crate::vocabulary::View::Words,
+                crate::vocabulary::View::Words => crate::vocabulary::View::Timeline,
+            };
+            let mut alt_ui = Ui::new(&interaction);
+            let _ = pages::vocabulary::vocabulary_for_view(&mut alt_ui, &page, alt);
+            entries.extend(alt_ui.take_searchables().into_iter().map(|item| Entry {
+                page: id,
+                key: Some(item.key),
+                title: item.title,
+                detail: item.detail,
+                keywords: item.keywords,
+                regions: item.regions,
+            }));
+        }
     }
     entries
 }
@@ -197,6 +236,7 @@ fn page_children(
         PageId::Shortcuts => pages::shortcuts::shortcuts(ui, page)?,
         PageId::Phrases => pages::phrases::phrases(ui, page)?,
         PageId::Dictionaries => pages::dictionaries::dictionaries(ui, page)?,
+        PageId::Model => pages::model::model(ui, page)?,
         PageId::Cloud => pages::cloud::cloud(ui, page)?,
         PageId::Stats => pages::stats::stats(ui, page)?,
         PageId::Vocabulary => pages::vocabulary::vocabulary(ui, page)?,

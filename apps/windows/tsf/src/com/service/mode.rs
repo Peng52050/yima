@@ -10,8 +10,8 @@ use std::time::Instant;
 use windows::Win32::UI::TextServices::{ITfKeystrokeMgr, ITfLangBarItemMgr};
 use windows::core::Interface;
 
-use yima_ipc::SwitchKeys;
 use yima_ipc::protocol::InputSettings;
+use yima_ipc::{KeyCombo, Modifiers, SwitchKeys};
 
 use super::TextService_Impl;
 use crate::com::key::preserved;
@@ -72,10 +72,15 @@ impl TextService_Impl {
             .set_candidate_style(crate::com::candidates::Style::from_settings(&input));
         // 若常驻保留键即将变化，先撤掉组句期动态保留键，避免改绑到同一纯 Ctrl+字母组合时冲突。
         let pronounce = input.pronounce.filter(|combo| combo.modifiers.option);
+        let ding_mode = input.toggle_ding_mode.filter(|combo| combo.modifiers.option);
+        let alt_composing = collect_alt_composing_combos(&input);
         let always_on_changing = self.punctuation_combo.get() != input.toggle_punctuation
             || self.traditional_combo.get() != input.toggle_traditional
+            || self.switch_scheme_combo.get() != input.switch_scheme
+            || self.ding_mode_combo.get() != ding_mode
             || self.predict_combo.get() != input.predict
-            || self.pronounce_combo.get() != pronounce;
+            || self.pronounce_combo.get() != pronounce
+            || *self.alt_composing_combos.borrow() != alt_composing;
         if always_on_changing
             && let Some(thread_mgr) = self.thread_mgr.borrow().clone()
             && let Ok(keystroke) = thread_mgr.cast::<ITfKeystrokeMgr>()
@@ -85,6 +90,19 @@ impl TextService_Impl {
         // 获焦可能早于 Activate；与标点键一样，只有登记成功才记住组合，下一拍可补登记。
         self.sync_punctuation_key(input.toggle_punctuation);
         self.sync_traditional_key(input.toggle_traditional);
+        self.sync_optional_preserved_key(
+            &self.switch_scheme_combo,
+            &preserved::GUID_SWITCH_SCHEME,
+            input.switch_scheme,
+            "切换输入方案（逸码）",
+        );
+        self.sync_optional_preserved_key(
+            &self.ding_mode_combo,
+            &preserved::GUID_DING_MODE,
+            ding_mode,
+            "切换顶功模式（逸码）",
+        );
+        self.sync_alt_composing_keys(&alt_composing);
         if self.predict_combo.get() != input.predict
             && let Some(thread_mgr) = self.thread_mgr.borrow().clone()
             && let Ok(keystroke) = thread_mgr.cast::<ITfKeystrokeMgr>()
@@ -176,6 +194,65 @@ impl TextService_Impl {
                 Err(error) => log(&format!("登记简繁切换键失败: {error}")),
             }
         }
+    }
+
+    fn sync_optional_preserved_key(
+        &self,
+        slot: &std::cell::Cell<Option<KeyCombo>>,
+        guid: &windows::core::GUID,
+        combo: Option<KeyCombo>,
+        description: &str,
+    ) {
+        if slot.get() == combo {
+            return;
+        }
+        let Some(thread_mgr) = self.thread_mgr.borrow().clone() else {
+            return;
+        };
+        let Ok(keystroke) = thread_mgr.cast::<ITfKeystrokeMgr>() else {
+            return;
+        };
+        if let Some(old) = slot.take() {
+            preserved::unregister(&keystroke, guid, old);
+        }
+        if let Some(combo) = combo {
+            match preserved::register(&keystroke, self.client_id.get(), guid, combo, description) {
+                Ok(()) => slot.set(Some(combo)),
+                Err(error) => log(&format!("登记保留键失败 ({description}): {error}")),
+            }
+        }
+    }
+
+    fn sync_alt_composing_keys(&self, desired: &[KeyCombo]) {
+        if *self.alt_composing_combos.borrow() == desired {
+            return;
+        }
+        let Some(thread_mgr) = self.thread_mgr.borrow().clone() else {
+            return;
+        };
+        let Ok(keystroke) = thread_mgr.cast::<ITfKeystrokeMgr>() else {
+            return;
+        };
+        for (slot, old) in self.alt_composing_combos.borrow_mut().drain(..).enumerate() {
+            preserved::unregister(&keystroke, &preserved::alt_composing_guid(slot), old);
+        }
+        let mut active = Vec::with_capacity(desired.len());
+        for (slot, &combo) in desired.iter().enumerate() {
+            if slot >= preserved::ALT_COMPOSING_SLOTS {
+                break;
+            }
+            match preserved::register(
+                &keystroke,
+                self.client_id.get(),
+                &preserved::alt_composing_guid(slot),
+                combo,
+                "组句快捷键（逸码）",
+            ) {
+                Ok(()) => active.push(combo),
+                Err(error) => log(&format!("登记 Alt 组句保留键失败 {combo}: {error}")),
+            }
+        }
+        *self.alt_composing_combos.borrow_mut() = active;
     }
 
     /// Ctrl + Alt + Space 是组合键、走 TSF 保留键（与「翻译选中文字」同一套）；没勾就撤掉登记，免得白占着。
@@ -318,10 +395,12 @@ impl TextService_Impl {
         if !foreground {
             self.shared.clear_injected_shift();
             self.shared.set_private(true);
+            self.shared.set_session_anchor(None);
         }
         if foreground {
             self.conversion_guard_until
                 .set(Some(Instant::now() + CONVERSION_RESTORE_GUARD));
+            self.mode_state.notify();
         }
         // AdviseKeyEventSink 会在 Activate 尚未准备好 thread_mgr 时同步获焦；连接由 Activate 随后补上。
         if foreground && self.thread_mgr.borrow().is_some() {
@@ -457,4 +536,44 @@ mod tests {
             "失焦后不该还当作在组句，否则功能键一直被吃掉"
         );
     }
+}
+
+fn collect_alt_composing_combos(input: &InputSettings) -> Vec<KeyCombo> {
+    let mut out = Vec::new();
+    let mut push_unique = |combo: KeyCombo| {
+        if combo.modifiers.option && !out.contains(&combo) {
+            out.push(combo);
+        }
+    };
+    for combo in [
+        input.single_chars,
+        input.next_word,
+        input.sequence_forward,
+        input.sequence_backward,
+        input.sequence_reset,
+        input.sequence_pin,
+        input.charset_filter,
+        input.commit_make_word,
+        input.delete_user_code_word,
+        input.toggle_tips,
+        input.pick_char,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        push_unique(combo);
+    }
+    if let Some(pick) = input.pick_char
+        && pick.modifiers.option
+        && !pick.modifiers.shift
+    {
+        push_unique(KeyCombo {
+            modifiers: Modifiers {
+                shift: true,
+                ..pick.modifiers
+            },
+            key: pick.key,
+        });
+    }
+    out
 }

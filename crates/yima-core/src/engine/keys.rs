@@ -111,21 +111,7 @@ fn segment_longest_prefix_with_spelling<'a>(
     extra: Option<&parser::SyllableTrie>,
     options: parser::SpellingOptions<'_>,
 ) -> Result<(Vec<Segmentation>, &'a str), ParseError> {
-    match parser::segment_with_spelling(text, extra, options) {
-        Ok(segmentations) => Ok((segmentations, "")),
-        Err(ParseError::NoSegmentation) => text
-            .char_indices()
-            .map(|(at, _)| at)
-            .rev()
-            .filter(|&end| end > 0)
-            .find_map(|end| {
-                parser::segment_with_spelling(&text[..end], extra, options)
-                    .ok()
-                    .map(|s| (s, &text[end..]))
-            })
-            .ok_or(ParseError::NoSegmentation),
-        Err(error) => Err(error),
-    }
+    parser::segment_longest_prefix_with_spelling(text, extra, options)
 }
 
 impl Engine {
@@ -144,6 +130,10 @@ impl Engine {
                 tolerant: self.tolerant_spelling,
                 aliases: (self.tolerant_spelling && !self.tolerant_spelling_aliases.is_empty())
                     .then_some(&self.tolerant_spelling_aliases),
+                super_abbrev: self
+                    .super_abbreviation
+                    .then_some(&self.super_abbrev)
+                    .filter(|profile| !profile.is_empty()),
             }
         } else {
             parser::SpellingOptions::default()

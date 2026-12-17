@@ -70,14 +70,14 @@ mod tests {
         };
         assert_eq!(
             (dest.as_str(), kind),
-            ("dicts/domain-medicine.qj", Kind::Dictionary)
+            ("dicts/domain-medicine.ym", Kind::Dictionary)
         );
         let Install::Qjz { dest, kind } = dicts[1].target().install else {
             panic!("glossary installs from a .qjz");
         };
         assert_eq!(
             (dest.as_str(), kind),
-            ("glossaries/glossary-ja.qj", Kind::Glossary)
+            ("glossaries/glossary-ja.ym", Kind::Glossary)
         );
     }
 

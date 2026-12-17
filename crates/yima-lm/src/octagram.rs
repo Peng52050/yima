@@ -103,6 +103,10 @@ impl std::fmt::Debug for OctagramModel {
     }
 }
 
+const RIME_STRONG_PENALTY: i64 = -120_000;
+const RIME_WEAK_PENALTY: i64 = -240_000;
+const RIME_MAX_SIDE: usize = 3;
+
 impl OctagramModel {
     /// 扫描指定文件夹，寻找第一个 `.gram` 文件（优先文件名含 `wanxiang`）并返回状态。
     pub fn inspect_dir(dir: &Path) -> OctagramStatus {
@@ -148,9 +152,12 @@ impl OctagramModel {
         Self::open(&path).map(Some)
     }
 
-    /// 联机排序仅使用已实现和验证的评分格式，不把万象搭配值误当成条件对数概率。
+    /// 该模型是否可直接用于在线重排序评分。
     pub fn can_score_runtime(&self) -> bool {
-        matches!(self.backend, GramBackend::YimaCompact { .. })
+        matches!(
+            self.backend,
+            GramBackend::YimaCompact { .. } | GramBackend::RimeDoubleArray { .. }
+        )
     }
 
     /// 零拷贝映射一个 `.gram` 文件。
@@ -207,15 +214,18 @@ impl OctagramModel {
         match &self.backend {
             GramBackend::YimaCompact { entries } => {
                 let target = key.as_bytes();
-                for &(off, len, val) in entries {
-                    if &self.mmap[off..off + len] == target {
-                        return Some(f64::from(val));
-                    }
-                }
-                None
+                entries
+                    .binary_search_by(|&(off, len, _)| self.mmap[off..off + len].cmp(target))
+                    .ok()
+                    .map(|idx| f64::from(entries[idx].2))
             }
             GramBackend::RimeDoubleArray { .. } => None,
         }
+    }
+
+    /// 参考 librime-octagram 上下文滑窗对 `(context, word)` 打分；无任意前缀命中则返回 `None` 交给后备三元模型。
+    fn score_rime_context(&self, context: &str, word: &str) -> Option<f64> {
+        score_rime_context_with(context, word, |q| self.lookup_rime_raw(q))
     }
 
     /// 仅供和上游对拍：返回完整编码键的原始整数，不当成条件概率。
@@ -230,15 +240,23 @@ impl OctagramModel {
         if key.is_empty() {
             return None;
         }
+        let mut stack_buf = [0u8; 64];
+        let encoded: &[u8] = match encode_rime_key_into(key, &mut stack_buf) {
+            Some(len) => &stack_buf[..len],
+            None => return None,
+        };
         darts_exact_match(
             &self.mmap[trie_offset..trie_offset + trie_units * 4],
-            &encode_rime_key(key),
+            encoded,
         )
     }
 }
 
 impl LanguageModel for OctagramModel {
     fn log_prob(&self, previous: Option<&str>, word: &str) -> Option<f64> {
+        if matches!(self.backend, GramBackend::RimeDoubleArray { .. }) {
+            return previous.and_then(|prev| self.score_rime_context(prev, word));
+        }
         if let Some(prev) = previous {
             let mut key = String::with_capacity(prev.len() + word.len());
             key.push_str(prev);
@@ -263,6 +281,27 @@ impl LanguageModel for OctagramModel {
         previous: Option<&str>,
         word: &str,
     ) -> Option<f64> {
+        if matches!(self.backend, GramBackend::RimeDoubleArray { .. }) {
+            return match (earlier, previous) {
+                (Some(e), Some(p)) => {
+                    let mut ctx_buf = [0u8; 64];
+                    let ctx = if e.len() + p.len() <= ctx_buf.len() {
+                        ctx_buf[..e.len()].copy_from_slice(e.as_bytes());
+                        ctx_buf[e.len()..e.len() + p.len()].copy_from_slice(p.as_bytes());
+                        let s = unsafe { std::str::from_utf8_unchecked(&ctx_buf[..e.len() + p.len()]) };
+                        return self.score_rime_context(s, word);
+                    } else {
+                        let mut ctx = String::with_capacity(e.len() + p.len());
+                        ctx.push_str(e);
+                        ctx.push_str(p);
+                        ctx
+                    };
+                    self.score_rime_context(&ctx, word)
+                }
+                (_, Some(p)) => self.score_rime_context(p, word),
+                _ => None,
+            };
+        }
         if let (Some(e), Some(p)) = (earlier, previous) {
             let mut key = String::with_capacity(e.len() + p.len() + word.len());
             key.push_str(e);
@@ -309,6 +348,108 @@ impl LanguageModel for CompositeLanguageModel {
             .log_prob_trigram(earlier, previous, word)
             .or_else(|| self.fallback.log_prob_trigram(earlier, previous, word))
     }
+
+    fn lookup_word_id(&self, word: &str) -> Option<Option<u32>> {
+        self.fallback.lookup_word_id(word)
+    }
+
+    fn trigram_history(
+        &self,
+        earlier: Option<u32>,
+        previous: u32,
+        at_sentence_second: bool,
+    ) -> Option<u32> {
+        self.fallback
+            .trigram_history(earlier, previous, at_sentence_second)
+    }
+
+    fn log_prob_trigram_by_id(
+        &self,
+        has_previous: bool,
+        at_sentence_second: bool,
+        previous: Option<u32>,
+        history: Option<u32>,
+        word: Option<u32>,
+    ) -> Option<f64> {
+        self.fallback
+            .log_prob_trigram_by_id(has_previous, at_sentence_second, previous, history, word)
+    }
+
+    fn log_prob_trigram_composite(
+        &self,
+        earlier: Option<&str>,
+        previous: Option<&str>,
+        word_str: &str,
+        has_previous: bool,
+        at_sentence_second: bool,
+        previous_id: Option<u32>,
+        history: Option<u32>,
+        word_id: Option<u32>,
+    ) -> Option<Option<f64>> {
+        Some(
+            self.octagram
+                .log_prob_trigram(earlier, previous, word_str)
+                .or_else(|| {
+                    self.fallback.log_prob_trigram_by_id(
+                        has_previous,
+                        at_sentence_second,
+                        previous_id,
+                        history,
+                        word_id,
+                    )
+                }),
+        )
+    }
+}
+
+fn score_rime_context_with(
+    context: &str,
+    word: &str,
+    mut lookup: impl FnMut(&str) -> Option<u32>,
+) -> Option<f64> {
+    if context.is_empty() || word.is_empty() {
+        return None;
+    }
+    let first = context
+        .char_indices()
+        .rev()
+        .nth(RIME_MAX_SIDE - 1)
+        .map_or(0, |(i, _)| i);
+    let ctx = &context[first..];
+    let word_end = word
+        .char_indices()
+        .nth(RIME_MAX_SIDE)
+        .map_or(word.len(), |(i, _)| i);
+    let word_prefix = &word[..word_end];
+    let ctx_len = ctx.chars().count();
+    let word_len = word_prefix.chars().count();
+
+    let mut best: Option<i64> = None;
+    let mut query = String::with_capacity(64);
+    for (suffix, (offset, _)) in ctx.char_indices().enumerate() {
+        query.clear();
+        query.push_str(&ctx[offset..]);
+        for (i, c) in word_prefix.chars().enumerate() {
+            query.push(c);
+            if let Some(value) = lookup(&query) {
+                let whole = suffix == 0 && i + 1 == word_len;
+                let penalty = if ctx_len - suffix + i + 1 >= 3 || whole {
+                    RIME_STRONG_PENALTY
+                } else {
+                    RIME_WEAK_PENALTY
+                };
+                let candidate = i64::from(value) + penalty;
+                best = Some(best.map_or(candidate, |prev| prev.max(candidate)));
+            }
+        }
+    }
+    let score = best? as f64 / 10_000.0;
+    // 映射到 (-inf, 0.0) 保持单调递增且符合 Viterbi 负对数概率语义
+    Some(if score > -0.5 {
+        -0.5 / (1.5 + score)
+    } else {
+        score
+    })
 }
 
 fn find_gram_in_dir(dir: &Path) -> Option<PathBuf> {
@@ -362,6 +503,7 @@ fn parse_yima_compact(bytes: &[u8]) -> Result<Vec<(usize, usize, f32)>, LmError>
         pos += 4;
         entries.push((koff, klen, val));
     }
+    entries.sort_unstable_by(|a, b| bytes[a.0..a.0 + a.1].cmp(&bytes[b.0..b.0 + b.1]));
     Ok(entries)
 }
 
@@ -388,32 +530,49 @@ fn locate_rime_double_array(bytes: &[u8]) -> Result<(usize, usize), LmError> {
         .ok_or(LmError::Corrupt("invalid Rime grammar trie bounds"))
 }
 
-/// 参考 librime-octagram 的键格式。常见汉字两字节编码，其余使用带长度前缀的七位组。
-fn encode_rime_key(text: &str) -> Vec<u8> {
-    let mut out = Vec::with_capacity(text.len());
+/// 参考 librime-octagram 的键格式写入栈上 `[u8; 64]` 缓冲，零堆分配完成常见汉字键编码。
+fn encode_rime_key_into(text: &str, out: &mut [u8; 64]) -> Option<usize> {
+    let mut len = 0usize;
+    let mut push = |b: u8| -> Option<()> {
+        if len >= out.len() {
+            return None;
+        }
+        out[len] = b;
+        len += 1;
+        Some(())
+    };
     for c in text.chars() {
         let u = c as u32;
         match u {
-            0 => out.push(0xe0),
-            1..=0x7f => out.push(u as u8),
+            0 => push(0xe0)?,
+            1..=0x7f => push(u as u8)?,
             0x4000..=0x9fff => {
                 let high = ((u >> 8) + 0x40) as u8;
                 if u & 0xff == 0 {
-                    out.extend([0xe1, high]);
+                    push(0xe1)?;
+                    push(high)?;
                 } else {
-                    out.extend([high, u as u8]);
+                    push(high)?;
+                    push(u as u8)?;
                 }
             }
             _ => {
                 let groups = (32 - u.leading_zeros()).div_ceil(7);
-                out.push(0xe0 | groups as u8);
+                push(0xe0 | groups as u8)?;
                 for i in (0..groups).rev() {
-                    out.push(0x80 | ((u >> (7 * i)) & 0x7f) as u8);
+                    push(0x80 | ((u >> (7 * i)) & 0x7f) as u8)?;
                 }
             }
         }
     }
-    out
+    Some(len)
+}
+
+#[cfg(test)]
+fn encode_rime_key(text: &str) -> Vec<u8> {
+    let mut buf = [0u8; 64];
+    let n = encode_rime_key_into(text, &mut buf).unwrap_or(0);
+    buf[..n].to_vec()
 }
 
 #[inline]
@@ -518,6 +677,51 @@ mod tests {
         let bigram = model.log_prob(Some("今天"), "天气").unwrap();
         assert!((bos - (-2.5)).abs() < 1e-5);
         assert!((bigram - (-1.2)).abs() < 1e-5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rime_double_array_scores_context_monotonically_and_falls_back_on_miss() {
+        let dir = std::env::temp_dir().join(format!("yima-rime-gram-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let gram = dir.join("wanxiang.gram");
+        let mut buf = vec![0u8; 44 + 4 * 256];
+        let header = b"Rime::Grammar/1.0";
+        buf[..header.len()].copy_from_slice(header);
+        buf[36..40].copy_from_slice(&256u32.to_le_bytes());
+        buf[40..44].copy_from_slice(&4i32.to_le_bytes());
+        // Node graph encoding "中" ([0x8e, 0x2d]) -> 114421 (same trie layout as vector test)
+        for (index, val) in [
+            (142, 142u32 | (1 << 10)),
+            (162, 45 | (1 << 8) | (1 << 10)),
+            (163, (1 << 31) | 114421),
+        ] {
+            let off = 44 + index * 4;
+            buf[off..off + 4].copy_from_slice(&val.to_le_bytes());
+        }
+        std::fs::write(&gram, &buf).unwrap();
+
+        let status = OctagramModel::inspect_dir(&dir);
+        assert!(status.is_ready(), "unexpected status: {status:?}");
+        let model = OctagramModel::open(&gram).unwrap();
+        assert!(model.can_score_runtime());
+        // Querying context "" (no left char) or unmatched pair returns None for fallback
+        assert!(model.log_prob(None, "中").is_none());
+        assert!(model.log_prob(Some("一"), "一").is_none());
+        let strong = score_rime_context_with("中", "国人", |q| match q {
+            "中国人" => Some(158_474), // raw +3.8474 -> clamped < 0
+            "中国" => Some(114_421),
+            _ => None,
+        })
+        .unwrap();
+        let weak = score_rime_context_with("天", "好", |q| match q {
+            "天好" => Some(100_000), // 2-char strong whole = -2.0
+            _ => None,
+        })
+        .unwrap();
+        assert!(strong < 0.0 && weak < strong, "strong={strong}, weak={weak}");
+        assert!(score_rime_context_with("甲", "乙", |_| None).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

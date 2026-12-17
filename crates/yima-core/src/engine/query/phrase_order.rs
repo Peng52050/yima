@@ -31,10 +31,12 @@ impl Engine {
                 .extra_dictionaries
                 .len()
                 .saturating_sub(self.scheme_dictionary_count);
-            for seg in segmentations
+            // 先完整切分，再简拼/前缀切分，确保自定义方案词库在全拼与简拼下均高于默认词库。
+            let ordered_segs = segmentations
                 .iter()
                 .filter(|seg| seg.incomplete_count() == 0)
-            {
+                .chain(segmentations.iter().filter(|seg| seg.incomplete_count() > 0));
+            for seg in ordered_segs {
                 let patterns = seg.patterns();
                 for dict in &self.extra_dictionaries[start..] {
                     for word in dict.lookup_exact(&patterns) {
@@ -266,5 +268,17 @@ mod tests {
                 .iter()
                 .any(|c| matches!(c.kind, CandidateKind::Custom(_)))
         );
+    }
+
+    #[test]
+    fn custom_scheme_dictionary_beats_default_dictionary_on_abbreviated_pinyin() {
+        let base = Dictionary::parse("你好\tni hao\t90000\n").unwrap();
+        let scheme = Dictionary::parse("拟好\tni hao\t1\n").unwrap();
+        let mut engine = Engine::new(base);
+        engine.set_extra_dictionaries_with_scheme_tail(vec![scheme], 1);
+        engine.set_input("nh");
+
+        let query = engine.query().unwrap();
+        assert_eq!(query.candidates.items[0].text, "拟好");
     }
 }

@@ -6,7 +6,7 @@ use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 /// 一段定长结构体数组：从 TSV 解析出来时是自己的 `Vec`，从 `.qj` 打开时是映射文件里的一段。
 /// 两者对外都是 `&[T]`（`Deref`），查询代码不区分。
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Table<T> {
     /// 内存里自己的。
     Owned(Vec<T>),

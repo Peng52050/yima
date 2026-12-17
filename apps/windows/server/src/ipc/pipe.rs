@@ -119,26 +119,57 @@ pub fn serve_pipe(
     // 按 Router 的节拍来 tick：在等本地整句模型就几十毫秒一次，否则一秒看一次配置文件。
     // 到点时间是绝对的，不随消息重新计时——前台进程里的 DLL 隔几百毫秒就问一次切模式（SyncMode），
     // 若每收一条消息就重等一秒，tick 永远到不了，热加载与模型接入都会停摆。
+    let mut announced = false;
     let mut due = Instant::now() + router.next_tick();
     loop {
-        if stop_or_announce()? {
-            tracing::info!("Stopping service on same-instance launcher request");
-            break;
+        if !announced {
+            announced = stop_or_announce()?;
         }
-        let now = Instant::now();
-        if now >= due {
-            guarded("tick", || router.tick());
-            due = Instant::now() + router.next_tick();
-            continue;
-        }
-        match receiver.recv_timeout((due - now).min(std::time::Duration::from_millis(100))) {
-            Ok(Work::Client(message, reply)) => {
+        // 优先非阻塞消费等待处理的按键与控制消息，防止周期任务饿死输入队列。
+        let work = match receiver.try_recv() {
+            Ok(work) => work,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                tracing::warn!(
+                    reason = "all_work_senders_disconnected",
+                    "Pipe worker loop stopped"
+                );
+                break;
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                let now = Instant::now();
+                if now >= due {
+                    guarded("tick", || router.tick());
+                    // 至少保留 10ms 下限，从结构上杜绝未清零 deadline 触发 0ms 活锁并饿死按键。
+                    due =
+                        Instant::now() + router.next_tick().max(std::time::Duration::from_millis(10));
+                    continue;
+                }
+                let wait = if announced {
+                    due - now
+                } else {
+                    (due - now).min(std::time::Duration::from_millis(20))
+                };
+                match receiver.recv_timeout(wait) {
+                    Ok(work) => work,
+                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Disconnected) => {
+                        tracing::warn!(
+                            reason = "all_work_senders_disconnected",
+                            "Pipe worker loop stopped"
+                        );
+                        break;
+                    }
+                }
+            }
+        };
+        match work {
+            Work::Client(message, reply) => {
                 // 一条坏消息（词库、配置、云端回包里哪一处先炸都一样）不能把工人线程带走：
                 // 线程一死，进程和托盘还在，但再没有谁读管道，输入法对用户就是不响应了。
                 let handled = guarded("client_message", || router.handle(message)).flatten();
                 let _ = reply.send(handled);
             }
-            Ok(Work::HookOpen(binding, app)) => {
+            Work::HookOpen(binding, app) => {
                 if binding.current() {
                     guarded("hook_open", || {
                         let session = binding.session();
@@ -154,7 +185,7 @@ pub fn serve_pipe(
                     });
                 }
             }
-            Ok(Work::HookClient(message, request, reply)) => {
+            Work::HookClient(message, request, reply) => {
                 let handled = if request.current() {
                     guarded("hook_client_message", || router.handle(message)).flatten()
                 } else {
@@ -162,28 +193,24 @@ pub fn serve_pipe(
                 };
                 let _ = reply.send(handled);
             }
-            Ok(Work::Status(event)) => {
+            Work::Status(event) => {
                 guarded("status_event", || router.handle_status_event(event));
             }
-            Ok(Work::Click(mouse)) => {
+            Work::Click(mouse) => {
                 guarded("candidate_mouse", || router.handle_candidate_mouse(mouse));
             }
-            Ok(Work::Panel(hit)) => {
+            Work::Panel(hit) => {
                 guarded("panel_mouse", || router.handle_panel_mouse(hit));
             }
-            Ok(Work::Wake) => {
+            Work::Wake => {
                 guarded("wake", || router.tick());
             }
-            Ok(Work::HookSync(reply)) => {
-                let _ = reply.send(crate::hook::HookShortcuts::from_router(router));
-            }
-            Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => {
-                tracing::warn!(
-                    reason = "all_work_senders_disconnected",
-                    "Pipe worker loop stopped"
-                );
+            Work::Stop => {
+                tracing::info!("Stopping service on same-instance launcher request");
                 break;
+            }
+            Work::HookSync(reply) => {
+                let _ = reply.send(crate::hook::HookShortcuts::from_router(router));
             }
         }
         // 处理完消息节拍可能变短了（按键起了防抖）：到点时间只提前不推后

@@ -15,6 +15,9 @@ mod lifecycle_events;
 mod operations;
 
 #[cfg(windows)]
+mod rm_locks;
+
+#[cfg(windows)]
 mod app {
     use crate::operations::{InstallOperation, PanelJob};
     use std::path::{Path, PathBuf};
@@ -423,15 +426,45 @@ mod app {
             }
             return false;
         }
+        crate::rm_locks::release_com_and_broadcast();
         if !stop_server() {
             if show_dialog {
                 msg_err("已注销当前目录的逸码，但未能停止其后台服务。");
             }
             return false;
         }
+        if let Some(dll) = tsf_dll() {
+            let mut locks = crate::rm_locks::query_with_retry(&dll);
+            if !locks.is_empty() && show_dialog && crate::rm_locks::has_explorer_lock(&locks) {
+                let list = crate::rm_locks::format_locks(&locks);
+                let ask = HSTRING::from(format!(
+                    "已注销并停止服务，但以下程序仍占用 yima_tsf.dll：\n\n{list}\n\n检测到资源管理器占用，是否一键重启资源管理器以尝试立即释放？"
+                ));
+                let choice = unsafe {
+                    MessageBoxW(None, &ask, w!("yima"), MB_YESNO | MB_ICONQUESTION)
+                };
+                if choice == IDYES {
+                    let _ = crate::rm_locks::restart_explorer();
+                    locks = crate::rm_locks::query_with_retry(&dll);
+                }
+            }
+            if !locks.is_empty() {
+                if show_dialog {
+                    let list = crate::rm_locks::format_locks(&locks);
+                    let ask = HSTRING::from(format!(
+                        "以下程序仍在占用 yima_tsf.dll：\n\n{list}\n\n请关闭上述程序或注销重启即可彻底释放；如果您正在卸载清理并需要系统在下次重启后删除该被占用 DLL，请选择「是」（仅保留目录以备日后重新启用请选择「否」）。"
+                    ));
+                    if unsafe { MessageBoxW(None, &ask, w!("yima"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) }
+                        == IDYES
+                    {
+                        let _ = crate::rm_locks::schedule_delete_on_reboot(&dll);
+                    }
+                }
+                return true;
+            }
+        }
         if show_dialog {
-            let prompt = "已注销当前目录的逸码。若系统仍占用 DLL，请保存工作并自行注销 Windows 或重启，然后再移动便携目录。";
-            msg_info(prompt);
+            msg_info("已停用并彻底注销当前目录的逸码，DLL 已无进程占用。");
         }
         true
     }

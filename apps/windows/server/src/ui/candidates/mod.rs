@@ -13,7 +13,7 @@ pub(crate) mod view;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use windows::Win32::Foundation::{E_INVALIDARG, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC};
@@ -49,8 +49,12 @@ static CLASS: WindowClass = WindowClass::new();
 /// 动画定时器的 id（间隔按渲染器给的 `next_frame`；系统定时器精度约 15.6 ms）。
 const ANIMATION_TIMER: usize = 1;
 
-/// 光标行与候选窗之间的间隙（逻辑像素）。
+/// 光标行与候选窗之间的间隙（96 DPI 基准逻辑像素）。
 const CARET_GAP: i32 = 2;
+
+pub(super) fn scaled_caret_gap(dpi: u32) -> i32 {
+    ((CARET_GAP * dpi.max(96) as i32 + 48) / 96).max(1)
+}
 
 /// 按外观模式解析深浅；`System` 读系统主题。
 pub(super) fn resolve_dark(mode: Appearance) -> bool {
@@ -61,12 +65,22 @@ pub(super) fn resolve_dark(mode: Appearance) -> bool {
     }
 }
 
-/// `HKCU\...\Themes\Personalize\AppsUseLightTheme` 为 0 是深色；读不到当浅色。
+static DARK_PREF_CACHE: AtomicU8 = AtomicU8::new(2);
+
+/// `HKCU\...\Themes\Personalize\AppsUseLightTheme` 为 0 是深色；读不到当浅色（由 `WM_SETTINGCHANGE` 刷新）。
 fn system_prefers_dark() -> bool {
-    windows_registry::CURRENT_USER
+    match DARK_PREF_CACHE.load(Ordering::Relaxed) {
+        0 => return false,
+        1 => return true,
+        _ => {}
+    }
+    let dark = windows_registry::CURRENT_USER
         .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
         .and_then(|key| key.get_u32("AppsUseLightTheme"))
-        .is_ok_and(|value| value == 0)
+        .ok()
+        .is_some_and(|value| value == 0);
+    DARK_PREF_CACHE.store(u8::from(dark), Ordering::Relaxed);
+    dark
 }
 
 /// 候选窗口。内容经 `UpdateLayeredWindow` 一次贴上，窗口过程只走默认处理。
@@ -109,6 +123,9 @@ pub(crate) struct CandidateWindow {
 
     /// 这一帧要贴的键位提示，`None` 收起。
     key_hint: RefCell<Option<KeyHintView>>,
+
+    /// 窗口当前是否可见：仅在从隐藏到显示（或被菜单打断后）重排 `HWND_TOPMOST`，避免每次击键系统调用。
+    shown_visible: Cell<bool>,
 }
 
 impl CandidateWindow {
@@ -166,6 +183,7 @@ impl CandidateWindow {
             backdrop: Backdrop::new(hwnd),
             key_hint_window,
             key_hint: RefCell::new(None),
+            shown_visible: Cell::new(false),
         })
     }
 
@@ -223,7 +241,8 @@ impl CandidateWindow {
                 }
                 let overhang = rendered.visible_overhang();
                 let overhang = (overhang.0 as i32, overhang.1 as i32);
-                let (content_x, content_y) = place(anchor, content, overhang);
+                let (content_x, content_y) =
+                    place_with_dpi(anchor, content, overhang, self.dpi.get());
                 let position = (
                     content_x - rendered.content_x as i32,
                     content_y - rendered.content_y as i32,
@@ -258,19 +277,19 @@ impl CandidateWindow {
         };
         match updated {
             Ok(content) => {
-                // 搜索面板可能在候选窗创建后再弹出，虽然两者都是 topmost，后出现的窗口仍会排在上面。
-                // 每次更新候选时重新插到 topmost 队首，保持候选可见且不激活候选窗。
-                if let Err(error) = unsafe {
-                    SetWindowPos(
-                        self.hwnd,
-                        Some(HWND_TOPMOST),
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                    )
-                } {
+                if !self.shown_visible.replace(true)
+                    && let Err(error) = unsafe {
+                        SetWindowPos(
+                            self.hwnd,
+                            Some(HWND_TOPMOST),
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                        )
+                    }
+                {
                     tracing::warn!(%error, "候选窗口置顶失败");
                 }
                 self.show_key_hint(content, anchor);
@@ -313,7 +332,12 @@ impl CandidateWindow {
             rendered.content_height as i32,
         );
         let overhang = rendered.visible_overhang();
-        let (_, y) = place(anchor, content, (overhang.0 as i32, overhang.1 as i32));
+        let (_, y) = place_with_dpi(
+            anchor,
+            content,
+            (overhang.0 as i32, overhang.1 as i32),
+            self.dpi.get(),
+        );
         y < anchor.top
     }
 
@@ -345,7 +369,7 @@ impl CandidateWindow {
             return Err(Error::from(E_INVALIDARG));
         }
         // GDI 画法的投影顶影为 0，只有底边那一圈要避
-        let (content_x, content_y) = place(anchor, content, (0, margin));
+        let (content_x, content_y) = place_with_dpi(anchor, content, (0, margin), self.dpi.get());
         let data = self.data.borrow();
         layered::composite(
             self.hwnd,
@@ -382,6 +406,7 @@ impl CandidateWindow {
 
     pub(crate) fn hide(&self) {
         menu::close();
+        self.shown_visible.set(false);
         self.set_reversed(false);
         let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
         if let Some(window) = &self.key_hint_window {
@@ -493,16 +518,22 @@ impl Drop for CandidateWindow {
 /// 内容左上角：贴光标下方，放不下放上方，再放不下贴屏幕内；都夹在所在显示器工作区里。
 /// `overhang` 是位图在内容区上、下伸出去、看得见的像素（投影、装饰），按主题而定：
 /// 贴下方让开上沿那截，贴上方让开下沿那截，投影才不会罩在输入行刚打的字上（微信聊天框实测）。
-pub(super) fn place(anchor: RECT, content: (i32, i32), overhang: (i32, i32)) -> (i32, i32) {
+pub(super) fn place_with_dpi(
+    anchor: RECT,
+    content: (i32, i32),
+    overhang: (i32, i32),
+    dpi: u32,
+) -> (i32, i32) {
     let work = monitor::work_area_near(POINT {
         x: anchor.left,
         y: anchor.top,
     });
+    let gap = scaled_caret_gap(dpi);
     let x = anchor
         .left
         .clamp(work.left, (work.right - content.0).max(work.left));
-    let below = anchor.bottom + CARET_GAP + overhang.0.max(0);
-    let above = anchor.top - CARET_GAP - overhang.1.max(0) - content.1;
+    let below = anchor.bottom + gap + overhang.0.max(0);
+    let above = anchor.top - gap - overhang.1.max(0) - content.1;
     let y = if below + content.1 <= work.bottom {
         below
     } else if above >= work.top {
@@ -532,8 +563,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             click::right_button_up();
             LRESULT(0)
         }
-        // 深浅色切换以 WM_SETTINGCHANGE 广播到顶层窗口，候选窗口常驻（隐藏也收得到），由它带着改写输入法图标
+        // 深浅色切换以 WM_SETTINGCHANGE 广播到顶层窗口，候选窗口常驻（隐藏也收得到），由它带着改写输入法图标并失效缓存
         WM_SETTINGCHANGE => {
+            DARK_PREF_CACHE.store(2, Ordering::Relaxed);
+            super::layered::backdrop::invalidate_transparency_cache();
             super::taskbar_icon::sync();
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }

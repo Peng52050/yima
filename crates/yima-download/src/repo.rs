@@ -26,13 +26,6 @@ impl Repo {
         }
     }
 
-    fn modelscope_kind(self) -> &'static str {
-        match self {
-            Self::Models => "models",
-            Self::Dicts => "datasets",
-        }
-    }
-
     /// Release 附件的地址前缀，后面接 `/<标签>/<文件>`。按缺省 `[download]` 配置解析。
     pub fn release_hosts(self) -> Vec<String> {
         self.release_hosts_for(&DownloadConfig::default())
@@ -63,7 +56,6 @@ impl Repo {
         }
         let yima = self.yima_name();
         let compat = self.compat_name();
-        let kind = self.modelscope_kind();
         match config.mirror {
             DownloadMirror::Custom => {
                 if let Some(custom) = config.normalized_custom_mirror() {
@@ -72,13 +64,11 @@ impl Repo {
                     self.auto_release_hosts()
                 }
             }
-            DownloadMirror::Modelscope => vec![format!(
-                "https://modelscope.cn/{kind}/yima/{yima}/resolve/master/releases"
+            // shortcut: ModelScope mirror repo not yet hosted; fall back to auto hosts until created.
+            DownloadMirror::Modelscope => self.auto_release_hosts(),
+            DownloadMirror::Gitee => vec![format!(
+                "https://gitee.com/qingjian-team/{compat}/releases/download"
             )],
-            DownloadMirror::Gitee => vec![
-                format!("https://gitee.com/yima/{yima}/releases/download"),
-                format!("https://gitee.com/qingjian-team/{compat}/releases/download"),
-            ],
             DownloadMirror::Github => vec![
                 format!("https://github.com/Peng52050/{yima}/releases/download"),
                 format!("https://github.com/qingjian-team/{compat}/releases/download"),
@@ -90,11 +80,8 @@ impl Repo {
     fn auto_release_hosts(self) -> Vec<String> {
         let yima = self.yima_name();
         let compat = self.compat_name();
-        let kind = self.modelscope_kind();
         vec![
             format!("https://github.com/Peng52050/{yima}/releases/download"),
-            format!("https://modelscope.cn/{kind}/yima/{yima}/resolve/master/releases"),
-            format!("https://gitee.com/yima/{yima}/releases/download"),
             format!("https://gitee.com/qingjian-team/{compat}/releases/download"),
             format!("https://github.com/qingjian-team/{compat}/releases/download"),
         ]
@@ -106,7 +93,6 @@ impl Repo {
         }
         let yima = self.yima_name();
         let compat = self.compat_name();
-        let kind = self.modelscope_kind();
         match config.mirror {
             DownloadMirror::Custom => {
                 if let Some(custom) = config.normalized_custom_mirror() {
@@ -115,13 +101,11 @@ impl Repo {
                     self.auto_raw_hosts()
                 }
             }
-            DownloadMirror::Modelscope => vec![format!(
-                "https://modelscope.cn/{kind}/yima/{yima}/resolve/master"
+            // shortcut: ModelScope mirror repo not yet hosted; fall back to auto hosts until created.
+            DownloadMirror::Modelscope => self.auto_raw_hosts(),
+            DownloadMirror::Gitee => vec![format!(
+                "https://gitee.com/qingjian-team/{compat}/raw/main"
             )],
-            DownloadMirror::Gitee => vec![
-                format!("https://gitee.com/yima/{yima}/raw/main"),
-                format!("https://gitee.com/qingjian-team/{compat}/raw/main"),
-            ],
             DownloadMirror::Github => vec![
                 format!("https://raw.githubusercontent.com/Peng52050/{yima}/main"),
                 format!("https://raw.githubusercontent.com/qingjian-team/{compat}/main"),
@@ -133,11 +117,8 @@ impl Repo {
     fn auto_raw_hosts(self) -> Vec<String> {
         let yima = self.yima_name();
         let compat = self.compat_name();
-        let kind = self.modelscope_kind();
         vec![
             format!("https://raw.githubusercontent.com/Peng52050/{yima}/main"),
-            format!("https://modelscope.cn/{kind}/yima/{yima}/resolve/master"),
-            format!("https://gitee.com/yima/{yima}/raw/main"),
             format!("https://gitee.com/qingjian-team/{compat}/raw/main"),
             format!("https://raw.githubusercontent.com/qingjian-team/{compat}/main"),
         ]
@@ -156,15 +137,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn auto_mirror_includes_modelscope_yima_and_compat_fallbacks() {
+    fn auto_mirror_includes_yima_github_and_compat_fallbacks() {
         let cfg = DownloadConfig::default();
         let model_releases = Repo::Models.resolve_release_hosts(&cfg, None);
         assert_eq!(
             model_releases,
             vec![
                 "https://github.com/Peng52050/yima-models/releases/download",
-                "https://modelscope.cn/models/yima/yima-models/resolve/master/releases",
-                "https://gitee.com/yima/yima-models/releases/download",
                 "https://gitee.com/qingjian-team/qingjian-models/releases/download",
                 "https://github.com/qingjian-team/qingjian-models/releases/download",
             ]
@@ -174,8 +153,6 @@ mod tests {
             dict_raw,
             vec![
                 "https://raw.githubusercontent.com/Peng52050/yima-dicts/main",
-                "https://modelscope.cn/datasets/yima/yima-dicts/resolve/master",
-                "https://gitee.com/yima/yima-dicts/raw/main",
                 "https://gitee.com/qingjian-team/qingjian-dicts/raw/main",
                 "https://raw.githubusercontent.com/qingjian-team/qingjian-dicts/main",
             ]
@@ -190,16 +167,17 @@ mod tests {
         };
         assert_eq!(
             Repo::Models.resolve_release_hosts(&cfg, None),
-            vec!["https://modelscope.cn/models/yima/yima-models/resolve/master/releases"]
+            vec![
+                "https://github.com/Peng52050/yima-models/releases/download",
+                "https://gitee.com/qingjian-team/qingjian-models/releases/download",
+                "https://github.com/qingjian-team/qingjian-models/releases/download",
+            ]
         );
 
         cfg.mirror = DownloadMirror::Gitee;
         assert_eq!(
             Repo::Dicts.resolve_raw_hosts(&cfg, None),
-            vec![
-                "https://gitee.com/yima/yima-dicts/raw/main",
-                "https://gitee.com/qingjian-team/qingjian-dicts/raw/main",
-            ]
+            vec!["https://gitee.com/qingjian-team/qingjian-dicts/raw/main"]
         );
 
         cfg.mirror = DownloadMirror::Github;

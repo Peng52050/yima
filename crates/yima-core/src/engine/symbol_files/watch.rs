@@ -136,7 +136,31 @@ fn invalid_source() -> io::Error {
 
 /// 即时编辑常留下半行。提前拒绝无效引导项，避免宽松导入解析器只编译一部分。
 fn validate_guide_lines(text: &str) -> io::Result<()> {
-    for line in text.trim_start_matches('\u{feff}').lines().map(str::trim) {
+    let mut sections = super::super::slash_symbols::YamlSectionTracker::default();
+    let mut pending_bracket = false;
+    let mut pending_list_indent: Option<usize> = None;
+
+    for raw in text.trim_start_matches('\u{feff}').lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let indent = raw.len() - raw.trim_start().len();
+        if pending_bracket {
+            if line.contains(']') {
+                pending_bracket = false;
+            }
+            continue;
+        }
+        if let Some(list_ind) = pending_list_indent {
+            if indent > list_ind && line.starts_with('-') {
+                continue;
+            }
+            pending_list_indent = None;
+        }
+        if sections.advance(raw) || !sections.allow_entries() {
+            continue;
+        }
         if !line.trim_start_matches(['\'', '"']).starts_with(['/', ';']) {
             continue;
         }
@@ -149,10 +173,27 @@ fn validate_guide_lines(text: &str) -> io::Result<()> {
             continue;
         }
         let value = value.trim();
+        if value.is_empty() {
+            if !balanced_literal(key) {
+                return Err(invalid_source());
+            }
+            pending_list_indent = Some(indent);
+            continue;
+        }
+        if value.starts_with('[') && !value.ends_with(']') {
+            if !balanced_literal(key) {
+                return Err(invalid_source());
+            }
+            pending_bracket = true;
+            continue;
+        }
         if !balanced_literal(key) || !balanced_literal(value) || SymbolGuide::parse(line).is_empty()
         {
             return Err(invalid_source());
         }
+    }
+    if pending_bracket {
+        return Err(invalid_source());
     }
     Ok(())
 }

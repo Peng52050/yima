@@ -53,8 +53,9 @@ use self::session::SessionInfo;
 pub use self::status::{IndicatorMenu, NoopStatusSink, StatusEvent, StatusSink, StatusView};
 use self::translate::Translation;
 
-/// 学习数据落盘间隔（与 macOS 壳一致）；Server 没有定时器，借消息节拍看时间。
+/// 学习数据落盘间隔（与 macOS 壳一致）；只在空闲 `tick` 且距离上次落盘满间隔时写入。
 const LEARNING_FLUSH_INTERVAL: Duration = Duration::from_secs(60);
+const LEARNING_CLOSE_FLUSH_MIN: Duration = Duration::from_secs(5);
 
 /// 同一时刻只有一个应用有键盘焦点，所以一个 Engine 持当前组句；焦点切到别的会话时先清掉上一个的残留。
 pub struct Router {
@@ -115,6 +116,9 @@ pub struct Router {
 
     /// 上次把学习数据落盘的时间。
     last_flush: Instant,
+
+    /// 最早允许触发学习数据延后落盘的时间（由消息收口或会话关闭排程，仅在空闲 `tick` 执行）。
+    pending_learning_flush: Option<Instant>,
 
     /// 配置热加载状态；`None` 表示不热加载。
     reload: Option<ConfigReload>,
@@ -236,6 +240,7 @@ impl Router {
             focus: Focus::default(),
             navigated: false,
             last_flush: Instant::now(),
+            pending_learning_flush: None,
             reload: None,
             candidates: Box::new(NoopSink),
             status: Box::new(NoopStatusSink),
@@ -331,6 +336,9 @@ impl Router {
             toggle_tips: self.config.super_tips.toggle_shortcut,
             toggle_ding_mode: self.ding_toggle_shortcut(),
             delete_user_code_word: self.config.delete_user_code_word,
+            switch_scheme: self.config.switch_scheme,
+            pick_char: self.config.pick_char,
+            passthrough_fullscreen_games: self.config.apps.passthrough_fullscreen_games,
         }
     }
 
@@ -380,17 +388,27 @@ impl Router {
         self.status = sink;
     }
 
-    /// 处理一条消息；`None` 表示不用回话。到点顺带把学习数据落盘。
+    /// 处理一条消息；`None` 表示不用回话。学习数据落盘延后到空闲 `tick`，不在按键回包热路径执行同步磁盘 I/O。
     pub fn handle(&mut self, message: ClientMessage) -> Option<ServerMessage> {
         let response = self.traced(message);
         if self.last_flush.elapsed() >= LEARNING_FLUSH_INTERVAL {
-            self.flush_learning();
+            self.schedule_learning_flush(Duration::ZERO);
         }
         response
+    }
+
+    pub(super) fn schedule_learning_flush(&mut self, min_interval: Duration) {
+        let now = Instant::now();
+        let target = (self.last_flush + min_interval).max(now);
+        self.pending_learning_flush = Some(match self.pending_learning_flush {
+            Some(existing) => existing.min(target),
+            None => target,
+        });
     }
 
     pub fn flush_learning(&mut self) {
         self.engine.flush_learning();
         self.last_flush = Instant::now();
+        self.pending_learning_flush = None;
     }
 }

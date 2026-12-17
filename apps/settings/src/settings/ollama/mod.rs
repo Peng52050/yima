@@ -121,12 +121,7 @@ pub struct OllamaManager {
 impl Drop for OllamaManager {
     fn drop(&mut self) {
         self.cancel();
-        let child = Arc::clone(&self.child);
-        let _ = std::thread::Builder::new()
-            .name("yima-ollama-stop".into())
-            .spawn(move || {
-                let _ = stop_owned_child(&child);
-            });
+        let _ = stop_owned_child(&self.child);
     }
 }
 

@@ -72,7 +72,10 @@ impl RescoreWorker {
                     }
                     let texts: Vec<&str> = job.texts.iter().map(String::as_str).collect();
                     let started = std::time::Instant::now();
-                    let scores = scorer.score(&job.context, &job.keys, &texts);
+                    let scores = {
+                        let _cancel = crate::sentence::guard_inference_serial(job.serial, &valid);
+                        scorer.score(&job.context, &job.keys, &texts)
+                    };
                     tracing::debug!(
                         texts = texts.len(),
                         context_chars = job.context.chars().count(),
@@ -85,13 +88,16 @@ impl RescoreWorker {
                     }
                     let generated = job.generate.map(|(context, keys, mode)| {
                         let started = std::time::Instant::now();
-                        let texts = scorer.generate_scored(
-                            &context,
-                            &keys,
-                            mode,
-                            GENERATE_BEAM,
-                            GENERATE_MAX_CHARS,
-                        );
+                        let texts = {
+                            let _cancel = crate::sentence::guard_inference_serial(job.serial, &valid);
+                            scorer.generate_scored(
+                                &context,
+                                &keys,
+                                mode,
+                                GENERATE_BEAM,
+                                GENERATE_MAX_CHARS,
+                            )
+                        };
                         tracing::debug!(
                             keys = keys.len(),
                             ?mode,
@@ -119,6 +125,7 @@ impl RescoreWorker {
                         let scores = if refs.is_empty() {
                             Vec::new()
                         } else {
+                            let _cancel = crate::sentence::guard_inference_serial(job.serial, &valid);
                             scorer.score_with_mode(&context, &keys, mode, &refs)
                         };
                         ((context, keys, mode, texts), scores)

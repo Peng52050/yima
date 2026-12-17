@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = []
+yima-micro = ["yima-platform/yima-micro", "yima-neural/yima-micro"]
+
 [[bin]]
 name = "YimaServer"
 path = "src/main.rs"
@@ -19,6 +23,7 @@ embed-manifest.workspace = true
 yima-core.workspace = true
 arboard.workspace = true
 yima-dictionary.workspace = true
+yima-format.workspace = true
 yima-learning.workspace = true
 yima-lm.workspace = true
 yima-neural = { workspace = true, features = ["zhiyi-onnx"] }

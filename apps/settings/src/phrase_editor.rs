@@ -21,6 +21,9 @@ pub struct PhraseEditor {
 
     /// 「删除」点过一次，等第二次确认。
     pub confirm_delete: bool,
+
+    /// 作用域（`None` 全局通用，`Some(id)` 仅当前方案）。
+    pub scheme: Option<String>,
 }
 
 impl PhraseEditor {
@@ -31,6 +34,7 @@ impl PhraseEditor {
             enabled: true,
             error: None,
             confirm_delete: false,
+            scheme: None,
         }
     }
 
@@ -41,6 +45,7 @@ impl PhraseEditor {
             enabled: phrase.enabled,
             error: None,
             confirm_delete: false,
+            scheme: phrase.scheme.clone(),
         }
     }
 

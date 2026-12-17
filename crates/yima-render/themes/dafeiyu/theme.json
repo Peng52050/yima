@@ -200,12 +200,18 @@
           { "type": "frame", "when": "preedit", "width": 1, "height": 16, "fill": "@divider", "margin": [5, 10, 0, 10] },
           { "type": "use", "component": "whale-mode", "margin": [5, 0, 0, 0] },
           { "type": "use", "component": "whale-trailing", "when": "trailing", "margin": [5, 0, 0, 14] },
-          { "type": "frame", "width": 34, "height": 24, "margin": [0, 0, 0, "auto"], "fill": { "image": "images/whale.svg" } }
+          { "type": "frame", "when": "page", "gap": 3, "align_self": "center", "margin": [2, 8, 0, "auto"], "children": [
+            { "type": "use", "component": "whale-page-previous", "when": "page.previous" },
+            { "type": "use", "component": "whale-page-previous", "when": "!page.previous", "opacity": 0.4 },
+            { "type": "text", "bind": "page", "font": "annotation", "color": "@gloss" },
+            { "type": "use", "component": "whale-page-next", "when": "page.next" },
+            { "type": "use", "component": "whale-page-next", "when": "!page.next", "opacity": 0.4 }
+          ] },
+          { "type": "frame", "width": 34, "height": 24, "margin": [0, 0, 0, 6], "fill": { "image": "images/whale.svg" } }
         ] },
         { "type": "frame", "when": "candidates", "align_self": "stretch", "height": 1.5, "fill": "@divider" },
         { "type": "frame", "when": "candidates", "align_self": "stretch", "margin": [6, 0, 4, 0], "children": [
-          { "type": "repeat", "bind": "candidates", "component": "whale-item" },
-          { "type": "use", "component": "whale-pager" }
+          { "type": "repeat", "bind": "candidates", "component": "whale-item" }
         ] },
 
         { "type": "frame", "position": "absolute", "inset": [-7, "auto", "auto", 12], "width": 25, "height": 18,
@@ -234,8 +240,14 @@
 
         { "type": "frame", "padding": [2, 0, 4, 6], "align_self": "stretch", "children": [
           { "type": "use", "component": "whale-preedit", "when": "preedit" },
-          { "type": "frame", "margin": [0, 0, 0, "auto"] },
-          { "type": "frame", "width": 30, "height": 21, "margin": [2, 0, 0, 12], "fill": { "image": "images/whale.svg" } }
+          { "type": "frame", "when": "page", "gap": 3, "align_self": "center", "margin": [0, 0, 0, "auto"], "children": [
+            { "type": "use", "component": "whale-page-previous", "when": "page.previous" },
+            { "type": "use", "component": "whale-page-previous", "when": "!page.previous", "opacity": 0.4 },
+            { "type": "text", "bind": "page", "font": "annotation", "color": "@gloss" },
+            { "type": "use", "component": "whale-page-next", "when": "page.next" },
+            { "type": "use", "component": "whale-page-next", "when": "!page.next", "opacity": 0.4 }
+          ] },
+          { "type": "frame", "width": 30, "height": 21, "margin": [2, 0, 0, 8], "fill": { "image": "images/whale.svg" } }
         ] },
         { "type": "frame", "padding": [0, 0, 6, 6], "align_self": "stretch", "children": [
           { "type": "use", "component": "whale-trailing", "when": "trailing" },
@@ -244,13 +256,6 @@
         { "type": "frame", "when": "candidates", "align_self": "stretch", "height": 1.5, "fill": "@divider", "margin": [0, 4, 6, 4] },
         { "type": "frame", "when": "candidates", "direction": "column", "align_self": "stretch", "gap": 2, "children": [
           { "type": "repeat", "bind": "candidates", "component": "whale-row" }
-        ] },
-        { "type": "frame", "when": "page", "gap": 3, "align_self": "end", "margin": [4, 6, 0, 0], "children": [
-          { "type": "use", "component": "whale-page-previous", "when": "page.previous" },
-          { "type": "use", "component": "whale-page-previous", "when": "!page.previous", "opacity": 0.4 },
-          { "type": "text", "bind": "page", "font": "annotation", "color": "@gloss" },
-          { "type": "use", "component": "whale-page-next", "when": "page.next" },
-          { "type": "use", "component": "whale-page-next", "when": "!page.next", "opacity": 0.4 }
         ] },
 
         { "type": "frame", "position": "absolute", "inset": [18, -115, "auto", "auto"], "width": 120, "height": 228,

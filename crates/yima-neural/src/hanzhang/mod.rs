@@ -12,7 +12,7 @@ pub mod qjm;
 mod scorer;
 mod vocab;
 
-pub use char_lm::{CharLm, PrefixCache};
+pub use char_lm::{CharLm, PrefixCache, release_inference_pool, set_inference_threads};
 #[cfg(feature = "zhiyi")]
 pub(crate) use char_lm::{axpy_f32, dot_f32, gelu_erf_inplace, run_in_pool};
 pub use config::ModelConfig;

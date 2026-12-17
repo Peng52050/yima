@@ -131,6 +131,39 @@ impl CodeWords {
             }
             Ok(())
         })?;
+        if let Some(dir) = path.parent() {
+            let mut by_scheme: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
+            for ((scheme, text), code) in &self.words {
+                by_scheme
+                    .entry(scheme.as_str())
+                    .or_default()
+                    .push((text.as_str(), code.as_str()));
+            }
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                for entry in entries.filter_map(Result::ok) {
+                    let p = entry.path();
+                    let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+                        continue;
+                    };
+                    let Some(scheme) = yima_core::scheme_from_user_words_yaml_name(name) else {
+                        continue;
+                    };
+                    let rows = by_scheme.get(scheme).map(Vec::as_slice).unwrap_or(&[]);
+                    write_atomic(&p, |file| {
+                        writeln!(file, "---")?;
+                        writeln!(file, "name: user_words.{scheme}")?;
+                        writeln!(file, "version: \"1\"")?;
+                        writeln!(file, "sort: by_weight")?;
+                        writeln!(file, "use_preset_vocabulary: false")?;
+                        writeln!(file, "...")?;
+                        for (text, code) in rows {
+                            writeln!(file, "{text}\t{code}\t100")?;
+                        }
+                        Ok(())
+                    })?;
+                }
+            }
+        }
         self.dirty = false;
         self.ambiguous.clear();
         Ok(())

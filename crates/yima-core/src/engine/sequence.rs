@@ -79,12 +79,9 @@ impl ManualSequence {
             out.push_str(&delta.to_string());
             out.push('\n');
         }
-        let tmp = path.with_extension("tsv.tmp");
-        if std::fs::write(&tmp, &out).is_ok() {
-            let _ = std::fs::rename(&tmp, path);
-        } else {
-            let _ = std::fs::write(path, out);
-        }
+        let _ = crate::storage::write_atomic(path, |w| {
+            std::io::Write::write_all(w, out.as_bytes())
+        });
     }
 
     pub(super) fn adjust(&mut self, code: &str, word: &str, action: SequenceAction) -> bool {
@@ -143,7 +140,7 @@ impl ManualSequence {
         &self,
         code: &str,
         items: &mut Vec<Candidate>,
-        restore: impl Fn(&str) -> String,
+        key_of: impl Fn(&Candidate) -> String,
     ) {
         if self.entries.is_empty() || code.is_empty() || items.len() <= 1 {
             return;
@@ -153,7 +150,7 @@ impl ManualSequence {
             .drain(..)
             .enumerate()
             .map(|(index, candidate)| {
-                let stored = restore(&candidate.text);
+                let stored = key_of(&candidate);
                 let delta = self
                     .entries
                     .get(&(code.to_owned(), stored))
@@ -199,11 +196,8 @@ impl Engine {
 
     pub(super) fn apply_sequences(&self, items: &mut Vec<Candidate>) {
         let code = self.composition.scope();
-        self.sequences.apply(code, items, |text| {
-            self.traditional
-                .restore(text)
-                .unwrap_or_else(|| text.to_owned())
-        });
+        self.sequences
+            .apply(code, items, |candidate| self.stored_text(candidate));
     }
 }
 
@@ -256,5 +250,56 @@ mod tests {
         assert_eq!(texts(&reloaded), vec!["你", "拟", "尼", "泥"]);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ctrl_j_overrides_pinned_shortcodes_custom_phrases_user_words_and_scheme_dicts() {
+        let base = Dictionary::parse("基础\tni hao\t90000\n").unwrap();
+        let scheme = Dictionary::parse("方案\tni hao\t10\n").unwrap();
+        let mut engine = Engine::new(base);
+        engine.set_extra_dictionaries_with_scheme_tail(vec![scheme], 1);
+        engine.set_user_word_priority_top(true);
+        engine
+            .set_custom_phrases(vec![crate::CustomPhrase::new("nihao", "自定义")])
+            .unwrap();
+        engine.set_shortcodes(crate::ShortcodeTable::parse_text("nihao\t简码\n"));
+        engine.set_input("nihao");
+
+        let before: Vec<String> = engine
+            .query()
+            .unwrap()
+            .candidates
+            .items
+            .into_iter()
+            .map(|c| c.text)
+            .collect();
+        assert_eq!(&before[..4], ["简码", "自定义", "方案", "基础"]);
+
+        // 对普通候选「方案」连续 Ctrl+J 前移两次，必须越过置顶「自定义」和置顶「简码」成为首位
+        let scheme_cand = engine.query().unwrap().candidates.items[2].clone();
+        assert!(engine.adjust_sequence(&scheme_cand, SequenceAction::MoveForward));
+        assert!(engine.adjust_sequence(&scheme_cand, SequenceAction::MoveForward));
+        let after_j: Vec<String> = engine
+            .query()
+            .unwrap()
+            .candidates
+            .items
+            .into_iter()
+            .map(|c| c.text)
+            .collect();
+        assert_eq!(&after_j[..3], ["方案", "简码", "自定义"]);
+
+        // 对置顶「简码」按 Ctrl+K 后移，也能退到「自定义」后面
+        let shortcode_cand = engine.query().unwrap().candidates.items[1].clone();
+        assert!(engine.adjust_sequence(&shortcode_cand, SequenceAction::MoveBackward));
+        let after_k: Vec<String> = engine
+            .query()
+            .unwrap()
+            .candidates
+            .items
+            .into_iter()
+            .map(|c| c.text)
+            .collect();
+        assert_eq!(&after_k[..3], ["方案", "自定义", "简码"]);
     }
 }

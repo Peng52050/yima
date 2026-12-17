@@ -112,7 +112,6 @@ impl Engine {
         trim_sentence_alternates(&mut query.candidates.items);
         // 降权放在重排、提联系人与整句截断之后：挪动格数与用户看到的候选顺序一致，不会被知意拉回首位
         self.apply_demotions(&mut query.candidates.items);
-        self.apply_sequences(&mut query.candidates.items);
         if self.single_char_lock || self.composition.single_chars() {
             ranking::keep_only_single_chars(&mut query.candidates.items);
         }
@@ -218,6 +217,8 @@ impl Engine {
                 });
             }
         }
+        // 手动排序（Ctrl+J/K/L/P）具有最高优先级：放在全部置顶来源与过滤之后，可调整任意置顶词条顺序。
+        self.apply_sequences(&mut query.candidates.items);
         query.spelled = result::spelling_for(&query.segmentations, query.candidates.items.first());
         // 给输入日志留个摘要：上屏时才知道选了什么，这里才知道看到了什么
         // 九宫格没有切分，拼音取拼音行（首选读到的写法），云联想也用它问
@@ -292,7 +293,7 @@ impl Engine {
         if self.nine_key {
             return Ok(self.query_nine_key(keys, rest, start));
         }
-        if self.semicolon_phrases.is_active(keys) {
+        if self.has_semicolon_phrases() && keys.starts_with(';') {
             return Ok(self.query_semicolon_phrases(keys, rest, start));
         }
         if self.has_symbol_guide() && self.symbol_guide.is_active(keys) {
@@ -321,7 +322,7 @@ impl Engine {
             self.shuangpin.as_deref(),
             self.zhuyin,
             &self.fuzzy,
-            self.direct_aux_active().then_some(self.aux_gather_key),
+            if self.direct_aux_active() { self.aux_gather_key } else { None },
         ) {
             return Ok(self.query_raw(keys, rest, start));
         }

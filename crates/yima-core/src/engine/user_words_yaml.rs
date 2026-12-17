@@ -182,51 +182,86 @@ where
     out
 }
 
-/// 从 `user_words.dict.yaml` 读出 `(词条, 纯音节列表)`，剥离每个音节上的 `;辅码` / `/辅码`。
-pub(crate) fn load_user_words_yaml(path: &Path) -> Vec<(String, Vec<String>)> {
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    let text = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+/// 按当前输入侧返回显式造词持久化文件路径（拼音共享 `user_words.dict.yaml`，形码按方案隔离 `user_words.<scheme>.dict.yaml`）。
+pub fn user_words_yaml_path(learning_dir: &Path, scheme_key: Option<&str>) -> std::path::PathBuf {
+    match scheme_key.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(scheme) => learning_dir.join(format!("user_words.{scheme}.dict.yaml")),
+        None => learning_dir.join(USER_WORDS_YAML_FILE),
+    }
+}
+
+/// 判断文件名是否为个人自造词 YAML（主表或分方案形码表）。
+pub fn is_user_words_yaml_name(name: &str) -> bool {
+    name == USER_WORDS_YAML_FILE || scheme_from_user_words_yaml_name(name).is_some()
+}
+
+/// 从 `user_words.<scheme>.dict.yaml` 提取形码方案键。
+pub fn scheme_from_user_words_yaml_name(name: &str) -> Option<&str> {
+    let scheme = name
+        .strip_prefix("user_words.")?
+        .strip_suffix(".dict.yaml")?;
+    (!scheme.is_empty()).then_some(scheme)
+}
+
+fn iter_yaml_word_rows(raw: &str) -> impl Iterator<Item = (&str, &str)> {
+    let text = raw.strip_prefix('\u{feff}').unwrap_or(raw);
     let mut in_body = !text.lines().any(|l| l.trim() == "...");
-    let mut out = Vec::new();
-    for line in text.lines() {
+    text.lines().filter_map(move |line| {
         let trimmed = line.trim();
         if !in_body {
             if trimmed == "..." {
                 in_body = true;
             }
-            continue;
+            return None;
         }
         if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
+            return None;
         }
         let mut cols = trimmed.split('\t');
-        let Some(word) = cols.next().map(str::trim).filter(|s| !s.is_empty()) else {
-            continue;
-        };
-        let Some(code_col) = cols.next().map(str::trim).filter(|s| !s.is_empty()) else {
-            continue;
-        };
-        let syllables: Vec<String> = code_col
-            .split_whitespace()
-            .filter_map(|seg| {
-                let syl = seg
-                    .split_once(|c: char| !c.is_ascii_alphanumeric())
-                    .map_or(seg, |(head, _)| head)
-                    .trim();
-                (!syl.is_empty()).then(|| syl.to_ascii_lowercase())
-            })
-            .collect();
-        if !syllables.is_empty() {
-            out.push((word.to_owned(), syllables));
-        }
-    }
-    out
+        let word = cols.next().map(str::trim).filter(|s| !s.is_empty())?;
+        let code_col = cols.next().map(str::trim).filter(|s| !s.is_empty())?;
+        Some((word, code_col))
+    })
 }
 
-/// 原子写入（或去重追加）一条显式造词到 `user_words.dict.yaml`。
-pub(crate) fn append_user_word_yaml(path: &Path, word: &str, code: &str) -> std::io::Result<()> {
+/// 从 `user_words.dict.yaml` 读出 `(词条, 纯音节列表)`，剥离每个音节上的 `;辅码` / `/辅码`。
+pub(crate) fn load_user_words_yaml(path: &Path) -> Vec<(String, Vec<String>)> {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    iter_yaml_word_rows(&raw)
+        .filter_map(|(word, code_col)| {
+            let syllables: Vec<String> = code_col
+                .split_whitespace()
+                .filter_map(|seg| {
+                    let syl = seg
+                        .split_once(|c: char| !c.is_ascii_alphanumeric())
+                        .map_or(seg, |(head, _)| head)
+                        .trim();
+                    (!syl.is_empty()).then(|| syl.to_ascii_lowercase())
+                })
+                .collect();
+            (!syllables.is_empty()).then(|| (word.to_owned(), syllables))
+        })
+        .collect()
+}
+
+/// 从分方案形码词表 `user_words.<scheme>.dict.yaml` 读出 `(词条, 编码)`。
+pub fn load_user_code_words_yaml(path: &Path) -> Vec<(String, String)> {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    iter_yaml_word_rows(&raw)
+        .filter_map(|(word, code_col)| {
+            let code = code_col.trim().to_ascii_lowercase();
+            (!code.is_empty() && code.len() <= 10 && code.bytes().all(|b| b.is_ascii_lowercase()))
+                .then(|| (word.to_owned(), code))
+        })
+        .collect()
+}
+
+/// 原子写入（或去重追加）一条显式造词到 `user_words*.dict.yaml`（同步校验既有文件 UTF-8 完整性）。
+pub fn append_user_word_yaml(path: &Path, word: &str, code: &str) -> std::io::Result<()> {
     let word = word.trim();
     let code = code.trim();
     if word.is_empty() || code.is_empty() {
@@ -263,17 +298,36 @@ pub(crate) fn append_user_word_yaml(path: &Path, word: &str, code: &str) -> std:
 }
 
 /// 从 `user_words.dict.yaml` 中删除指定词条（右键「删除此词」时调用）。
-pub(crate) fn remove_user_word_yaml(path: &Path, word: &str) -> std::io::Result<()> {
+pub fn remove_user_word_yaml(path: &Path, word: &str) -> std::io::Result<()> {
+    remove_yaml_rows(path, |w, _| w == word.trim())
+}
+
+/// 从分方案形码 `user_words.<scheme>.dict.yaml` 中按 `(词条, 编码)` 精确删除记录。
+pub fn remove_user_code_word_yaml(path: &Path, word: &str, code: &str) -> std::io::Result<()> {
+    let target_word = word.trim();
+    let target_code = code.trim();
+    remove_yaml_rows(path, |w, c| {
+        w == target_word && c.eq_ignore_ascii_case(target_code)
+    })
+}
+
+fn remove_yaml_rows<F>(path: &Path, mut should_remove: F) -> std::io::Result<()>
+where
+    F: FnMut(&str, &str) -> bool,
+{
     let Ok(existing) = std::fs::read_to_string(path) else {
         return Ok(());
     };
-    let word = word.trim();
     let mut kept = Vec::new();
     let mut changed = false;
     for line in existing.lines() {
         let trimmed = line.trim();
+        let mut cols = trimmed.split('\t');
         let is_match = !trimmed.starts_with('#')
-            && trimmed.split('\t').next().is_some_and(|w| w.trim() == word);
+            && cols
+                .next()
+                .zip(cols.next())
+                .is_some_and(|(w, c)| should_remove(w.trim(), c.trim()));
         if is_match {
             changed = true;
             continue;

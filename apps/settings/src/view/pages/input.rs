@@ -3,8 +3,8 @@
 use bamboo_slip::taffy::LengthPercentage;
 use bamboo_slip::taffy::{Dimension, FlexDirection, FlexWrap, NodeId, Rect, Size, Style};
 use bamboo_slip::{
-    Branch, Button, Checkbox, RenderError, SettingRow, TextField, Ui, Visual, group, paragraph,
-    section_title,
+    Branch, Button, Checkbox, RenderError, Segmented, SettingRow, TextField, Ui, Visual, group,
+    paragraph, section_title,
 };
 use yima_core::{CodeInputMode, EmptyCodeAction, FuzzyRules};
 use yima_platform::{KeyHintMode, Scheme, code_schemes, code_tables};
@@ -164,10 +164,33 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
             "import-shortcodes-scheme",
             Message::ImportShortcodes,
         )?;
-        let scope = config.shortcode_scope();
+        let scope_global = page.settings.shortcode_global;
+        let current_scope = config.shortcode_scope();
+        let current_name = page.settings.shortcode_name(&current_scope);
+        let scope_labels = [
+            tr("common.scope_global").to_owned(),
+            tr_args("common.scope_scheme", &[("name", &current_name)]),
+        ];
+        let scope_refs: Vec<&str> = scope_labels.iter().map(String::as_str).collect();
+        let scope_selector = Segmented::new(&scope_refs, usize::from(!scope_global)).build(
+            ui,
+            theme,
+            "shortcode-scope-select",
+            |idx| Message::ShortcodeScope(idx == 0),
+        )?;
+        let scope = if scope_global {
+            yima_core::SYMBOLS_SHARED_DIR.to_owned()
+        } else {
+            current_scope
+        };
         let name = page.settings.shortcode_name(&scope);
         let scope_info = tr_args("shortcodes.scope", &[("name", &name), ("id", &scope)]);
         let info = format!("{scope_info} {}", tr("shortcodes.import_help"));
+        rows.push(Branch::leaf(
+            SettingRow::new(tr("common.import_scope"))
+                .control(scope_selector)
+                .build(ui, theme)?,
+        ));
         rows.push(Branch::leaf(with_notice(
             ui,
             page,
@@ -215,10 +238,24 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         let undo = Button::new(tr("shortcodes.undo"))
             .disabled(busy || prompt.is_some())
             .build(ui, theme, "undo-shortcodes", Message::UndoShortcodes)?;
+        let clear_sc = crate::view::parts::actions::clear_button(
+            ui,
+            page,
+            crate::message::ClearTarget::Shortcodes,
+        )?;
+        let sc_actions = ui.scene().node(
+            Style {
+                flex_direction: FlexDirection::Row,
+                gap: page.gap(8.0),
+                ..Style::default()
+            },
+            Visual::Group,
+            &[undo, clear_sc],
+        )?;
         rows.push(Branch::leaf(
             SettingRow::new(tr("shortcodes.backup"))
                 .detail(tr("shortcodes.backup_help"))
-                .control(undo)
+                .control(sc_actions)
                 .build(ui, theme)?,
         ));
         let pinned = config.shortcode_pinned();
@@ -283,6 +320,188 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         theme,
         tr("input.section_pinyin_spelling"),
     )?);
+    let import_rime_btn = Button::new(tr("input.import_rime_config_btn")).build(
+        ui,
+        theme,
+        "import-rime-config",
+        Message::ImportRimeConfig,
+    )?;
+    let clear_rime_btn = crate::view::parts::actions::clear_button(
+        ui,
+        page,
+        crate::message::ClearTarget::RimeImported,
+    )?;
+    let mut rime_action_nodes = vec![import_rime_btn, clear_rime_btn];
+    if page.settings.has_rime_backup() {
+        rime_action_nodes.push(Button::new(tr("input.restore_rime_backup_btn")).build(
+            ui,
+            theme,
+            "restore-rime-backup",
+            Message::RestoreRimeBackup,
+        )?);
+    }
+    let rime_controls = ui.scene().node(
+        Style {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
+            gap: page.gap(8.0),
+            ..Style::default()
+        },
+        Visual::Group,
+        &rime_action_nodes,
+    )?;
+    let mut rime_cards = vec![with_notice(
+        ui,
+        page,
+        SettingRow::new(tr("input.import_rime_config"))
+            .detail(tr("input.import_rime_config_info"))
+            .stacked()
+            .control(rime_controls),
+        "rime-import",
+    )?];
+    if let Some(report) = &page.settings.rime_import {
+        let mut links: Vec<(&str, crate::page_id::PageId, &'static str)> = Vec::new();
+        if report.fuzzy_added > 0 {
+            links.push((
+                tr("input.rime_tag_fuzzy"),
+                crate::page_id::PageId::Input,
+                tr("input.fuzzy_custom"),
+            ));
+        }
+        if report.tolerant_added > 0 {
+            links.push((
+                tr("input.rime_tag_tolerant"),
+                crate::page_id::PageId::Input,
+                tr("input.tolerant_spelling"),
+            ));
+        }
+        if report.correction_added > 0 {
+            links.push((
+                tr("input.rime_tag_correction"),
+                crate::page_id::PageId::Input,
+                tr("input.spelling_correction"),
+            ));
+        }
+        if report.super_abbrev_added > 0 {
+            links.push((
+                tr("input.super_abbreviation"),
+                crate::page_id::PageId::Input,
+                tr("input.super_abbreviation"),
+            ));
+        }
+        if report.punctuation_count > 0 {
+            links.push((
+                tr("input.rime_tag_punctuation"),
+                crate::page_id::PageId::Language,
+                tr("language.rime_heading"),
+            ));
+        }
+        if report.symbols_count > 0 {
+            links.push((
+                tr("input.rime_tag_symbols"),
+                crate::page_id::PageId::Language,
+                tr("language.symbols_import_title"),
+            ));
+        }
+        if report.semicolon_added > 0 {
+            links.push((
+                tr("input.rime_tag_semicolon"),
+                crate::page_id::PageId::Language,
+                tr("language.semicolon_guide_title"),
+            ));
+        }
+        if report.shortcodes_added > 0 {
+            links.push((
+                tr("input.rime_tag_shortcodes"),
+                crate::page_id::PageId::Input,
+                tr("shortcodes.title"),
+            ));
+        }
+        if report.pairs_added > 0 {
+            links.push((
+                tr("input.rime_tag_pairs"),
+                crate::page_id::PageId::Language,
+                tr("language.pair_custom"),
+            ));
+        }
+        if report.switches_applied > 0 {
+            links.push((
+                tr("input.rime_tag_switches"),
+                crate::page_id::PageId::Language,
+                tr("language.section_english"),
+            ));
+        }
+        if report.page_size.is_some() {
+            links.push((
+                tr("input.rime_tag_page_size"),
+                crate::page_id::PageId::Candidates,
+                tr("candidates.page_size"),
+            ));
+        }
+        if report.page_keys.is_some() {
+            links.push((
+                tr("input.rime_tag_page_keys"),
+                crate::page_id::PageId::Shortcuts,
+                tr("shortcuts.page_keys"),
+            ));
+        }
+        if !links.is_empty() {
+            let btns = links
+                .iter()
+                .map(|&(label, target_page, target_row)| {
+                    Button::new(&tr_args("input.rime_view_btn", &[("label", &label)])).build(
+                        ui,
+                        theme,
+                        ("rime-jump", label),
+                        Message::PageAtRow(target_page, target_row),
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let btn_row = ui.scene().node(
+                Style {
+                    flex_direction: FlexDirection::Row,
+                    flex_wrap: FlexWrap::Wrap,
+                    gap: page.gap(8.0),
+                    ..Style::default()
+                },
+                Visual::Group,
+                &btns,
+            )?;
+            let bak_note = report
+                .backup_path
+                .as_ref()
+                .map(|p| {
+                    let path = p.display().to_string();
+                    tr_args("input.rime_backup_note", &[("path", &path)])
+                })
+                .unwrap_or_else(|| tr("input.rime_applied_note").to_owned());
+            rime_cards.push(
+                SettingRow::new(&bak_note)
+                    .below(btn_row)
+                    .build(ui, theme)?,
+            );
+        }
+        if !report.companion_files.is_empty() {
+            let files = report.companion_files.join(", ");
+            rime_cards.push(paragraph(
+                ui,
+                theme,
+                &tr_args("input.rime_companion_note", &[("files", &files)]),
+                None,
+            )?);
+        }
+        if !report.unmapped_hints.is_empty() {
+            let hints = report.unmapped_hints.join("；");
+            rime_cards.push(paragraph(
+                ui,
+                theme,
+                &tr_args("input.rime_unmapped_note", &[("items", &hints)]),
+                Some(theme.colors.secondary),
+            )?);
+        }
+    }
+    out.push(group(ui, theme, &rime_cards)?);
+
     let fuzzy_header = SettingRow::new(tr("input.section_fuzzy"))
         .detail(tr("input.fuzzy_note"))
         .build(ui, theme)?;
@@ -442,17 +661,19 @@ fn code(ui: &mut Ui<Message>, page: &Page) -> Result<Branch, RenderError> {
     };
     branch(ui, page, "code", head, |ui| {
         let mode_labels = [
-            "方案默认",
-            "3 码定长",
-            "4 码定长",
-            "集合顶功 (AB)",
-            "稀疏自动顶",
+            tr("input.code_mode_auto"),
+            tr("input.code_mode_fixed3"),
+            tr("input.code_mode_fixed4"),
+            tr("input.code_mode_ding_set"),
+            tr("input.code_mode_ding_sparse"),
+            tr("input.code_mode_no_pattern"),
         ];
         let mode_sel = match entry.input_mode {
             CodeInputMode::Fixed3 => 1,
             CodeInputMode::Fixed4 => 2,
             CodeInputMode::DingSet => 3,
             CodeInputMode::DingSparse => 4,
+            CodeInputMode::DingNoPattern => 5,
             CodeInputMode::Auto => 0,
         };
         let mode_ctrl = pick(
@@ -467,77 +688,81 @@ fn code(ui: &mut Ui<Message>, page: &Page) -> Result<Branch, RenderError> {
                     2 => "fixed_4",
                     3 => "ding_set",
                     4 => "ding_sparse",
+                    5 => "no_pattern",
                     _ => "auto",
                 };
                 Message::SetCodeRuleStr("mode", v)
             },
         )?;
         let mut children = vec![
-            SettingRow::new("编码模式 / 顶功")
-                .info("支持 3/4 码定长、大小码集合互斥顶功（《顶功·集萃》）与无前缀稀疏自动顶")
+            SettingRow::new(tr("input.code_mode_title"))
+                .info(tr("input.code_mode_info"))
                 .control(mode_ctrl)
                 .build(ui, &page.theme)?,
             code_rule(ui, page, auto_key, auto_on)?,
             code_rule(ui, page, top_key, top_on)?,
         ];
         children.extend(single_code_rows(ui, page, &entry)?);
-        if entry.input_mode == CodeInputMode::DingSet {
+        if matches!(
+            entry.input_mode,
+            CodeInputMode::DingSet | CodeInputMode::DingNoPattern
+        ) {
             let current_ding = &entry.ding_rule;
-            let cat_labels: Vec<&str> = yima_core::DingCategory::ALL
-                .iter()
-                .map(|c| c.label())
-                .collect();
-            let cat_sel = yima_core::DingCategory::ALL
-                .iter()
-                .position(|c| *c == current_ding.category)
-                .unwrap_or(1);
-            let cat_ctrl = pick(
-                ui,
-                page,
-                "ding-category",
-                (&cat_labels, cat_sel),
-                false,
-                |idx| {
-                    let cat = yima_core::DingCategory::ALL[idx];
-                    Message::SetCodeRuleStr("ding_category", cat.key())
-                },
-            )?;
-            children.push(
-                SettingRow::new("《顶功·集萃》分类")
-                    .info(
-                        "兼容一码顶、二码顶、三码顶、四码顶、非连续顶功、混合顶功与前缀码全部分类",
-                    )
-                    .control(cat_ctrl)
-                    .build(ui, &page.theme)?,
-            );
-            let mut preset_btns = Vec::new();
-            for preset in yima_core::BUILTIN_DING_PRESETS {
-                preset_btns.push(bamboo_slip::Button::new(preset.name).build(
+            if entry.input_mode == CodeInputMode::DingSet {
+                let cat_labels: Vec<&str> = yima_core::DingCategory::ALL
+                    .iter()
+                    .map(|c| c.label())
+                    .collect();
+                let cat_sel = yima_core::DingCategory::ALL
+                    .iter()
+                    .position(|c| *c == current_ding.category)
+                    .unwrap_or(1);
+                let cat_ctrl = pick(
                     ui,
-                    &page.theme,
-                    ("ding-preset", preset.id),
-                    Message::ApplyDingPreset(preset.id),
-                )?);
+                    page,
+                    "ding-category",
+                    (&cat_labels, cat_sel),
+                    false,
+                    |idx| {
+                        let cat = yima_core::DingCategory::ALL[idx];
+                        Message::SetCodeRuleStr("ding_category", cat.key())
+                    },
+                )?;
+                children.push(
+                    SettingRow::new(tr("input.ding_category_title"))
+                        .info(tr("input.ding_category_info"))
+                        .control(cat_ctrl)
+                        .build(ui, &page.theme)?,
+                );
+                let mut preset_btns = Vec::new();
+                for preset in yima_core::BUILTIN_DING_PRESETS {
+                    preset_btns.push(bamboo_slip::Button::new(preset.name).build(
+                        ui,
+                        &page.theme,
+                        ("ding-preset", preset.id),
+                        Message::ApplyDingPreset(preset.id),
+                    )?);
+                }
+                let preset_group = ui.scene().node(
+                    Style {
+                        flex_direction: FlexDirection::Row,
+                        flex_wrap: FlexWrap::Wrap,
+                        gap: page.gap(8.0),
+                        ..Style::default()
+                    },
+                    Visual::Group,
+                    &preset_btns,
+                )?;
+                children.push(
+                    SettingRow::new(tr("input.ding_preset_title"))
+                        .info(tr("input.ding_preset_info"))
+                        .control(preset_group)
+                        .build(ui, &page.theme)?,
+                );
             }
-            let preset_group = ui.scene().node(
-                Style {
-                    flex_direction: FlexDirection::Row,
-                    flex_wrap: FlexWrap::Wrap,
-                    gap: page.gap(8.0),
-                    ..Style::default()
-                },
-                Visual::Group,
-                &preset_btns,
-            )?;
             children.push(
-                SettingRow::new("内置顶功方案预设")
-                    .info("仅内置逸码 / 奕码 / 易码默认规则与配置，点击一键填入并可继续自定义")
-                    .control(preset_group)
-                    .build(ui, &page.theme)?,
-            );
-            children.push(
-                SettingRow::new("无重码提前顶字")
-                    .info("当前缓冲仅剩唯一候选且续敲新键无命中时立即顶出")
+                SettingRow::new(tr("input.ding_no_conflict_top"))
+                    .info(tr("input.ding_no_conflict_top_info"))
                     .control(switch(page, current_ding.no_conflict_top).build(
                         ui,
                         &page.theme,
@@ -546,64 +771,71 @@ fn code(ui: &mut Ui<Message>, page: &Page) -> Result<Branch, RenderError> {
                     )?)
                     .build(ui, &page.theme)?,
             );
-            children.push(
-                SettingRow::new("禁止小码起头")
-                    .info("空缓冲时小码不作为顶功首码")
-                    .control(switch(page, current_ding.forbid_minor_start).build(
-                        ui,
-                        &page.theme,
-                        "ding-forbid-minor-start",
-                        Message::SetCodeRule(
-                            "forbid_minor_start",
-                            !current_ding.forbid_minor_start,
-                        ),
-                    )?)
-                    .build(ui, &page.theme)?,
-            );
-            for (id, label, placeholder, hint) in [
-                (
-                    FieldId::DingMajorKeys,
-                    "大码集合 (A)",
-                    "如 bcdfghjklmnpqrstwxyz",
-                    "与小码集合互斥；出现 A 时按模板决定延续或顶字",
-                ),
-                (
-                    FieldId::DingMinorKeys,
-                    "小码集合 (B)",
-                    "如 aeiou",
-                    "不能与大码集合重复",
-                ),
-                (
-                    FieldId::DingPattern,
-                    "逐位模板",
-                    "AUB*（逸码 V20） / AUBU（兼容）",
-                    "A=大码，B=小码，U=大或小；AUB* 表示 AU 后只续小码，并不限于四键",
-                ),
-            ] {
-                if let Some(edit) = page.settings.fields.get(&id) {
-                    let input = TextField::new(edit)
-                        .placeholder(placeholder)
-                        .width(200.0)
-                        .build(
+            if entry.input_mode == CodeInputMode::DingSet {
+                children.push(
+                    SettingRow::new(tr("input.ding_forbid_minor_start"))
+                        .info(tr("input.ding_forbid_minor_start_info"))
+                        .control(switch(page, current_ding.forbid_minor_start).build(
                             ui,
                             &page.theme,
-                            ("field", id),
-                            move |edit| Message::Edit(id, edit),
-                            Some(Message::Commit(id)),
-                            Some(Message::Cancel(id)),
-                        )?;
-                    let row = SettingRow::new(label).info(hint).control(input);
-                    if id == FieldId::DingPattern {
-                        children.push(with_notice(ui, page, row, "code_ding")?);
-                    } else {
-                        children.push(row.build(ui, &page.theme)?);
+                            "ding-forbid-minor-start",
+                            Message::SetCodeRule(
+                                "forbid_minor_start",
+                                !current_ding.forbid_minor_start,
+                            ),
+                        )?)
+                        .build(ui, &page.theme)?,
+                );
+                for (id, label, placeholder, hint) in [
+                    (
+                        FieldId::DingMajorKeys,
+                        tr("input.ding_major_keys"),
+                        tr("input.ding_major_keys_ph"),
+                        tr("input.ding_major_keys_info"),
+                    ),
+                    (
+                        FieldId::DingMinorKeys,
+                        tr("input.ding_minor_keys"),
+                        tr("input.ding_minor_keys_ph"),
+                        tr("input.ding_minor_keys_info"),
+                    ),
+                    (
+                        FieldId::DingPattern,
+                        tr("input.ding_pattern"),
+                        tr("input.ding_pattern_ph"),
+                        tr("input.ding_pattern_info"),
+                    ),
+                ] {
+                    if let Some(edit) = page.settings.fields.get(&id) {
+                        let input = TextField::new(edit)
+                            .placeholder(placeholder)
+                            .width(200.0)
+                            .build(
+                                ui,
+                                &page.theme,
+                                ("field", id),
+                                move |edit| Message::Edit(id, edit),
+                                Some(Message::Commit(id)),
+                                Some(Message::Cancel(id)),
+                            )?;
+                        let row = SettingRow::new(label).info(hint).control(input);
+                        if id == FieldId::DingPattern {
+                            children.push(with_notice(ui, page, row, "code_ding")?);
+                        } else {
+                            children.push(row.build(ui, &page.theme)?);
+                        }
                     }
                 }
             }
         }
         children.extend(super::ding_preview::rows(ui, page, Some(&entry))?);
         if general.scheme() == Scheme::Off {
-            let empty_labels = ["保留空码", "清空错码重起", "拦截空码按键", "空码顶前字上屏"];
+            let empty_labels = [
+                tr("input.empty_action_keep"),
+                tr("input.empty_action_clear"),
+                tr("input.empty_action_block"),
+                tr("input.empty_action_commit_prev"),
+            ];
             let empty_sel = match entry.empty_action {
                 EmptyCodeAction::Clear => 1,
                 EmptyCodeAction::Block => 2,
@@ -627,8 +859,8 @@ fn code(ui: &mut Ui<Message>, page: &Page) -> Result<Branch, RenderError> {
                 },
             )?;
             children.push(
-                SettingRow::new("纯形码空码策略")
-                    .info("遇到无候选空码时的处理方式：保留、清空重起、拦截或自动顶出前字")
+                SettingRow::new(tr("input.empty_action_title"))
+                    .info(tr("input.empty_action_info"))
                     .control(empty_ctrl)
                     .build(ui, &page.theme)?,
             );
@@ -742,13 +974,49 @@ fn aux_code(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErro
         }
         children.push(aux_scheme(ui, page)?);
         if direct {
-            children.push(shortcuts::recorder(
-                ui,
-                page,
-                Shortcut::AuxCodeGatherKey,
-                Some(tr("input.aux_gather_key_info")),
-                !aux.enabled,
-            )?);
+            let gather_enabled = general.aux_code_gather_key().is_some();
+            let toggle_gather = bamboo_slip::Switch::new(gather_enabled)
+                .disabled(!aux.enabled)
+                .build(
+                    ui,
+                    theme,
+                    "aux_code_gather_enabled",
+                    Message::set(
+                        "general",
+                        "aux_code_gather_key",
+                        if gather_enabled {
+                            String::new()
+                        } else {
+                            yima_core::DEFAULT_AUX_GATHER_KEY.to_string()
+                        },
+                    ),
+                )?;
+            children.push(
+                SettingRow::new(tr("input.aux_gather_enabled"))
+                    .info(tr("input.aux_gather_key_info"))
+                    .control(toggle_gather)
+                    .build(ui, theme)?,
+            );
+            if gather_enabled {
+                children.push(shortcuts::recorder(
+                    ui,
+                    page,
+                    Shortcut::AuxCodeGatherKey,
+                    None,
+                    !aux.enabled,
+                )?);
+            }
+            if let Some(conflict_key) = yima_platform::gather_symbol_guide_conflict(config) {
+                children.push(paragraph(
+                    ui,
+                    theme,
+                    &crate::i18n::tr_args(
+                        "input.gather_symbol_conflict",
+                        &[("key", &conflict_key)],
+                    ),
+                    Some(theme.colors.accent),
+                )?);
+            }
         } else {
             children.push(shortcuts::recorder(
                 ui,
@@ -760,7 +1028,7 @@ fn aux_code(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErro
         }
         if let Some(edit) = page.settings.fields.get(&FieldId::AuxSeparator) {
             let input = TextField::new(edit)
-                .placeholder("; 或 /")
+                .placeholder(tr("input.aux_separator_ph"))
                 .width(120.0)
                 .build(
                     ui,
@@ -771,15 +1039,15 @@ fn aux_code(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErro
                     Some(Message::Cancel(FieldId::AuxSeparator)),
                 )?;
             children.push(
-                SettingRow::new("直接辅码分隔符")
-                    .info("直接辅码方案（如 pinyin_simp）的拼音与辅码分隔符（如 ; 或 /，回车保存）")
+                SettingRow::new(tr("input.aux_separator"))
+                    .info(tr("input.aux_separator_info"))
                     .control(input)
                     .build(ui, theme)?,
             );
         }
         if let Some(edit) = page.settings.fields.get(&FieldId::AuxAlphabet) {
             let input = TextField::new(edit)
-                .placeholder("留空不限，如 aeiuvo")
+                .placeholder(tr("input.aux_alphabet_ph"))
                 .width(180.0)
                 .build(
                     ui,
@@ -792,8 +1060,8 @@ fn aux_code(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErro
             children.push(crate::view::parts::actions::with_notice(
                 ui,
                 page,
-                SettingRow::new("辅码有效字母集")
-                    .info("仅允许所填字符进入辅码筛选（如四角/笔画填 aeiuvo），留空沿用码表全部字符（回车保存）")
+                SettingRow::new(tr("input.aux_alphabet"))
+                    .info(tr("input.aux_alphabet_info"))
                     .control(input),
                 "aux_custom",
             )?);
@@ -835,7 +1103,22 @@ fn aux_code(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErro
         tr("input.import_code_table"),
         tr("input.import_code_table_info"),
     )?;
-    let rows = with_actions(rows, vec![import]);
+    let mut table_actions = vec![import];
+    if !library.codes.is_empty() {
+        let clear_btn = crate::view::parts::actions::clear_button(
+            ui,
+            page,
+            crate::message::ClearTarget::CustomCodeTables,
+        )?;
+        table_actions.push(with_notice(
+            ui,
+            page,
+            SettingRow::new(tr("input.clear_code_tables"))
+                .control(clear_btn),
+            "code_tables",
+        )?);
+    }
+    let rows = with_actions(rows, table_actions);
     out.push(group(ui, theme, &rows)?);
     Ok(out)
 }
@@ -980,7 +1263,22 @@ fn fuzzy_custom(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId, RenderError
             Some(Message::Commit(id)),
             Some(Message::Cancel(id)),
         )?;
-    with_notice(ui, page, row.control(input), "fuzzy-custom")
+    let clear_btn = crate::view::parts::actions::clear_button(
+        ui,
+        page,
+        crate::message::ClearTarget::FuzzyCustom,
+    )?;
+    let controls = ui.scene().node(
+        Style {
+            flex_direction: FlexDirection::Row,
+            align_items: bamboo_slip::taffy::AlignItems::CENTER,
+            gap: page.gap(8.0),
+            ..Style::default()
+        },
+        Visual::Group,
+        &[input, clear_btn],
+    )?;
+    with_notice(ui, page, row.control(controls), "fuzzy-custom")
 }
 
 /// 当前形码方案的一条按键规则开关，写进 `[code.<id>]`。
@@ -1023,8 +1321,8 @@ fn reverse_lookup_section(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeI
     rows.push(toggle_info(
         ui,
         page,
-        "启用多路反查",
-        Some("兼容万象 ym_reverse.dict.yaml，在 user/reverse/ 集中管理 .ymrev 反查索引并供所有方案复用"),
+        tr("input.reverse_enabled"),
+        Some(tr("input.reverse_enabled_info")),
         ("reverse_lookup", "enabled"),
         rev.enabled,
         false,
@@ -1032,8 +1330,8 @@ fn reverse_lookup_section(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeI
     rows.push(toggle_info(
         ui,
         page,
-        "回显当前主方案编码",
-        Some("反查出的汉字旁同时显示当前启用形码/辅码方案的编码"),
+        tr("input.reverse_show_main_code"),
+        Some(tr("input.reverse_show_main_code_info")),
         ("reverse_lookup", "show_main_code"),
         rev.show_main_code,
         !rev.enabled,
@@ -1041,8 +1339,8 @@ fn reverse_lookup_section(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeI
     rows.push(toggle_info(
         ui,
         page,
-        "回显单字带调拼音",
-        Some("反查候选中自动附带声调拼音注释（含 `z` 临时拼音反查）"),
+        tr("input.reverse_show_toned_pinyin"),
+        Some(tr("input.reverse_show_toned_pinyin_info")),
         ("reverse_lookup", "show_toned_pinyin"),
         rev.show_toned_pinyin,
         !rev.enabled,
@@ -1051,20 +1349,20 @@ fn reverse_lookup_section(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeI
     for (id, title, info, placeholder) in [
         (
             FieldId::ReverseStrokePrefix,
-            "独立笔画反查前缀",
-            "引导五笔画（H/P/S/N/Z）反查，默认 ub",
+            tr("input.reverse_stroke_prefix"),
+            tr("input.reverse_stroke_prefix_info"),
             "ub",
         ),
         (
             FieldId::ReverseShapePrefix,
-            "通用形码反查前缀",
-            "引导反查词典中的形码段（如五元音 AEIOUV），默认 ux",
+            tr("input.reverse_shape_prefix"),
+            tr("input.reverse_shape_prefix_info"),
             "ux",
         ),
         (
             FieldId::ReversePinyinPrefix,
-            "形码下临时拼音反查前缀",
-            "纯形码模式下按此键引导拼音反查并回显全码与读音，默认 z",
+            tr("input.reverse_pinyin_prefix"),
+            tr("input.reverse_pinyin_prefix_info"),
             "z",
         ),
     ] {
@@ -1109,7 +1407,7 @@ fn reverse_lookup_section(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeI
     )?);
 
     Ok(vec![
-        section_title(ui, theme, "多路反查（user/reverse 公共池）")?,
+        section_title(ui, theme, tr("input.reverse_section"))?,
         group(ui, theme, &rows)?,
     ])
 }

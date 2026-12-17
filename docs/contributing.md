@@ -90,6 +90,8 @@
 
 ## 提交前检查
 
+- **编译与验证临时目录隔离（强制）**：本项目编译、测试与验证所产生的全部过程文件（`CARGO_TARGET_DIR`、`TEMP`/`TMP`、测试日志、基准结果及打包临时目录）必须统一固定保存至 `D:\ProgramData\.Temp`，**严禁**保存在项目文件夹内（不得污染 `yima/` 源码树或残留 `yima/target/`），确保项目开发文档与源码树纯洁度。
+- **默认最小体积发包原则**：日常验证与中间迭代默认采用增量包（`package-qa-delta.py`）或最小基础包（`--minimal-qa`），仅在明确定稿发布或用户特别申明时才执行全量打包。
 - 钩子：`.githooks/pre-commit`（禁装饰性分隔注释 + fmt + clippy）、`.githooks/commit-msg`（提交信息格式）、`.githooks/pre-push`（全 workspace 测试）；`git config core.hooksPath .githooks` 启用一次。
   两个跑编译的钩子按 `uname` 划平台范围：**非 Apple 平台排除 `yima-macos`**（IMK 壳依赖 objc2，在别的平台上是硬 `compile_error!`，
   排除不掉就整条命令失败），与 [ci.yml](../.github/workflows/ci.yml) 里 core / macos / windows 三个 Rust job 的划分一致；Server 的 uiAccess 缺省不带

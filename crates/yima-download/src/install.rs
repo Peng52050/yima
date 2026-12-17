@@ -122,9 +122,17 @@ impl Install {
                 };
                 unpack_archive(archive, archive_dir, work, &target, tag, verified.as_ref())
             }
-            // unpack 先写旁边的 .qj.part、校验过种类才改名换上
+            // unpack 先写旁边的 .qj.part、校验过种类才改名换上；若远端包仍带旧头或旧后缀则统一为 YIMA/.ym
             Self::Qjz { kind, .. } => qjz::unpack(archive, &target, *kind)
-                .map(|_| ())
+                .map(|_| {
+                    let legacy = target.with_extension(yima_format::EXTENSION);
+                    if target != legacy && legacy.is_file() {
+                        let _ = std::fs::remove_file(&legacy);
+                    }
+                    if target.extension().and_then(|e| e.to_str()) == Some(yima_format::EXTENSION) {
+                        let _ = yima_format::upgrade_legacy_container(&target, *kind);
+                    }
+                })
                 .map_err(|error| DownloadError::UnpackFailed(error.to_string())),
         }
     }

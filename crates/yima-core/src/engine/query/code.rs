@@ -11,6 +11,20 @@ use crate::{
     ranking, sentence, shortcut,
 };
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::engine) struct NoPatternSeg {
+    pub end: usize,
+    pub text: String,
+    pub code: String,
+    pub exact: bool,
+}
+
+#[derive(Debug, Clone)]
+pub(in crate::engine) struct NoPatternPath {
+    pub segments: Vec<NoPatternSeg>,
+    pub score: f64,
+}
+
 impl Engine {
     pub(in crate::engine) fn code_hits(
         &self,
@@ -113,7 +127,34 @@ impl Engine {
         let start = Instant::now();
         let log_total = (table.total_frequency() as f64).max(1.0).ln();
         let mut hits = self.code_hits(keys, MAX_CANDIDATES);
-        let fixed_order = self.uses_shape_only();
+        let mut coverage = keys.len();
+        if hits.is_empty() && self.making_word && keys.len() > 1 {
+            for len in (1..keys.len()).rev() {
+                if !keys.is_char_boundary(len) {
+                    continue;
+                }
+                let prefix_hits = self.code_hits(&keys[..len], MAX_CANDIDATES);
+                if !prefix_hits.is_empty() {
+                    hits = prefix_hits;
+                    coverage = len;
+                    break;
+                }
+            }
+        }
+        let is_no_pattern = !self.phonetic
+            && self
+                .code
+                .as_ref()
+                .is_some_and(CodeScheme::no_pattern_active);
+        let dp_paths = if is_no_pattern {
+            self.code
+                .as_ref()
+                .map(|scheme| self.no_pattern_dp(keys, scheme))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let fixed_order = self.uses_shape_only() && !is_no_pattern;
         let single_letter_order = (!fixed_order && keys.len() == 1).then(|| {
             hits.iter()
                 .filter(|hit| hit.exact)
@@ -131,7 +172,7 @@ impl Engine {
                 hit,
                 // 编码是前缀匹配：没有「最后一个音节打完了」这回事，也不吃简拼、模糊音与敲错
                 full_last: true,
-                coverage: keys.len(),
+                coverage,
                 abbreviated: 0,
                 weight: if fixed_order {
                     0
@@ -183,10 +224,10 @@ impl Engine {
             scored = first_level;
         }
         let rank = start.elapsed();
-        // `exact` 是排序的最高位，打全的都在最前面
-        let exact = scored.iter().take_while(|s| s.hit.exact).count();
-        let show_code = self.code.as_ref().is_some_and(|scheme| scheme.show_code);
-        let items: Vec<Candidate> = scored
+        let exact_count_direct = scored.iter().take_while(|s| s.hit.exact).count();
+        let show_code =
+            self.making_word || self.code.as_ref().is_some_and(|scheme| scheme.show_code);
+        let mut items: Vec<Candidate> = scored
             .into_iter()
             .map(|s| Candidate {
                 text: s.hit.text.to_owned(),
@@ -198,6 +239,94 @@ impl Engine {
                 aux_code: show_code.then(|| s.hit.pinyin.to_owned()),
             })
             .collect();
+        let mut exact = exact_count_direct;
+        let mut typed_display = None;
+
+        if is_no_pattern && let Some(first_path) = dp_paths.first() {
+            let mut sentence_items = Vec::new();
+            let mut seen_text = HashSet::new();
+            for path in &dp_paths {
+                if path.segments.len() < 2 {
+                    continue;
+                }
+                let text: String = path.segments.iter().map(|s| s.text.as_str()).collect();
+                if seen_text.insert(text.clone()) {
+                    let joined_codes: String = path
+                        .segments
+                        .iter()
+                        .map(|s| s.code.as_str())
+                        .collect::<Vec<_>>()
+                        .join("'");
+                    sentence_items.push(Candidate {
+                        text,
+                        kind: CandidateKind::Code,
+                        syllables: Vec::new(),
+                        reading: None,
+                        translation: None,
+                        aux_code: show_code.then_some(joined_codes),
+                    });
+                }
+            }
+            if !sentence_items.is_empty() {
+                if first_path.segments.len() >= 2 {
+                    typed_display = Some(
+                        first_path
+                            .segments
+                            .iter()
+                            .map(|s| s.code.as_str())
+                            .collect::<Vec<_>>()
+                            .join("'"),
+                    );
+                }
+                let prefer_sentence =
+                    exact_count_direct == 0 || first_path.segments.len() >= 2;
+                let mut lead_words = Vec::new();
+                if let Some(seg0) = first_path.segments.first()
+                    && seg0.end < keys.len()
+                {
+                    for hit in self.code_hits(&keys[..seg0.end], 6) {
+                        if hit.exact {
+                            lead_words.push(Candidate {
+                                text: self.traditional.convert(hit.text),
+                                kind: CandidateKind::Code,
+                                syllables: Vec::new(),
+                                reading: None,
+                                translation: None,
+                                aux_code: show_code.then(|| hit.pinyin.to_owned()),
+                            });
+                        }
+                    }
+                }
+                let mut combined = Vec::new();
+                let mut dup = HashSet::new();
+                if prefer_sentence {
+                    for c in sentence_items
+                        .into_iter()
+                        .chain(lead_words)
+                        .chain(items)
+                    {
+                        if dup.insert(c.text.clone()) {
+                            combined.push(c);
+                        }
+                    }
+                } else {
+                    let head = items.split_off(exact_count_direct);
+                    for c in items
+                        .into_iter()
+                        .chain(sentence_items)
+                        .chain(lead_words)
+                        .chain(head)
+                    {
+                        if dup.insert(c.text.clone()) {
+                            combined.push(c);
+                        }
+                    }
+                }
+                combined.truncate(MAX_CANDIDATES);
+                items = combined;
+                exact = items.len().min(exact.max(1));
+            }
+        }
         let query = Query {
             // 形码没有切分：preedit 的显示串靠 `tail` 原样带出去（见 `Query::marked_text`）
             segmentations: Vec::new(),
@@ -210,7 +339,7 @@ impl Engine {
             decoded_keys: false,
             shuangpin_raw_preedit: false,
             shuangpin_raw_window: false,
-            typed_display: None,
+            typed_display,
             typed_case: None,
             pinyin_choices: Vec::new(),
             correction: None,
@@ -225,6 +354,112 @@ impl Engine {
             },
         };
         (query, exact)
+    }
+
+    /// 无格式顶功 DP 整句切分（在允许任意编码长度共存的码表上寻找最优路径）。
+    pub(in crate::engine) fn no_pattern_dp(
+        &self,
+        keys: &str,
+        scheme: &CodeScheme,
+    ) -> Vec<NoPatternPath> {
+        if keys.is_empty() || !keys.chars().all(|c| scheme.table.accepts_key(c)) {
+            return Vec::new();
+        }
+        let len = keys.len();
+        let max_seg = scheme.effective_code_length().clamp(4, 8);
+        let log_total = (scheme.table.total_frequency() as f64).max(1.0).ln();
+        let chain_ctx = self.chain.context();
+        let mut beam: Vec<Vec<NoPatternPath>> = vec![Vec::new(); len + 1];
+        beam[0].push(NoPatternPath {
+            segments: Vec::new(),
+            score: 0.0,
+        });
+
+        for i in 0..len {
+            if beam[i].is_empty() || !keys.is_char_boundary(i) {
+                continue;
+            }
+            let parents = beam[i].clone();
+            for end in (i + 1)..=(i + max_seg).min(len) {
+                if !keys.is_char_boundary(end) {
+                    continue;
+                }
+                let sub = &keys[i..end];
+                let all_hits = self.code_hits(sub, 6);
+                let exact_hits: Vec<_> = all_hits.iter().filter(|h| h.exact).take(3).collect();
+                let cand_hits: Vec<_> = if !exact_hits.is_empty() {
+                    exact_hits
+                } else if end == len {
+                    all_hits.iter().take(2).collect()
+                } else {
+                    continue;
+                };
+                for parent in &parents {
+                    let prev_count = parent.segments.len();
+                    let ctx = match prev_count {
+                        0 => chain_ctx,
+                        1 => match chain_ctx.previous {
+                            Some(prev_commit) => {
+                                sentence::Context::after_two(prev_commit, &parent.segments[0].text)
+                            }
+                            None => sentence::Context::after(&parent.segments[0].text),
+                        },
+                        n => sentence::Context::after_two(
+                            &parent.segments[n - 2].text,
+                            &parent.segments[n - 1].text,
+                        ),
+                    };
+                    for (idx, hit) in cand_hits.iter().enumerate() {
+                        let fallback = sentence::fallback_log_prob(
+                            hit.text,
+                            hit.frequency,
+                            hit.secondary,
+                            log_total,
+                        );
+                        let lm = sentence::transition_log_prob(
+                            &*self.language_model,
+                            self.personal(),
+                            ctx,
+                            hit.text,
+                            fallback,
+                        );
+                        let choice = (self.learner.choice_weight(sub, hit.text) as f64) * 1.5;
+                        let split_cost = if i == 0 { 0.0 } else { -0.35 };
+                        let len_bonus = if hit.exact {
+                            (sub.len().saturating_sub(1) as f64) * 0.25
+                        } else {
+                            -4.5
+                        };
+                        let step = lm + choice + split_cost + len_bonus - (idx as f64) * 0.02;
+                        let mut segments = parent.segments.clone();
+                        segments.push(NoPatternSeg {
+                            end,
+                            text: hit.text.to_owned(),
+                            code: sub.to_owned(),
+                            exact: hit.exact,
+                        });
+                        beam[end].push(NoPatternPath {
+                            segments,
+                            score: parent.score + step,
+                        });
+                    }
+                }
+                if beam[end].len() > 1 {
+                    beam[end].sort_by(|a, b| {
+                        b.score
+                            .partial_cmp(&a.score)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    });
+                    let mut seen = HashSet::new();
+                    beam[end].retain(|path| {
+                        let key: String = path.segments.iter().map(|s| s.text.as_str()).collect();
+                        seen.insert(key)
+                    });
+                    beam[end].truncate(4);
+                }
+            }
+        }
+        std::mem::take(&mut beam[len])
     }
 
     /// 混输：形码与拼音两边都出候选。缺省编码打全的形码词在最前，其次拼音，只命中前缀的形码词垫后。

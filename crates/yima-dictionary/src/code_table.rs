@@ -16,8 +16,8 @@
 //! `TEXT` 一节是按原行序写回的 TSV，打开时照旧解析。
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::{Arc, OnceLock};
 
 use yima_format::{Container, Kind, Metadata, Writer};
 
@@ -25,47 +25,157 @@ use crate::error::DictionaryError;
 use crate::matching::Match;
 use crate::tones::Tones;
 
-/// `.qj` 里放 TSV 原文的那一节。
+/// `.qj` 里放 TSV 原文的那一节（兼容老格式）。
 const TEXT_TAG: [u8; 4] = *b"TEXT";
+/// 紧凑二进制索引分节（`wubi86.ym` / `yima.ym` 零拷贝 mmap 直查，省掉 9–10 MB 私有堆）。
+const CINF_TAG: [u8; 4] = *b"CINF";
+const CROW_TAG: [u8; 4] = *b"CROW";
+const CODS_TAG: [u8; 4] = *b"CODS";
+const TXTS_TAG: [u8; 4] = *b"TXTS";
+const ROW_BYTES: usize = 20;
+const CINF_BYTES: usize = 32;
 
 /// 一条码表词目。
 #[derive(Debug, Clone)]
 struct Entry {
-    /// 全码，小写。
     code: String,
-
-    /// 码表中的行序；单码精确命中按此顺序选候选。
     order: usize,
-
-    /// 词。
     text: String,
-
-    /// 静态词频。
     frequency: u32,
 }
 
-/// 形码码表。词目按 `(编码, 词频降序)` 排好，同前缀的是一段连续区间。
-///
-/// `Clone` 是给回放用的：`Engine::set_code_table` 收所有权，而回放要在方案之间来回切，
-/// 手里得留一份（整份日志通常只有一套方案，切的次数很少）。
-#[derive(Debug, Default, Clone)]
-pub struct CodeTable {
-    /// 按编码字节序升序，同一个编码下按词频降序。
-    entries: Vec<Entry>,
-
-    /// 全部词频之和，上下文得分的兜底用。
+#[derive(Clone)]
+struct MappedCodeTable {
+    container: Arc<Container>,
+    len: usize,
     total_frequency: u64,
-
-    /// 满码有几个字母（五笔是 4）：码表里最常见的编码长度。全码占绝大多数，取最常见的而不是最长的，
-    /// 个别写错的长编码（极点码表里 `TF卡` 是 `ttfhh`）不至于把满码拖成 5。
     full_code_len: usize,
+    next_order: usize,
+    extra_keys: u128,
+    full_codes: OnceLock<BTreeMap<char, String>>,
+}
 
-    /// 新合并码表的行序起点。
+impl std::fmt::Debug for MappedCodeTable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MappedCodeTable")
+            .field("len", &self.len)
+            .field("full_code_len", &self.full_code_len)
+            .finish()
+    }
+}
+
+impl MappedCodeTable {
+    fn open(container: Arc<Container>) -> Option<Self> {
+        let info = container.bytes(CINF_TAG).ok()?;
+        let rows = container.bytes(CROW_TAG).ok()?;
+        let codes = container.bytes(CODS_TAG).ok()?;
+        let texts = container.bytes(TXTS_TAG).ok()?;
+        if info.len() != CINF_BYTES || !rows.len().is_multiple_of(ROW_BYTES) {
+            return None;
+        }
+        let len = rows.len() / ROW_BYTES;
+        let total_frequency = u64::from_le_bytes(info[0..8].try_into().ok()?);
+        let full_code_len = u32::from_le_bytes(info[8..12].try_into().ok()?) as usize;
+        let next_order = u32::from_le_bytes(info[12..16].try_into().ok()?) as usize;
+        let extra_keys = u128::from_le_bytes(info[16..32].try_into().ok()?);
+        for chunk in rows.chunks_exact(ROW_BYTES) {
+            let code_off = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as usize;
+            let text_off = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]) as usize;
+            let code_len = u16::from_le_bytes([chunk[8], chunk[9]]) as usize;
+            let text_len = u16::from_le_bytes([chunk[10], chunk[11]]) as usize;
+            let c_end = code_off.checked_add(code_len)?;
+            let t_end = text_off.checked_add(text_len)?;
+            let c_slice = codes.get(code_off..c_end)?;
+            let t_slice = texts.get(text_off..t_end)?;
+            if std::str::from_utf8(c_slice).is_err() || std::str::from_utf8(t_slice).is_err() {
+                return None;
+            }
+        }
+        Some(Self {
+            container,
+            len,
+            total_frequency,
+            full_code_len,
+            next_order,
+            extra_keys,
+            full_codes: OnceLock::new(),
+        })
+    }
+
+    #[inline]
+    fn row(&self, idx: usize) -> (&str, &str, usize, u32) {
+        let rows = self.container.bytes(CROW_TAG).expect("validated CROW");
+        let codes = self.container.bytes(CODS_TAG).expect("validated CODS");
+        let texts = self.container.bytes(TXTS_TAG).expect("validated TXTS");
+        let off = idx * ROW_BYTES;
+        let b = &rows[off..off + ROW_BYTES];
+        let code_off = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize;
+        let text_off = u32::from_le_bytes([b[4], b[5], b[6], b[7]]) as usize;
+        let code_len = u16::from_le_bytes([b[8], b[9]]) as usize;
+        let text_len = u16::from_le_bytes([b[10], b[11]]) as usize;
+        let order = u32::from_le_bytes([b[12], b[13], b[14], b[15]]) as usize;
+        let frequency = u32::from_le_bytes([b[16], b[17], b[18], b[19]]);
+        let code = std::str::from_utf8(&codes[code_off..code_off + code_len]).unwrap_or("");
+        let text = std::str::from_utf8(&texts[text_off..text_off + text_len]).unwrap_or("");
+        (code, text, order, frequency)
+    }
+
+    fn to_owned_entries(&self) -> Vec<Entry> {
+        let mut entries = Vec::with_capacity(self.len);
+        for i in 0..self.len {
+            let (code, text, order, frequency) = self.row(i);
+            entries.push(Entry {
+                code: code.to_owned(),
+                order,
+                text: text.to_owned(),
+                frequency,
+            });
+        }
+        entries
+    }
+
+    fn full_codes(&self) -> &BTreeMap<char, String> {
+        self.full_codes.get_or_init(|| {
+            let mut codes: BTreeMap<char, String> = BTreeMap::new();
+            for i in 0..self.len {
+                let (code, text, _, _) = self.row(i);
+                let mut chars = text.chars();
+                if let Some(ch) = chars.next()
+                    && chars.next().is_none()
+                    && codes.get(&ch).is_none_or(|c| c.len() < code.len())
+                {
+                    codes.insert(ch, code.to_owned());
+                }
+            }
+            codes
+        })
+    }
+}
+
+/// 形码码表。词目按 `(编码, 词频降序)` 排好，同前缀的是一段连续区间。
+#[derive(Debug, Clone)]
+pub struct CodeTable {
+    entries: Vec<Entry>,
+    mapped: Option<MappedCodeTable>,
+    total_frequency: u64,
+    full_code_len: usize,
     next_order: usize,
     full_codes: BTreeMap<char, String>,
-
-    /// 码表中实际用到的非字母 ASCII 编码键位图（如 `` ` ``、`;`、`/`、`\` 等超过 26 键的扩展编码字符）。
     extra_keys: u128,
+}
+
+impl Default for CodeTable {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            mapped: None,
+            total_frequency: 0,
+            full_code_len: 0,
+            next_order: 0,
+            full_codes: BTreeMap::new(),
+            extra_keys: 0,
+        }
+    }
 }
 
 /// 形码编码合法字符：ASCII 可打印非数字字符（支持 `a-z` 及 `` ` ``、`;`、`/`、`\` 等符号键）。
@@ -147,6 +257,7 @@ impl CodeTable {
         Ok(Self {
             full_codes: full_codes(&entries),
             entries,
+            mapped: None,
             total_frequency,
             full_code_len,
             next_order,
@@ -154,11 +265,30 @@ impl CodeTable {
         })
     }
 
-    /// 按文件内容选加载方式：`.qj` 取出 `TEXT` 一节解析，否则当 TSV 读。
+    fn materialize_owned(&mut self) {
+        if let Some(mapped) = self.mapped.take() {
+            self.entries = mapped.to_owned_entries();
+            self.full_codes = mapped.full_codes().clone();
+        }
+    }
+
+    /// 按文件内容选加载方式：`.ym/.qj` 优先走紧凑二进制索引 `mmap`，缺失时回退解析 `TEXT`。
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self, DictionaryError> {
         let path = path.as_ref();
         if Container::is_qj(path) {
-            Self::parse(&Container::open(path, Kind::CodeTable)?.text(TEXT_TAG)?)
+            let container = Arc::new(Container::open(path, Kind::CodeTable)?);
+            if let Some(mapped) = MappedCodeTable::open(Arc::clone(&container)) {
+                return Ok(Self {
+                    entries: Vec::new(),
+                    total_frequency: mapped.total_frequency,
+                    full_code_len: mapped.full_code_len,
+                    next_order: mapped.next_order,
+                    full_codes: BTreeMap::new(),
+                    extra_keys: mapped.extra_keys,
+                    mapped: Some(mapped),
+                });
+            }
+            Self::parse(&container.text(TEXT_TAG)?)
         } else {
             Self::parse(&std::fs::read_to_string(path)?)
         }
@@ -166,31 +296,72 @@ impl CodeTable {
 
     /// 返回编码及其在原表中的行号（从 1 起），供上层按方案规则检查。
     pub fn codes_with_lines(&self) -> impl Iterator<Item = (usize, &str)> {
-        self.entries
-            .iter()
-            .map(|entry| (entry.order + 1, entry.code.as_str()))
+        (0..self.len()).map(|i| {
+            let (code, _, order, _) = self.row_at(i);
+            (order + 1, code)
+        })
     }
 
-    /// 写成 `.qj`：词目按码表原来的行序写回 TSV（单码按行序出候选，顺序不能丢）。`metadata.entries` 会填成词目数。
+    /// 写成 `.ym`/`.qj`：写入紧凑二进制索引分节供运行时零堆分配 `mmap` 直查（同步保留 `metadata.entries`）。
     pub fn write_qj(&self, path: &Path, metadata: &Metadata) -> Result<(), DictionaryError> {
-        let mut rows: Vec<&Entry> = self.entries.iter().collect();
-        rows.sort_by_key(|entry| entry.order);
-        let mut text = String::new();
-        for entry in rows {
-            let _ = writeln!(text, "{}\t{}\t{}", entry.text, entry.code, entry.frequency);
+        let len = self.len();
+        let mut crow = Vec::with_capacity(len * ROW_BYTES);
+        let mut cods = Vec::with_capacity(len * 4);
+        let mut txts = Vec::with_capacity(len * 6);
+        for i in 0..len {
+            let (code, text, order, frequency) = self.row_at(i);
+            let cb = code.as_bytes();
+            let tb = text.as_bytes();
+            let (Ok(code_off), Ok(text_off), Ok(code_len), Ok(text_len), Ok(order_u32)) = (
+                u32::try_from(cods.len()),
+                u32::try_from(txts.len()),
+                u16::try_from(cb.len()),
+                u16::try_from(tb.len()),
+                u32::try_from(order),
+            ) else {
+                continue;
+            };
+            cods.extend_from_slice(cb);
+            txts.extend_from_slice(tb);
+            crow.extend_from_slice(&code_off.to_le_bytes());
+            crow.extend_from_slice(&text_off.to_le_bytes());
+            crow.extend_from_slice(&code_len.to_le_bytes());
+            crow.extend_from_slice(&text_len.to_le_bytes());
+            crow.extend_from_slice(&order_u32.to_le_bytes());
+            crow.extend_from_slice(&frequency.to_le_bytes());
         }
+        let mut cinf = [0u8; CINF_BYTES];
+        cinf[0..8].copy_from_slice(&self.total_frequency.to_le_bytes());
+        cinf[8..12].copy_from_slice(&(self.full_code_len as u32).to_le_bytes());
+        cinf[12..16].copy_from_slice(&(self.next_order as u32).to_le_bytes());
+        cinf[16..32].copy_from_slice(&self.extra_keys.to_le_bytes());
         let metadata = Metadata {
-            entries: self.entries.len() as u64,
+            entries: len as u64,
             ..metadata.clone()
         };
         Writer::new(Kind::CodeTable, &metadata)?
-            .section(TEXT_TAG, text.as_bytes())
+            .section(CINF_TAG, &cinf)
+            .section(CROW_TAG, &crow)
+            .section(CODS_TAG, &cods)
+            .section(TXTS_TAG, &txts)
             .write_to(path)?;
         Ok(())
     }
 
+    #[inline]
+    fn row_at(&self, idx: usize) -> (&str, &str, usize, u32) {
+        if let Some(mapped) = &self.mapped {
+            mapped.row(idx)
+        } else {
+            let e = &self.entries[idx];
+            (e.code.as_str(), e.text.as_str(), e.order, e.frequency)
+        }
+    }
+
     /// 把用户的形码词库并进来。满码长度仍按原表算：几条自造词不该改掉方案的码长。
-    pub fn merge(&mut self, other: CodeTable) {
+    pub fn merge(&mut self, mut other: CodeTable) {
+        self.materialize_owned();
+        other.materialize_owned();
         if self.entries.is_empty() {
             self.full_code_len = other.full_code_len;
         }
@@ -220,7 +391,11 @@ impl CodeTable {
 
     /// 单字最长编码；同长时按码表排序取第一条，不用用户敲入的简码取词码。
     pub fn full_code(&self, character: char) -> Option<&str> {
-        self.full_codes.get(&character).map(String::as_str)
+        if let Some(mapped) = &self.mapped {
+            mapped.full_codes().get(&character).map(String::as_str)
+        } else {
+            self.full_codes.get(&character).map(String::as_str)
+        }
     }
 
     /// 插入新组词，不重排整张表或改变单字简码顺序；相同词码已存在时不重复插入。
@@ -233,6 +408,7 @@ impl CodeTable {
         {
             return false;
         }
+        self.materialize_owned();
         self.extra_keys |= extra_keys_mask(std::iter::once(code));
         let start = self
             .entries
@@ -274,23 +450,34 @@ impl CodeTable {
         if code.is_empty() || limit == 0 {
             return Vec::new();
         }
-        let order = |a: &&Entry, b: &&Entry| {
-            (b.code == code)
-                .cmp(&(a.code == code))
+        type Row<'a> = (&'a str, &'a str, usize, u32);
+        let order = |a: &Row<'_>, b: &Row<'_>| {
+            (b.0 == code)
+                .cmp(&(a.0 == code))
                 .then_with(|| {
-                    if code.len() == 1 && a.code == code && b.code == code {
-                        a.order.cmp(&b.order)
+                    if code.len() == 1 && a.0 == code && b.0 == code {
+                        a.2.cmp(&b.2)
                     } else {
-                        b.frequency.cmp(&a.frequency)
+                        b.3.cmp(&a.3)
                     }
                 })
-                .then_with(|| a.code.cmp(&b.code))
-                .then_with(|| a.text.cmp(&b.text))
+                .then_with(|| a.0.cmp(b.0))
+                .then_with(|| a.1.cmp(b.1))
         };
-        let start = self.entries.partition_point(|e| e.code.as_str() < code);
-        let mut hits: Vec<&Entry> = self.entries[start..]
-            .iter()
-            .take_while(|e| e.code.starts_with(code))
+        let total = self.len();
+        let mut lo = 0usize;
+        let mut hi = total;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if self.row_at(mid).0 < code {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        let mut hits: Vec<Row<'_>> = (lo..total)
+            .map(|i| self.row_at(i))
+            .take_while(|row| row.0.starts_with(code))
             .collect();
         if hits.len() > limit {
             hits.select_nth_unstable_by(limit, order);
@@ -298,14 +485,14 @@ impl CodeTable {
         }
         hits.sort_by(order);
         hits.into_iter()
-            .map(|entry| Match {
-                text: entry.text.as_str(),
-                pinyin: entry.code.as_str(),
-                frequency: entry.frequency,
+            .map(|(row_code, row_text, _, freq)| Match {
+                text: row_text,
+                pinyin: row_code,
+                frequency: freq,
                 reading_total: 0,
                 tones: Tones::default(),
                 secondary: false,
-                exact: entry.code == code,
+                exact: row_code == code,
             })
             .collect()
     }
@@ -321,11 +508,15 @@ impl CodeTable {
     }
 
     pub fn len(&self) -> usize {
-        self.entries.len()
+        if let Some(mapped) = &self.mapped {
+            mapped.len
+        } else {
+            self.entries.len()
+        }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.len() == 0
     }
 }
 
@@ -538,7 +729,6 @@ mod tests {
             CodeTable::parse("工\ta\t100\n戈\ta\t900\n开发\tgant\t9000\n一\tggll\t50\n").unwrap();
         table.write_qj(&path, &Metadata::default()).unwrap();
         let packed = CodeTable::from_path(&path).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
         let texts = |table: &CodeTable, code: &str| {
             table
                 .lookup(code, 5)
@@ -550,5 +740,7 @@ mod tests {
         assert_eq!(texts(&packed, "gan"), ["开发"]);
         assert_eq!(packed.total_frequency(), table.total_frequency());
         assert_eq!(packed.full_code_len(), table.full_code_len());
+        drop(packed);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

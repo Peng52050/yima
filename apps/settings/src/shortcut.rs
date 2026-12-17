@@ -58,11 +58,13 @@ pub enum Shortcut {
     DeleteUserCodeWord,
     /// 临时开关超级 Tips 快捷键（默认 `ctrl+t`，空串禁用）。
     SuperTipsToggle,
+    TogglePunctuation,
+    ToggleTraditional,
 }
 
 impl Shortcut {
     #[cfg(test)]
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 30] = [
         Self::Translation,
         Self::TranslationSecond,
         Self::TranslateSelection,
@@ -91,6 +93,8 @@ impl Shortcut {
         Self::ToggleDingMode,
         Self::DeleteUserCodeWord,
         Self::SuperTipsToggle,
+        Self::TogglePunctuation,
+        Self::ToggleTraditional,
     ];
 
     pub fn title(self) -> &'static str {
@@ -116,13 +120,15 @@ impl Shortcut {
             Self::SequenceReset => tr("shortcut.sequence_reset"),
             Self::SequencePin => tr("shortcut.sequence_pin"),
             Self::CharsetFilter => tr("shortcut.charset_filter"),
-            Self::SwitchScheme => "一键切换方案",
-            Self::SymbolGuideKey => "符号引导键",
-            Self::WordMakingKey => "造词引导键",
-            Self::CommitMakeWord => "显式造词",
-            Self::ToggleDingMode => "四二顶 ↹ 三定",
+            Self::SwitchScheme => tr("shortcut.switch_scheme"),
+            Self::SymbolGuideKey => tr("shortcut.symbol_guide_key"),
+            Self::WordMakingKey => tr("shortcut.word_making_key"),
+            Self::CommitMakeWord => tr("shortcut.commit_make_word"),
+            Self::ToggleDingMode => tr("shortcut.toggle_ding_mode"),
             Self::DeleteUserCodeWord => tr("user_code_edit.title"),
-            Self::SuperTipsToggle => "开关超级 Tips",
+            Self::SuperTipsToggle => tr("shortcut.super_tips_toggle"),
+            Self::TogglePunctuation => tr("shortcut.toggle_punctuation"),
+            Self::ToggleTraditional => tr("shortcut.toggle_traditional"),
         }
     }
 
@@ -157,6 +163,8 @@ impl Shortcut {
             Self::ToggleDingMode => ("shortcut", "toggle_ding_mode"),
             Self::DeleteUserCodeWord => ("shortcut", "delete_user_code_word"),
             Self::SuperTipsToggle => ("super_tips", "toggle_shortcut"),
+            Self::TogglePunctuation => ("shortcut", "toggle_punctuation"),
+            Self::ToggleTraditional => ("shortcut", "toggle_traditional"),
         }
     }
 
@@ -181,7 +189,9 @@ impl Shortcut {
             | Self::CommitMakeWord
             | Self::ToggleDingMode
             | Self::DeleteUserCodeWord
-            | Self::SuperTipsToggle => tr("shortcut.prompt_combo"),
+            | Self::SuperTipsToggle
+            | Self::TogglePunctuation
+            | Self::ToggleTraditional => tr("shortcut.prompt_combo"),
             Self::AuxCodeKey
             | Self::AuxCodeGatherKey
             | Self::SelectSecond
@@ -205,7 +215,10 @@ impl Shortcut {
             Self::TranslatePanel => combo_label(shortcut.translate_panel),
             Self::Clipboard => combo_label(shortcut.clipboard),
             Self::AuxCodeKey => config.general.aux_code_key().to_string(),
-            Self::AuxCodeGatherKey => config.general.aux_code_gather_key().to_string(),
+            Self::AuxCodeGatherKey => config
+                .general
+                .aux_code_gather_key()
+                .map_or_else(|| tr("shortcuts.unset").to_owned(), |c| c.to_string()),
             Self::CommitCandidate => shortcut.commit_candidate.label(),
             Self::CommitRaw => shortcut.commit_raw.label(),
             Self::SelectSecond => shortcut
@@ -280,6 +293,14 @@ impl Shortcut {
                 .toggle_shortcut
                 .map(combo_label)
                 .unwrap_or_else(|| tr("shortcuts.unset").to_owned()),
+            Self::TogglePunctuation => shortcut
+                .toggle_punctuation
+                .map(combo_label)
+                .unwrap_or_else(|| tr("shortcuts.unset").to_owned()),
+            Self::ToggleTraditional => shortcut
+                .toggle_traditional
+                .map(combo_label)
+                .unwrap_or_else(|| tr("shortcuts.unset").to_owned()),
         }
     }
 
@@ -319,6 +340,8 @@ impl Shortcut {
             Self::ToggleDingMode => config.shortcut.toggle_ding_mode,
             Self::DeleteUserCodeWord => config.shortcut.delete_user_code_word,
             Self::SuperTipsToggle => config.super_tips.toggle_shortcut,
+            Self::TogglePunctuation => config.shortcut.toggle_punctuation,
+            Self::ToggleTraditional => config.shortcut.toggle_traditional,
             _ => None,
         }
     }
@@ -336,12 +359,15 @@ impl Shortcut {
             Self::SequencePin => config.shortcut.sequence_pin.is_some(),
             Self::CharsetFilter => config.shortcut.charset_filter.is_some(),
             Self::SwitchScheme => config.shortcut.switch_scheme.is_some(),
+            Self::AuxCodeGatherKey => config.general.aux_code_gather_key().is_some(),
             Self::SymbolGuideKey => config.general.symbol_guide_key().is_some(),
             Self::WordMakingKey => config.general.word_making_key().is_some(),
             Self::CommitMakeWord => config.shortcut.commit_make_word.is_some(),
             Self::ToggleDingMode => config.shortcut.toggle_ding_mode.is_some(),
             Self::DeleteUserCodeWord => config.shortcut.delete_user_code_word.is_some(),
             Self::SuperTipsToggle => config.super_tips.toggle_shortcut.is_some(),
+            Self::TogglePunctuation => config.shortcut.toggle_punctuation.is_some(),
+            Self::ToggleTraditional => config.shortcut.toggle_traditional.is_some(),
             _ => false,
         }
     }
@@ -376,6 +402,8 @@ impl Shortcut {
             Self::ToggleDingMode => KeyBinding::ToggleDingMode,
             Self::DeleteUserCodeWord => KeyBinding::DeleteUserCodeWord,
             Self::SuperTipsToggle => KeyBinding::SuperTipsToggle,
+            Self::TogglePunctuation => KeyBinding::TogglePunctuation,
+            Self::ToggleTraditional => KeyBinding::ToggleTraditional,
         }
     }
 
@@ -540,18 +568,22 @@ impl Shortcut {
             | Self::CommitMakeWord
             | Self::ToggleDingMode
             | Self::DeleteUserCodeWord
-            | Self::SuperTipsToggle => {
+            | Self::SuperTipsToggle
+            | Self::TogglePunctuation
+            | Self::ToggleTraditional => {
                 let key = match &press.key {
                     KeyCode::Space => Some(' '),
-                    KeyCode::Character(text) => single(text).filter(|key| {
-                        key.is_ascii_alphanumeric()
-                            || (self == Self::PickChar && KeyCombo::is_supported_key(*key))
-                    }),
+                    KeyCode::Character(text) => single(text).filter(|key| KeyCombo::is_supported_key(*key)),
                     _ => None,
                 }
                 .ok_or(tr("shortcut.need_combo"))?;
                 if modifiers.is_empty() {
                     return Err(tr("shortcut.need_modifier").to_owned());
+                }
+                if matches!(self, Self::SwitchScheme | Self::ToggleDingMode)
+                    && !(modifiers.control || modifiers.option || modifiers.command)
+                {
+                    return Err(tr("shortcut.need_command_modifier").to_owned());
                 }
                 let combo = KeyCombo {
                     modifiers,
@@ -577,6 +609,8 @@ impl Shortcut {
                         candidate.shortcut.delete_user_code_word = Some(combo);
                     }
                     Self::SuperTipsToggle => candidate.super_tips.toggle_shortcut = Some(combo),
+                    Self::TogglePunctuation => candidate.shortcut.toggle_punctuation = Some(combo),
+                    Self::ToggleTraditional => candidate.shortcut.toggle_traditional = Some(combo),
                     _ => {}
                 }
                 self.check_conflicts(&candidate)?;
@@ -662,17 +696,17 @@ fn binding_title(binding: KeyBinding) -> &'static str {
         KeyBinding::ToggleDingMode => Shortcut::ToggleDingMode.title(),
         KeyBinding::DeleteUserCodeWord => Shortcut::DeleteUserCodeWord.title(),
         KeyBinding::SuperTipsToggle => Shortcut::SuperTipsToggle.title(),
-        KeyBinding::SwitchModeCtrlAltSpace => "中英切换快捷键",
-        KeyBinding::PageKeys => "翻页键",
-        KeyBinding::ExtraPageKeys => "额外翻页键",
-        KeyBinding::SingleCharDelimiter => "单字优先间隔符",
-        KeyBinding::PickCharKeys => "以词定字键对",
-        KeyBinding::SuperTipsCommitKey => "超级 Tips 快捷上屏键",
-        KeyBinding::QuestionMark => "? 进问字",
-        KeyBinding::ModeExpression => "表达式模式键",
-        KeyBinding::ModeQuestion => "问字模式键",
-        KeyBinding::ToggleTraditional => "简繁切换",
-        KeyBinding::TogglePunctuation => "全半角标点切换",
+        KeyBinding::SwitchModeCtrlAltSpace => tr("shortcut.switch_mode_combo"),
+        KeyBinding::PageKeys => tr("shortcuts.page_keys"),
+        KeyBinding::ExtraPageKeys => tr("shortcuts.extra_page_keys"),
+        KeyBinding::SingleCharDelimiter => tr("shortcut.single_char_delimiter"),
+        KeyBinding::PickCharKeys => tr("shortcuts.pick_char_keys"),
+        KeyBinding::SuperTipsCommitKey => tr("candidates.super_tips_commit_key"),
+        KeyBinding::QuestionMark => tr("shortcuts.question_lookup"),
+        KeyBinding::ModeExpression => tr("shortcut.mode_expression"),
+        KeyBinding::ModeQuestion => tr("shortcut.mode_question"),
+        KeyBinding::ToggleTraditional => Shortcut::ToggleTraditional.title(),
+        KeyBinding::TogglePunctuation => Shortcut::TogglePunctuation.title(),
     }
 }
 
@@ -1033,5 +1067,8 @@ mod tests {
                 .accept(&press("/", Held::default()), &config)
                 .is_err()
         );
+        // SwitchScheme and ToggleDingMode reject Shift-only bindings (require Ctrl/Alt/Win)
+        assert!(Shortcut::SwitchScheme.accept(&press("h", shift), &config).is_err());
+        assert!(Shortcut::ToggleDingMode.accept(&press("d", shift), &config).is_err());
     }
 }

@@ -200,10 +200,14 @@ impl<A: App> Runner<A> {
                 again |= self.interaction.reveal(key, 0.0);
             }
             if reveal != self.revealed {
-                self.revealed = reveal;
-                // 滚动区的大小这一帧才量出来，滚了要按新位置再建一次
                 if let Some(key) = spotlight {
-                    again |= self.interaction.reveal(key, 24.0 * scale);
+                    if self.interaction.has_key(key) {
+                        self.revealed = reveal;
+                        // 滚动区的大小这一帧才量出来，滚了要按新位置再建一次
+                        again |= self.interaction.reveal(key, 24.0 * scale);
+                    }
+                } else {
+                    self.revealed = reveal;
                 }
             }
             if !again || attempts == 3 {

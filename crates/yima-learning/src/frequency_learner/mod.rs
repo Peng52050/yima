@@ -302,6 +302,42 @@ impl FrequencyLearner {
         if let Some(source) = read_text_lossy(&code_words_path)? {
             note_skipped(&code_words_path, learner.code_words.load(&source));
         }
+        if let Some(learning_dir) = path.parent() {
+            // 若存在旧 user-code-words.tsv 且对应方案尚无 user_words.<scheme>.dict.yaml，一次性迁移导出
+            let mut schemes_to_migrate = std::collections::BTreeSet::new();
+            for (scheme, _) in learner.code_words.words.keys() {
+                if !yima_core::user_words_yaml_path(learning_dir, Some(scheme)).exists() {
+                    schemes_to_migrate.insert(scheme.clone());
+                }
+            }
+            for scheme in schemes_to_migrate {
+                let target = yima_core::user_words_yaml_path(learning_dir, Some(&scheme));
+                for ((s, word), code) in &learner.code_words.words {
+                    if s == &scheme {
+                        let _ = yima_core::append_user_word_yaml(&target, word, code);
+                    }
+                }
+            }
+            // 再从各方案 user_words.<scheme>.dict.yaml 汇总并覆盖到内存形码用户词表（SSoT）
+            if let Ok(entries) = std::fs::read_dir(learning_dir) {
+                let mut yaml_files: Vec<(String, PathBuf)> = entries
+                    .filter_map(Result::ok)
+                    .filter_map(|entry| {
+                        let p = entry.path();
+                        let name = p.file_name()?.to_str()?;
+                        let scheme = yima_core::scheme_from_user_words_yaml_name(name)?.to_owned();
+                        Some((scheme, p))
+                    })
+                    .collect();
+                yaml_files.sort_by(|a, b| a.0.cmp(&b.0));
+                for (scheme, yaml_path) in yaml_files {
+                    for (word, code) in yima_core::load_user_code_words_yaml(&yaml_path) {
+                        learner.code_words.learn(&scheme, &word, &code);
+                    }
+                }
+                learner.code_words.dirty = false;
+            }
+        }
         if let Some(source) = read_text_lossy(&words_path)? {
             let skipped = learner.load_words(&source);
             note_skipped(&words_path, skipped);

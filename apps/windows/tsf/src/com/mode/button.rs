@@ -7,7 +7,7 @@ use windows::Win32::Foundation::{E_NOINTERFACE, POINT, RECT};
 use windows::Win32::UI::TextServices::{
     GUID_LBI_INPUTMODE, ITfLangBarItem_Impl, ITfLangBarItemButton, ITfLangBarItemButton_Impl,
     ITfLangBarItemSink, ITfMenu, ITfSource, ITfSource_Impl, TF_LANGBARITEMINFO, TF_LBI_CLK_RIGHT,
-    TF_LBI_STYLE_BTN_BUTTON, TfLBIClick,
+    TF_LBI_STYLE_BTN_BUTTON, TF_LBI_STYLE_SHOWNINTRAY, TfLBIClick,
 };
 use windows::Win32::UI::WindowsAndMessaging::HICON;
 use windows::core::{BOOL, BSTR, GUID, IUnknown, Interface, Ref, Result, implement};
@@ -36,7 +36,7 @@ impl ITfLangBarItem_Impl for ModeButton_Impl {
         let info = unsafe { &mut *pinfo };
         info.clsidService = CLSID_YIMA;
         info.guidItem = GUID_LBI_INPUTMODE;
-        info.dwStyle = TF_LBI_STYLE_BTN_BUTTON;
+        info.dwStyle = TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_SHOWNINTRAY;
         info.ulSort = 0;
         let desc: Vec<u16> = "逸码中英模式".encode_utf16().collect();
         let n = desc.len().min(info.szDescription.len());
@@ -115,16 +115,15 @@ impl ModeButton_Impl {
 
 impl ITfSource_Impl for ModeButton_Impl {
     fn AdviseSink(&self, riid: *const GUID, punk: Ref<IUnknown>) -> Result<u32> {
-        if unsafe { *riid } != ITfLangBarItemSink::IID {
+        if riid.is_null() || unsafe { *riid } != ITfLangBarItemSink::IID {
             return Err(E_NOINTERFACE.into());
         }
         let sink: ITfLangBarItemSink = punk.ok()?.cast()?;
-        *self.state.sink.borrow_mut() = Some(sink);
-        Ok(1) // 只支持一个回调，cookie 固定
+        Ok(self.state.advise_sink(sink))
     }
 
-    fn UnadviseSink(&self, _dwcookie: u32) -> Result<()> {
-        *self.state.sink.borrow_mut() = None;
+    fn UnadviseSink(&self, dwcookie: u32) -> Result<()> {
+        self.state.unadvise_sink(dwcookie);
         Ok(())
     }
 }

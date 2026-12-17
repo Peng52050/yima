@@ -18,6 +18,8 @@ pub enum CodeInputMode {
     DingSet,
     /// 稀疏/无前缀自动顶：缓冲内有候选且续敲 `c` 后无任何前缀命中时顶前字上屏并用 `c` 起头。
     DingSparse,
+    /// 《顶功·集萃》无格式顶功（小锋顶/二三四混顶/全码整句）：不分区全键编码、DP 自动切分并支持长窗口回溯顶字。
+    DingNoPattern,
 }
 
 impl CodeInputMode {
@@ -27,6 +29,7 @@ impl CodeInputMode {
             "fixed_4" | "fixed4" => Self::Fixed4,
             "ding_set" | "dingset" => Self::DingSet,
             "ding_sparse" | "dingsparse" => Self::DingSparse,
+            "no_pattern" | "ding_no_pattern" | "nopattern" | "无格式顶功" => Self::DingNoPattern,
             _ => Self::Auto,
         }
     }
@@ -38,6 +41,7 @@ impl CodeInputMode {
             Self::Fixed4 => "fixed_4",
             Self::DingSet => "ding_set",
             Self::DingSparse => "ding_sparse",
+            Self::DingNoPattern => "no_pattern",
         }
     }
 
@@ -102,10 +106,12 @@ pub enum DingCategory {
     Hybrid,
     /// 前缀码（无前缀冲突稀疏自动顶）。
     PrefixCode,
+    /// 无格式顶功（不分区全键编码 + DP 整句混顶）。
+    NoPattern,
 }
 
 impl DingCategory {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::OneKey,
         Self::TwoKey,
         Self::ThreeKey,
@@ -113,6 +119,7 @@ impl DingCategory {
         Self::NonContiguous,
         Self::Hybrid,
         Self::PrefixCode,
+        Self::NoPattern,
     ];
 
     pub const fn key(self) -> &'static str {
@@ -124,6 +131,7 @@ impl DingCategory {
             Self::NonContiguous => "non_contiguous",
             Self::Hybrid => "hybrid",
             Self::PrefixCode => "prefix_code",
+            Self::NoPattern => "no_pattern",
         }
     }
 
@@ -136,6 +144,7 @@ impl DingCategory {
             Self::NonContiguous => "非连续顶功",
             Self::Hybrid => "混合顶功",
             Self::PrefixCode => "前缀码",
+            Self::NoPattern => "无格式顶功",
         }
     }
 
@@ -148,6 +157,7 @@ impl DingCategory {
             "non_contiguous" | "noncontiguous" | "非连续顶功" => Self::NonContiguous,
             "hybrid" | "混合顶功" => Self::Hybrid,
             "prefix_code" | "prefix" | "前缀码" => Self::PrefixCode,
+            "no_pattern" | "nopattern" | "无格式顶功" => Self::NoPattern,
             _ => Self::TwoKey,
         }
     }
@@ -161,6 +171,7 @@ impl DingCategory {
             Self::NonContiguous => "ABAB",
             Self::Hybrid => "AUBB",
             Self::PrefixCode => "UUUU",
+            Self::NoPattern => "UUUU",
         }
     }
 }
@@ -310,7 +321,18 @@ impl DingRule {
 
     /// 校验集合非空互斥且模板仅包含 `A`/`B`/`U`。
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_for_mode(CodeInputMode::DingSet)
+    }
+
+    /// 按模式校验大小码集合：无格式顶功（`NoPattern` / `DingNoPattern`）允许不分区且小码集为空。
+    pub fn validate_for_mode(&self, mode: CodeInputMode) -> Result<(), String> {
         let norm = self.normalized();
+        if mode == CodeInputMode::DingNoPattern || self.category == DingCategory::NoPattern {
+            if norm.major_keys.is_empty() && norm.minor_keys.is_empty() {
+                return Err("编码按键集合不能为空".to_owned());
+            }
+            return Ok(());
+        }
         if norm.major_keys.is_empty() {
             return Err("大码集合（A）不能为空".to_owned());
         }
@@ -343,6 +365,9 @@ impl DingRule {
     /// 在第 `pos` 位（0 起）续敲键 `ch` 是否仍符合模板延续（返回 `false` 即触发顶前字）。
     pub fn allows(&self, pos: usize, ch: char) -> bool {
         let ch = ch.to_ascii_lowercase();
+        if self.category == DingCategory::NoPattern {
+            return self.major_keys.contains(ch) || self.minor_keys.contains(ch);
+        }
         let pattern = self.pattern.as_bytes();
         let slot = if self.pattern.ends_with("B*") && pos >= pattern.len() - 2 {
             b'B'
@@ -477,6 +502,13 @@ impl CodeScheme {
             && self.ding_rule.pattern == "AUBB"
     }
 
+    /// 是否处于《顶功·集萃》无格式顶功（二三四混顶/小锋顶）模式。
+    pub fn no_pattern_active(&self) -> bool {
+        self.input_mode == CodeInputMode::DingNoPattern
+            || (self.input_mode == CodeInputMode::DingSet
+                && self.ding_rule.category == DingCategory::NoPattern)
+    }
+
     /// 生效的满码长度（受 `fixed_3` / `fixed_4` 覆写）。
     pub fn effective_code_length(&self) -> usize {
         self.input_mode
@@ -522,6 +554,47 @@ impl CodeScheme {
             )),
             _ => None,
         }
+    }
+
+    /// 显式/引导造词用的词组取码：优先方案声明规则，否则按常见四码规则（前2+后2 / 1+1+2 / 1+1+1+末1）从全码推导，兼容逸码 V20 / 奕码 / 易码等两三码单字方案。
+    pub fn derive_explicit_phrase_code(&self, text: &str) -> Option<String> {
+        if let Some(code) = self.phrase_code(text) {
+            return Some(code);
+        }
+        let codes = text
+            .chars()
+            .map(|character| self.table.full_code(character))
+            .collect::<Option<Vec<_>>>()?;
+        Self::compose_shape_phrase_code(&codes)
+    }
+
+    pub(crate) fn compose_shape_phrase_code(codes: &[&str]) -> Option<String> {
+        match codes {
+            [first, second] => Some(format!(
+                "{}{}",
+                Self::take_code_prefix(first, 2)?,
+                Self::take_code_prefix(second, 2)?
+            )),
+            [first, second, third] => Some(format!(
+                "{}{}{}",
+                Self::take_code_prefix(first, 1)?,
+                Self::take_code_prefix(second, 1)?,
+                Self::take_code_prefix(third, 2)?
+            )),
+            [first, second, third, .., last] if codes.len() <= 10 => Some(format!(
+                "{}{}{}{}",
+                Self::take_code_prefix(first, 1)?,
+                Self::take_code_prefix(second, 1)?,
+                Self::take_code_prefix(third, 1)?,
+                Self::take_code_prefix(last, 1)?
+            )),
+            _ => None,
+        }
+    }
+
+    fn take_code_prefix(code: &str, max_bytes: usize) -> Option<&str> {
+        let end = code.len().min(max_bytes);
+        (!code.is_empty() && code.is_char_boundary(end)).then(|| &code[..end])
     }
 }
 

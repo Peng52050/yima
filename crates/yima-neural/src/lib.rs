@@ -12,6 +12,7 @@ mod hanzhang;
 pub use error::NeuralError;
 pub use hanzhang::{
     Candidate, CharLm, CharScorer, ModelConfig, P2c, P2cScorer, PrefixCache, Vocab, find_model, qjm,
+    release_inference_pool, set_inference_threads,
 };
 
 #[cfg(feature = "zhiyi")]

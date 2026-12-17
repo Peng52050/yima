@@ -10,12 +10,15 @@ use crate::{Engine, Segmentation};
 /// 凑不出时拆成两声母的通顺长句（`wxqsh` → 我想去上海、`jtqsh` → 今天去上海）可以胜出。
 const DIGRAPH_INITIAL_PENALTY: f64 = 3.0;
 
+/// Rime `abbrev/^([zcs]h).+$/$1/` 启用后，`zh/ch/sh` 视为整体（`ch'sh` → 城市），拆成单字母声母带轻度惩罚（`c'h's'h`）。
+const SPLIT_DIGRAPH_PENALTY: f64 = 1.0;
+
 /// 纯简拼整句走字节偏移 DAG 的最短按键数：3 字母含 `zh/ch/sh`（`csh`、`bzh`、`dsh`）主要在打 2–3 字词，
 /// 词级已按上下文分公平竞争，不必用 DAG 拼出「从上海」「年之后」这类整句压过词级首选。
 const MIN_ABBR_LATTICE_LETTERS: usize = 4;
 
 impl Engine {
-    /// 含 `zh` / `ch` / `sh` 双字母声母歧义的长全拼纯简拼（≥ 4 键，如 `wxqsh`、`jtqsh`、`jtsmsh`）：
+    /// 含 `zh` / `ch` / `sh` 双字母声母歧义的纯简拼/混合简拼（≥ 4 键，如 `wxqsh`、`haosh`）：
     /// 改走字节偏移音节 DAG，让双字母声母与拆成两个单字母声母的所有组合在一次 Viterbi 里竞争。
     pub(in crate::engine) fn is_ambiguous_abbreviated(&self, best: &Segmentation) -> bool {
         self.super_abbreviation
@@ -23,26 +26,37 @@ impl Engine {
             && !self.zhuyin
             && best.letters() >= MIN_ABBR_LATTICE_LETTERS
             && best.syllables.len() >= 2
-            && best.syllables.iter().all(|s| !s.complete)
+            && best.syllables.iter().any(|s| !s.complete)
             && best
                 .syllables
                 .iter()
-                .any(|s| matches!(s.text.as_str(), "zh" | "ch" | "sh"))
+                .any(|s| !s.complete && matches!(s.text.as_str(), "zh" | "ch" | "sh"))
     }
 
-    /// 在字节偏移 DAG 上做含 `zh/ch/sh` 歧义的纯简拼整句转换：每个双字母声母位同时挂
-    /// 「跨 2 顶点的双声母边（带 [`DIGRAPH_INITIAL_PENALTY`]）」与「两段跨 1 顶点的单声母边」。
+    /// 在字节偏移 DAG 上做含 `zh/ch/sh` 歧义的简拼整句转换：每个双字母声母位同时挂
+    /// 「跨 2 顶点的双声母边」与「两段跨 1 顶点的单声母边」。
     pub(in crate::engine) fn abbreviated_lattice_paths(
         &self,
         best: &Segmentation,
         want: usize,
     ) -> Vec<Conversion> {
-        // 先算顶点总数：双字母声母占 2 格，其余音节占 1 格
+        let digraph_whole = self.super_abbrev.digraph_whole_priority;
+        let digraph_penalty = if digraph_whole {
+            0.0
+        } else {
+            DIGRAPH_INITIAL_PENALTY
+        };
+        let split_penalty = if digraph_whole {
+            SPLIT_DIGRAPH_PENALTY
+        } else {
+            0.0
+        };
+        // 先算顶点总数：不完整双字母声母占 2 格，其余音节占 1 格
         let total_vertices: usize = best
             .syllables
             .iter()
             .map(|s| {
-                if matches!(s.text.as_str(), "zh" | "ch" | "sh") {
+                if !s.complete && matches!(s.text.as_str(), "zh" | "ch" | "sh") {
                     2
                 } else {
                     1
@@ -56,27 +70,27 @@ impl Engine {
         let mut pos = 0;
         for syllable in &best.syllables {
             let text = syllable.text.as_str();
-            if matches!(text, "zh" | "ch" | "sh") {
+            if !syllable.complete && matches!(text, "zh" | "ch" | "sh") {
                 let first = &text[..1];
                 let second = &text[1..];
                 expanded_storage.push((
                     pos,
                     pos + 2,
-                    DIGRAPH_INITIAL_PENALTY,
+                    digraph_penalty,
                     self.fuzzy
                         .expand(&[yima_dictionary::SyllablePattern::prefix(text)]),
                 ));
                 expanded_storage.push((
                     pos,
                     pos + 1,
-                    0.0,
+                    split_penalty,
                     self.fuzzy
                         .expand(&[yima_dictionary::SyllablePattern::prefix(first)]),
                 ));
                 expanded_storage.push((
                     pos + 1,
                     pos + 2,
-                    0.0,
+                    split_penalty,
                     self.fuzzy
                         .expand(&[yima_dictionary::SyllablePattern::prefix(second)]),
                 ));
@@ -158,5 +172,43 @@ mod tests {
                 .iter()
                 .any(|item| item.text == "我想")
         );
+    }
+
+    #[test]
+    fn rime_digraph_rule_prefers_city_over_split_initials_and_erase_frees_hm() {
+        let dict = Dictionary::parse(
+            "城市\tcheng shi\t5000\n\
+             吃\tchi\t2000\n\
+             好\thao\t4000\n\
+             睡\tshui\t2000\n\
+             好吗\thao ma\t6000\n\
+             噷\thm\t9000\n",
+        )
+        .unwrap();
+        let mut engine = Engine::new(dict);
+        engine.set_super_abbrev_profile(crate::SuperAbbrevProfile::builtin_default());
+
+        engine.set_input("chsh");
+        let chsh: Vec<String> = engine
+            .query()
+            .unwrap()
+            .candidates
+            .items
+            .into_iter()
+            .map(|c| c.text)
+            .collect();
+        assert_eq!(chsh[0], "城市");
+
+        engine.set_input("hm");
+        let hm: Vec<String> = engine
+            .query()
+            .unwrap()
+            .candidates
+            .items
+            .into_iter()
+            .map(|c| c.text)
+            .collect();
+        assert_eq!(hm[0], "好吗");
+        assert!(!hm.iter().any(|w| w == "噷"));
     }
 }

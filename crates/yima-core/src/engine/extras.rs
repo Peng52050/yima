@@ -85,7 +85,9 @@ impl Engine {
     /// 整段正好是这几个键时按快捷候选给（#880）。双拼里 `ng` 是 neng，能 留在第一、嗯 排第二；
     /// hm / hng 在双拼里是别的音、注音里不是这些键，都不给。
     fn insert_interjection(&self, items: &mut Vec<Candidate>, scope: &str) {
-        if self.zhuyin {
+        if self.zhuyin
+            || (self.super_abbreviation && self.super_abbrev.erased.contains(scope))
+        {
             return;
         }
         let shuangpin = self.shuangpin.is_some();
@@ -118,7 +120,12 @@ impl Engine {
     }
 
     pub(super) fn has_custom_phrase_code(&self, code: &str) -> bool {
-        self.phrases_with_code(code).iter().any(|p| p.enabled)
+        self.phrases_with_code(code).iter().any(|p| {
+            p.enabled
+                && p.scheme
+                    .as_deref()
+                    .is_none_or(|s| s.is_empty() || s == self.scheme_scope)
+        })
     }
 
     fn phrases_with_code(&self, code: &str) -> &[CustomPhrase] {
@@ -177,7 +184,11 @@ impl Engine {
         self.phrases_with_code(self.composition.scope())
             .iter()
             .filter(|p| {
-                p.enabled && (!self.english_mode || !p.text.chars().any(crate::sentence::is_han))
+                p.enabled
+                    && p.scheme
+                        .as_deref()
+                        .is_none_or(|s| s.is_empty() || s == self.scheme_scope)
+                    && (!self.english_mode || !p.text.chars().any(crate::sentence::is_han))
             })
     }
 

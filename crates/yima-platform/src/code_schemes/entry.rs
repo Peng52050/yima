@@ -96,9 +96,12 @@ impl CodeSchemeEntry {
     }
 
     pub(crate) fn validate_ding(&self) -> Result<(), DictionaryError> {
-        if self.input_mode == CodeInputMode::DingSet {
+        if matches!(
+            self.input_mode,
+            CodeInputMode::DingSet | CodeInputMode::DingNoPattern
+        ) {
             self.ding_rule
-                .validate()
+                .validate_for_mode(self.input_mode)
                 .map_err(DictionaryError::InvalidDingRule)?;
         }
         Ok(())

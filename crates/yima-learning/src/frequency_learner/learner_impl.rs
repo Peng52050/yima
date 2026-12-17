@@ -431,7 +431,7 @@ impl Learner for FrequencyLearner {
             if self.profile_ngram_dirty[idx] {
                 let p = path.with_file_name(file);
                 let data = self.profile_ngrams[idx].to_tsv();
-                match yima_core::storage::write_atomic_private_strict(&p, |f| {
+                match yima_core::storage::write_atomic_private(&p, |f| {
                     std::io::Write::write_all(f, data.as_bytes())
                 }) {
                     Ok(()) => {

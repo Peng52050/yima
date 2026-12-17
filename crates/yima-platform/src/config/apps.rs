@@ -114,11 +114,38 @@ pub const DEFAULT_ENGLISH_CANDIDATES_ON: &[&str] = DEFAULT_ENGLISH_CANDIDATES_ON
 #[cfg(not(any(windows, target_os = "macos")))]
 pub const DEFAULT_ENGLISH_CANDIDATES_ON: &[&str] = DEFAULT_ENGLISH_CANDIDATES_ON_LINUX;
 
+pub const DEFAULT_PREEDIT_WINDOW_ONLY_WINDOWS: &[&str] = &[
+    "windowsterminal.exe",
+    "wt.exe",
+    "wezterm-gui.exe",
+    "alacritty.exe",
+    "mintty.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "cmd.exe",
+    "conhost.exe",
+];
+
+fn default_preedit_window_only() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        DEFAULT_PREEDIT_WINDOW_ONLY_WINDOWS
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+fn default_passthrough_fullscreen_games() -> bool {
+    true
+}
+
 /// 配置文件 `[apps]` 分节：按应用改行为。应用的标识 macOS 上是 bundle identifier，Windows 上是宿主进程的 exe 文件名，
 /// Linux 上是 fcitx5 认到的应用名。
-///
-/// 现在只管英文模式给不给候选：先看白名单 `english_candidates_on`，再用 `english_candidates_off` 排除。
-/// 全局开关 `[general] english_candidates` 关着时两份名单都不起作用。以后按应用定 preedit 模式等也放这里。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppsConfig {
@@ -127,6 +154,14 @@ pub struct AppsConfig {
 
     /// 从白名单里排除的应用（配合 `"*"` 用：处处都给、只有这几个不给）。缺省空。
     pub english_candidates_off: Vec<String>,
+
+    /// 强制使用「只在候选窗口」避免终端类宿主行内组字撕裂/乱码的应用名单。
+    #[serde(default = "default_preedit_window_only")]
+    pub preedit_window_only: Vec<String>,
+
+    /// 非组句状态下检测到独占/无边框全屏游戏时直接直通按键。
+    #[serde(default = "default_passthrough_fullscreen_games")]
+    pub passthrough_fullscreen_games: bool,
 }
 
 impl Default for AppsConfig {
@@ -141,6 +176,8 @@ impl AppsConfig {
         Self {
             english_candidates_on: apps.iter().map(|s| (*s).to_owned()).collect(),
             english_candidates_off: Vec::new(),
+            preedit_window_only: default_preedit_window_only(),
+            passthrough_fullscreen_games: true,
         }
     }
 
@@ -163,6 +200,16 @@ impl AppsConfig {
         self.english_candidates_on
             .iter()
             .any(|pattern| pattern.trim() == "*")
+    }
+
+    /// 终端等强制走候选窗模式，跳过行内预编辑。
+    pub fn preedit_window_only_on(&self, app: Option<&str>) -> bool {
+        let Some(app) = app else {
+            return false;
+        };
+        self.preedit_window_only
+            .iter()
+            .any(|pattern| matches_app(pattern, app))
     }
 }
 
@@ -284,5 +331,22 @@ english_candidates_off = ["Photoshop.exe"]"#,
             apps.english_candidates_on(Some("jetbrains-idea")),
             "既有前缀匹配不受影响"
         );
+    }
+
+    #[test]
+    fn preedit_window_only_matches_terminals_and_passthrough_defaults_true() {
+        let apps: AppsConfig = toml::from_str("").unwrap();
+        assert!(apps.passthrough_fullscreen_games);
+        for exe in [
+            "wt.exe",
+            "WindowsTerminal.exe",
+            "powershell.exe",
+            "pwsh.exe",
+            "cmd.exe",
+        ] {
+            assert!(apps.preedit_window_only_on(Some(exe)), "{exe}");
+        }
+        assert!(!apps.preedit_window_only_on(Some("notepad.exe")));
+        assert!(!apps.preedit_window_only_on(None));
     }
 }

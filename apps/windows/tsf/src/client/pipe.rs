@@ -3,22 +3,169 @@
 //! 管道名按用户与登录会话算（[`yima_ipc::pipe`]）；连上先认对面是不是我们的 Server，
 //! 认不出来按连不上处理（#699）：抢先占了管道名的别的进程拿不到按键与光标前文。
 
-use std::fs::{File, OpenOptions};
-use std::io;
-use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::AsRawHandle;
+use std::cell::Cell;
+use std::io::{self, Read, Write};
+use std::os::windows::io::{AsRawHandle, RawHandle};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, GetLastError, HANDLE};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_HANDLE_EOF, ERROR_IO_PENDING,
+    ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED, GetLastError, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_FLAG_OVERLAPPED, FILE_SHARE_NONE, OPEN_EXISTING,
+    ReadFile, WriteFile,
+};
+use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::WaitNamedPipeW;
+use windows::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
 use windows::core::HSTRING;
 
 use yima_ipc::pipe::{CLIENT_ACCESS, CLIENT_QOS, UserSid, pipe_name, server_is_trusted};
 
 use crate::com::service::launch::server_exe;
 
-/// 连好的命名管道。对端关闭时读到 EOF；`flush` 是空操作（管道上 `FlushFileBuffers` 会阻塞到对端读完）。
-pub type PipeStream = File;
+const DEFAULT_IO_TIMEOUT_MS: u32 = 120;
+
+/// 基于 `FILE_FLAG_OVERLAPPED` 的命名管道：每次读写附带超时与 `CancelIoEx`，绝不在宿主 UI 线程无限挂死。
+#[derive(Debug)]
+pub struct PipeStream {
+    handle: HANDLE,
+    read_event: HANDLE,
+    write_event: HANDLE,
+    timeout_ms: Cell<u32>,
+}
+
+impl PipeStream {
+    fn from_handle(handle: HANDLE) -> io::Result<Self> {
+        let read_event = unsafe { CreateEventW(None, true, false, None) }.map_err(io::Error::from)?;
+        let write_event = match unsafe { CreateEventW(None, true, false, None) } {
+            Ok(ev) => ev,
+            Err(err) => {
+                let _ = unsafe { CloseHandle(read_event) };
+                let _ = unsafe { CloseHandle(handle) };
+                return Err(err.into());
+            }
+        };
+        Ok(Self {
+            handle,
+            read_event,
+            write_event,
+            timeout_ms: Cell::new(DEFAULT_IO_TIMEOUT_MS),
+        })
+    }
+
+    pub(crate) fn set_io_timeout_ms(&self, ms: u32) -> u32 {
+        self.timeout_ms.replace(ms.max(1))
+    }
+}
+
+impl Drop for PipeStream {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseHandle(self.read_event) };
+        let _ = unsafe { CloseHandle(self.write_event) };
+        let _ = unsafe { CloseHandle(self.handle) };
+    }
+}
+
+impl AsRawHandle for PipeStream {
+    fn as_raw_handle(&self) -> RawHandle {
+        self.handle.0
+    }
+}
+
+fn wait_overlapped(handle: HANDLE, event: HANDLE, ov: &OVERLAPPED, timeout_ms: u32) -> io::Result<usize> {
+    let wait = unsafe { WaitForSingleObject(event, timeout_ms) };
+    if wait == WAIT_OBJECT_0 {
+        let mut transferred = 0u32;
+        unsafe { GetOverlappedResult(handle, ov, &mut transferred, false) }.map_err(io::Error::from)?;
+        return Ok(transferred as usize);
+    }
+    let _ = unsafe { CancelIoEx(handle, Some(ov)) };
+    let mut transferred = 0u32;
+    let _ = unsafe { GetOverlappedResult(handle, ov, &mut transferred, true) };
+    if wait == WAIT_TIMEOUT {
+        Err(io::Error::new(io::ErrorKind::TimedOut, "named pipe I/O timed out"))
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+fn is_pipe_eof(err: &io::Error) -> bool {
+    matches!(
+        err.raw_os_error().map(|c| c as u32),
+        Some(x) if x == ERROR_BROKEN_PIPE.0 || x == ERROR_PIPE_NOT_CONNECTED.0 || x == ERROR_HANDLE_EOF.0
+    )
+}
+
+impl Read for PipeStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let len = buf.len().min(u32::MAX as usize);
+        let _ = unsafe { ResetEvent(self.read_event) };
+        let mut ov = OVERLAPPED {
+            hEvent: self.read_event,
+            ..Default::default()
+        };
+        match unsafe { ReadFile(self.handle, Some(&mut buf[..len]), None, Some(&mut ov)) } {
+            Ok(()) => {
+                let mut transferred = 0u32;
+                unsafe { GetOverlappedResult(self.handle, &ov, &mut transferred, false) }
+                    .map_err(io::Error::from)?;
+                Ok(transferred as usize)
+            }
+            Err(_) => {
+                let code = unsafe { GetLastError() };
+                if code == ERROR_IO_PENDING {
+                    match wait_overlapped(self.handle, self.read_event, &ov, self.timeout_ms.get()) {
+                        Ok(n) => Ok(n),
+                        Err(e) if is_pipe_eof(&e) => Ok(0),
+                        Err(e) => Err(e),
+                    }
+                } else {
+                    let err = io::Error::from_raw_os_error(code.0 as i32);
+                    if is_pipe_eof(&err) { Ok(0) } else { Err(err) }
+                }
+            }
+        }
+    }
+}
+
+impl Write for PipeStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let len = buf.len().min(64 * 1024);
+        let _ = unsafe { ResetEvent(self.write_event) };
+        let mut ov = OVERLAPPED {
+            hEvent: self.write_event,
+            ..Default::default()
+        };
+        match unsafe { WriteFile(self.handle, Some(&buf[..len]), None, Some(&mut ov)) } {
+            Ok(()) => {
+                let mut transferred = 0u32;
+                unsafe { GetOverlappedResult(self.handle, &ov, &mut transferred, false) }
+                    .map_err(io::Error::from)?;
+                Ok(transferred as usize)
+            }
+            Err(_) => {
+                let code = unsafe { GetLastError() };
+                if code == ERROR_IO_PENDING {
+                    wait_overlapped(self.handle, self.write_event, &ov, self.timeout_ms.get())
+                } else {
+                    Err(io::Error::from_raw_os_error(code.0 as i32))
+                }
+            }
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
 
 /// 实例全忙时单次 `WaitNamedPipeW` 等待上限与总等待预算。
 /// 借鉴水杉 `v0.15.0` 的 1500ms 总容忍窗口：足以覆盖 Server 瞬时建实例 / 忙碌窗口，
@@ -61,15 +208,21 @@ pub fn connect(name: &str) -> io::Result<PipeStream> {
     let pipe_h = HSTRING::from(name);
     let mut attempts = 0;
     loop {
-        match OpenOptions::new()
-            .access_mode(CLIENT_ACCESS)
-            .security_qos_flags(CLIENT_QOS)
-            .share_mode(0)
-            .open(name)
-        {
-            Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY.0 as i32) => {
+        match unsafe {
+            CreateFileW(
+                &pipe_h,
+                CLIENT_ACCESS,
+                FILE_SHARE_NONE,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAGS_AND_ATTRIBUTES(FILE_FLAG_OVERLAPPED.0 | CLIENT_QOS),
+                None,
+            )
+        } {
+            Ok(handle) => return PipeStream::from_handle(handle),
+            Err(error) if error.code() == ERROR_PIPE_BUSY.into() => {
                 let Some(wait_ms) = next_busy_wait_ms(started.elapsed(), attempts) else {
-                    return Err(error);
+                    return Err(error.into());
                 };
                 attempts += 1;
                 let waited = unsafe { WaitNamedPipeW(&pipe_h, wait_ms) };
@@ -78,7 +231,7 @@ pub fn connect(name: &str) -> io::Result<PipeStream> {
                     return Err(io::Error::from_raw_os_error(ERROR_FILE_NOT_FOUND.0 as i32));
                 }
             }
-            result => return result,
+            Err(error) => return Err(error.into()),
         }
     }
 }

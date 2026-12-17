@@ -2,7 +2,7 @@
 //! GDI 画法也用同一个类型。
 
 use yima_core::{Candidate, CandidateKind};
-use yima_render::{Row, Tone};
+use yima_render::{MarkerStyle, Row, Tone};
 
 const RERANKED_TAG: char = '\x1f';
 
@@ -29,17 +29,28 @@ pub(crate) fn from_candidate(
     english_reading_ipa: bool,
     marker: &str,
     marker_position: &str,
+    marker_scale: f32,
+    marker_opacity: f32,
     reranked: bool,
 ) -> Row {
     let mut annotation = Vec::new();
     let marker = marker.trim();
     if !marker.is_empty() && matches!(marker_position, "comment" | "superscript" | "subscript") {
-        let formatted = match marker_position {
-            "superscript" => format!("^{marker} "),
-            "subscript" => format!("_{marker} "),
-            _ => format!("{marker} "),
+        let scale_pct = (marker_scale * 100.0).round().clamp(40.0, 100.0) as u8;
+        let opacity_pct = (marker_opacity * 100.0).round().clamp(20.0, 100.0) as u8;
+        let script = match marker_position {
+            "superscript" => 1,
+            "subscript" => -1,
+            _ => 0,
         };
-        annotation.push((formatted, Tone::Faint));
+        annotation.push((
+            format!("{marker} "),
+            Tone::Marker(MarkerStyle {
+                scale_pct,
+                opacity_pct,
+                script,
+            }),
+        ));
     }
     let comment_prefix_len = annotation.len();
     let code = candidate
@@ -155,6 +166,8 @@ mod tests {
             false,
             "",
             "",
+            0.65,
+            0.8,
             false,
         );
         let joined: String = on
@@ -174,6 +187,8 @@ mod tests {
             false,
             "",
             "",
+            0.65,
+            0.8,
             false,
         );
         let joined: String = off
@@ -191,7 +206,7 @@ mod tests {
         let mut candidate = candidate_with_gloss();
         candidate.translation.as_mut().unwrap().senses_mut()[0].part_of_speech = None;
         for show_pos in [true, false] {
-            let row = from_candidate(0, &candidate, false, show_pos, false, "", "", false);
+            let row = from_candidate(0, &candidate, false, show_pos, false, "", "", 0.65, 0.8, false);
             let joined: String = row
                 .annotation
                 .iter()
@@ -208,7 +223,7 @@ mod tests {
         candidate.text = "cargo".to_owned();
         candidate.kind = CandidateKind::English;
         candidate.reading = Some("/ˈkɑrˌɡoʊ/".to_owned());
-        let row = from_candidate(0, &candidate, false, true, true, "", "", false);
+        let row = from_candidate(0, &candidate, false, true, true, "", "", 0.65, 0.8, false);
         let joined: String = row
             .annotation
             .iter()
@@ -227,7 +242,7 @@ mod tests {
         candidate.kind = CandidateKind::English;
         candidate.translation = None;
         candidate.reading = Some("/ˈkɑrˌɡoʊ/".to_owned());
-        let row = from_candidate(0, &candidate, false, true, true, "", "", false);
+        let row = from_candidate(0, &candidate, false, true, true, "", "", 0.65, 0.8, false);
         let joined: String = row
             .annotation
             .iter()
@@ -243,7 +258,7 @@ mod tests {
         candidate.text = "cargo".to_owned();
         candidate.kind = CandidateKind::English;
         candidate.reading = Some("/ˈkɑrˌɡoʊ/".to_owned());
-        let row = from_candidate(0, &candidate, false, true, false, "", "", false);
+        let row = from_candidate(0, &candidate, false, true, false, "", "", 0.65, 0.8, false);
         let joined: String = row
             .annotation
             .iter()
@@ -258,7 +273,7 @@ mod tests {
         let mut candidate = candidate_with_gloss();
         candidate.kind = CandidateKind::Chinese;
         candidate.reading = Some("kāi".to_owned());
-        let row = from_candidate(0, &candidate, false, true, true, "", "", false);
+        let row = from_candidate(0, &candidate, false, true, true, "", "", 0.65, 0.8, false);
         let joined: String = row
             .annotation
             .iter()
@@ -270,15 +285,82 @@ mod tests {
     #[test]
     fn super_comment_marker_renders_in_suffix_prefix_and_comment() {
         let candidate = candidate_with_gloss();
-        let suffix = from_candidate(0, &candidate, false, true, false, "★", "suffix", false);
+        let suffix = from_candidate(
+            0,
+            &candidate,
+            false,
+            true,
+            false,
+            "★",
+            "suffix",
+            0.65,
+            0.8,
+            false,
+        );
         assert_eq!(suffix.text, "开发 ★");
 
-        let prefix = from_candidate(0, &candidate, false, true, false, "◈", "prefix", false);
+        let prefix = from_candidate(
+            0,
+            &candidate,
+            false,
+            true,
+            false,
+            "◈",
+            "prefix",
+            0.65,
+            0.8,
+            false,
+        );
         assert_eq!(prefix.text, "◈ 开发");
 
-        let comment = from_candidate(0, &candidate, false, true, false, "[造]", "comment", false);
+        let comment = from_candidate(
+            0,
+            &candidate,
+            false,
+            true,
+            false,
+            "[造]",
+            "comment",
+            0.65,
+            0.8,
+            false,
+        );
         assert_eq!(comment.text, "开发");
-        assert_eq!(comment.annotation[0].0, "[造] ");
+        assert_eq!(
+            comment.annotation[0],
+            (
+                "[造] ".to_owned(),
+                Tone::Marker(MarkerStyle {
+                    scale_pct: 65,
+                    opacity_pct: 80,
+                    script: 0,
+                })
+            )
+        );
+
+        let sup = from_candidate(
+            0,
+            &candidate,
+            false,
+            true,
+            false,
+            "★",
+            "superscript",
+            0.6,
+            0.75,
+            false,
+        );
+        assert_eq!(
+            sup.annotation[0],
+            (
+                "★ ".to_owned(),
+                Tone::Marker(MarkerStyle {
+                    scale_pct: 60,
+                    opacity_pct: 75,
+                    script: 1,
+                })
+            )
+        );
     }
 
     #[test]
@@ -286,10 +368,10 @@ mod tests {
         let mut plain = candidate_with_gloss();
         plain.translation = None;
 
-        let off = from_candidate(0, &plain, false, true, false, "", "", false);
+        let off = from_candidate(0, &plain, false, true, false, "", "", 0.65, 0.8, false);
         assert!(off.annotation.is_empty());
 
-        let on_plain = from_candidate(0, &plain, false, true, false, "", "", true);
+        let on_plain = from_candidate(0, &plain, false, true, false, "", "", 0.65, 0.8, true);
         assert_eq!(on_plain.annotation, vec![("✦".to_owned(), Tone::Faint)]);
 
         let on_gloss = from_candidate(
@@ -300,15 +382,37 @@ mod tests {
             false,
             "[造]",
             "comment",
+            0.65,
+            0.8,
             true,
         );
-        assert_eq!(on_gloss.annotation[0], ("[造] ".to_owned(), Tone::Faint));
+        assert_eq!(
+            on_gloss.annotation[0],
+            (
+                "[造] ".to_owned(),
+                Tone::Marker(MarkerStyle {
+                    scale_pct: 65,
+                    opacity_pct: 80,
+                    script: 0,
+                })
+            )
+        );
         assert_eq!(on_gloss.annotation[1], ("✦".to_owned(), Tone::Faint));
         assert_eq!(on_gloss.annotation[2], (" · ".to_owned(), Tone::Separator));
         assert_eq!(on_gloss.annotation[3], ("v. ".to_owned(), Tone::Pos));
 
-        let on_plain_gloss =
-            from_candidate(0, &candidate_with_gloss(), false, true, false, "", "", true);
+        let on_plain_gloss = from_candidate(
+            0,
+            &candidate_with_gloss(),
+            false,
+            true,
+            false,
+            "",
+            "",
+            0.65,
+            0.8,
+            true,
+        );
         assert_eq!(on_plain_gloss.annotation[0], ("✦ ".to_owned(), Tone::Faint));
         assert_eq!(on_plain_gloss.annotation[1], ("v. ".to_owned(), Tone::Pos));
     }

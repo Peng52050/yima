@@ -23,12 +23,25 @@ impl Settings {
             return tr("common.no_data_dir").to_owned();
         };
         let root = dirs.learning();
-        [
-            "user-words.tsv",
-            "user-code-words.tsv",
-            "user_words.dict.yaml",
-        ]
-        .iter()
+        let mut names = vec![
+            "user-words.tsv".to_owned(),
+            "user-code-words.tsv".to_owned(),
+            "user_words.dict.yaml".to_owned(),
+        ];
+        if let Ok(entries) = std::fs::read_dir(&root) {
+            let mut extra: Vec<String> = entries
+                .filter_map(Result::ok)
+                .filter_map(|entry| {
+                    let name = entry.file_name().to_str()?.to_owned();
+                    (name != "user_words.dict.yaml" && yima_core::is_user_words_yaml_name(&name))
+                        .then_some(name)
+                })
+                .collect();
+            extra.sort();
+            names.extend(extra);
+        }
+        names
+            .iter()
         .map(|name| {
             let path = root.join(name);
             let count = crate::library::removal::learned_record_count(&path).map_or_else(

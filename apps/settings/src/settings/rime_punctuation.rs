@@ -243,6 +243,267 @@ impl Settings {
             .to_owned(),
         ));
     }
+    pub(super) fn import_rime_config(&mut self) {
+        let Some(source) = self
+            .file_dialog()
+            .set_title(tr("input.import_rime_config"))
+            .add_filter("Rime YAML", &["yaml", "yml"])
+            .add_filter(tr("import.all_files"), &["*"])
+            .pick_file()
+        else {
+            return;
+        };
+        let schemes = crate::system::paths::user_dir().map(|d| d.join("schemes"));
+        match yima_platform::rime_config::import_rime_config_file(
+            &source,
+            &self.path,
+            schemes.as_deref(),
+        ) {
+            Ok((config, report)) => {
+                self.apply_loaded_config(config);
+                self.reset_field(crate::message::FieldId::FuzzyCustom);
+                self.reset_field(crate::message::FieldId::PairCustom);
+                let mut parts = Vec::new();
+                if report.fuzzy_added > 0 {
+                    parts.push(tr_args("notice.rime_fuzzy", &[("n", &report.fuzzy_added)]));
+                }
+                if report.tolerant_added > 0 {
+                    parts.push(tr_args("notice.rime_tolerant", &[("n", &report.tolerant_added)]));
+                }
+                if report.correction_added > 0 {
+                    parts.push(tr_args(
+                        "notice.rime_correction",
+                        &[("n", &report.correction_added)],
+                    ));
+                }
+                if report.super_abbrev_added > 0 {
+                    parts.push(format!(
+                        "{} +{}",
+                        tr("input.super_abbreviation"),
+                        report.super_abbrev_added
+                    ));
+                }
+                if report.punctuation_count > 0 {
+                    parts.push(tr_args("notice.rime_punct", &[("n", &report.punctuation_count)]));
+                }
+                if report.symbols_count > 0 {
+                    parts.push(tr_args("notice.rime_symbols", &[("n", &report.symbols_count)]));
+                }
+                if report.semicolon_added > 0 {
+                    parts.push(tr_args(
+                        "notice.rime_semicolon",
+                        &[("n", &report.semicolon_added)],
+                    ));
+                }
+                if report.shortcodes_added > 0 {
+                    parts.push(tr_args(
+                        "notice.rime_shortcodes",
+                        &[("n", &report.shortcodes_added)],
+                    ));
+                }
+                if report.pairs_added > 0 {
+                    parts.push(tr_args("notice.rime_pairs", &[("n", &report.pairs_added)]));
+                }
+                if report.switches_applied > 0 {
+                    parts.push(tr_args(
+                        "notice.rime_switches",
+                        &[("n", &report.switches_applied)],
+                    ));
+                }
+                if let Some(ps) = report.page_size {
+                    parts.push(tr_args("notice.rime_page_size", &[("n", &ps)]));
+                }
+                if let Some(pk) = report.page_keys {
+                    parts.push(tr_args("notice.rime_page_keys", &[("keys", &pk)]));
+                }
+                let summary = if parts.is_empty() {
+                    tr_args("notice.rime_imported_empty", &[("name", &report.source_name)])
+                } else {
+                    let joined = parts.join(tr("common.list_separator"));
+                    tr_args(
+                        "notice.rime_imported",
+                        &[("name", &report.source_name), ("items", &joined)],
+                    )
+                };
+                self.rime_import = Some(report);
+                self.notice = Some(("rime-import", summary));
+            }
+            Err(err) => {
+                self.notice = Some(("rime-import", err));
+            }
+        }
+    }
+
+    pub(crate) fn has_rime_backup(&self) -> bool {
+        self.path.with_extension("toml.bak").is_file()
+    }
+
+    pub(super) fn restore_rime_backup(&mut self) {
+        match yima_platform::rime_config::restore_rime_backup_file(&self.path) {
+            Ok(config) => {
+                self.apply_loaded_config(config);
+                self.reset_field(crate::message::FieldId::FuzzyCustom);
+                self.reset_field(crate::message::FieldId::PairCustom);
+                if let Some(edit) = self.rime_punctuation_editor.as_mut() {
+                    *edit = TextEdit::multiline(&self.config.general.rime_punctuation);
+                }
+                self.rime_import = None;
+                self.notice = Some(("rime-import", tr("notice.rime_restored").to_owned()));
+            }
+            Err(err) => {
+                self.notice = Some(("rime-import", err));
+            }
+        }
+    }
+
+    pub(super) fn import_semicolon(&mut self, global: bool) {
+        let Some(schemes) = crate::system::paths::user_dir().map(|d| d.join("schemes")) else {
+            self.notice = Some(("semicolon-guide", tr("common.no_data_dir").to_owned()));
+            return;
+        };
+        let mut dialog = self
+            .file_dialog()
+            .set_title(tr(if global {
+                "language.semicolon_import_global"
+            } else {
+                "language.semicolon_import_scheme"
+            }))
+            .add_filter(tr("shortcodes.files"), &["txt", "tsv", "yaml", "source"]);
+        if schemes.is_dir() {
+            dialog = dialog.set_directory(&schemes);
+        }
+        let Some(src) = dialog.pick_file() else {
+            return;
+        };
+        let raw = match std::fs::read_to_string(&src) {
+            Ok(s) => s,
+            Err(err) => {
+                self.notice = Some((
+                    "semicolon-guide",
+                    tr_args(
+                        "language.semicolon_import_failed",
+                        &[("error", &err.to_string())],
+                    ),
+                ));
+                return;
+            }
+        };
+        let scope = if global {
+            None
+        } else {
+            Some(self.config.shortcode_scope())
+        };
+        let scope_name = match scope.as_deref() {
+            Some(id) => self.shortcode_name(id),
+            None => tr("common.scope_global").to_owned(),
+        };
+        match yima_core::import_semicolon_phrases(&raw, &schemes, scope.as_deref(), false) {
+            Ok((count, shortcodes_extra)) => {
+                if shortcodes_extra > 0 {
+                    let split = yima_core::split_semicolon_and_shortcodes(&raw);
+                    let sc_scope = scope.unwrap_or_else(|| yima_core::SYMBOLS_SHARED_DIR.to_owned());
+                    self.semicolon_split_shortcodes =
+                        Some((sc_scope, split.shortcode_source, shortcodes_extra));
+                    self.notice = Some((
+                        "semicolon-guide",
+                        tr_args(
+                            "language.semicolon_saved_with_split",
+                            &[
+                                ("scope", &scope_name),
+                                ("count", &count),
+                                ("shortcodes", &shortcodes_extra),
+                            ],
+                        ),
+                    ));
+                } else {
+                    self.semicolon_split_shortcodes = None;
+                    self.notice = Some((
+                        "semicolon-guide",
+                        tr_args(
+                            "language.semicolon_saved",
+                            &[("scope", &scope_name), ("count", &count)],
+                        ),
+                    ));
+                }
+            }
+            Err(err) => {
+                self.notice = Some((
+                    "semicolon-guide",
+                    tr_args(
+                        "language.semicolon_import_failed",
+                        &[("error", &err.to_string())],
+                    ),
+                ));
+            }
+        }
+    }
+
+    pub(super) fn import_semicolon_split_shortcodes(&mut self) {
+        let Some((scope, raw, _)) = self.semicolon_split_shortcodes.take() else {
+            return;
+        };
+        let Some(schemes) = crate::system::paths::user_dir().map(|d| d.join("schemes")) else {
+            self.notice = Some(("semicolon-guide", tr("common.no_data_dir").to_owned()));
+            return;
+        };
+        let preview = yima_core::ShortcodeTable::preview_import(
+            &raw,
+            yima_core::ShortcodeColumns::Auto,
+        );
+        let scope_name = self.shortcode_name(&scope);
+        match yima_core::ShortcodeTable::import_previewed(&schemes, &scope, preview.table, true) {
+            Ok(count) => {
+                self.notice = Some((
+                    "semicolon-guide",
+                    tr_args(
+                        "language.semicolon_split_saved",
+                        &[("scope", &scope_name), ("count", &count)],
+                    ),
+                ));
+            }
+            Err(err) => {
+                self.notice = Some((
+                    "semicolon-guide",
+                    tr_args(
+                        "language.semicolon_import_failed",
+                        &[("error", &err.to_string())],
+                    ),
+                ));
+            }
+        }
+    }
+
+    pub(super) fn restore_semicolon(&mut self, global: bool) {
+        let Some(schemes) = crate::system::paths::user_dir().map(|d| d.join("schemes")) else {
+            self.notice = Some(("semicolon-guide", tr("common.no_data_dir").to_owned()));
+            return;
+        };
+        let scope = (!global).then(|| self.config.shortcode_scope());
+        let scope_name = match scope.as_deref() {
+            Some(id) => self.shortcode_name(id),
+            None => tr("common.scope_global").to_owned(),
+        };
+        match yima_core::restore_semicolon_phrases(&schemes, scope.as_deref()) {
+            Ok(count) => {
+                self.notice = Some((
+                    "semicolon-guide",
+                    tr_args(
+                        "language.semicolon_restored",
+                        &[("scope", &scope_name), ("count", &count)],
+                    ),
+                ));
+            }
+            Err(err) => {
+                self.notice = Some((
+                    "semicolon-guide",
+                    tr_args(
+                        "language.semicolon_restore_failed",
+                        &[("scope", &scope_name), ("error", &err.to_string())],
+                    ),
+                ));
+            }
+        }
+    }
 }
 
 #[cfg(test)]

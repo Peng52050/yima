@@ -389,15 +389,14 @@
       "border": { "width": 1, "color": "@edge" },
       "effects": [{ "type": "drop-shadow", "y": 4, "blur": 12, "color": "#0000001c" }],
       "children": [
-        { "type": "use", "component": "top_line" },
+        { "type": "use", "component": "header_line" },
         {
           "type": "frame",
           "when": "candidates",
           "align_self": "stretch",
           "gap": 2,
           "children": [
-            { "type": "repeat", "bind": "candidates", "component": "item" },
-            { "type": "use", "component": "inline-pager" }
+            { "type": "repeat", "bind": "candidates", "component": "item" }
           ]
         },
         {

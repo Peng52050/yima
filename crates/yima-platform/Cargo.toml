@@ -7,6 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = []
+# 保留旧版实验模型标签；默认关闭并兼容读取为 Tongbian
+yima-micro = []
+
 [lints]
 workspace = true
 
@@ -22,6 +27,7 @@ thiserror.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
 tracing.workspace = true
+jiff.workspace = true
 
 # 与 Android 应用的 TLS 选择一致，避免经平台层重新启用 native-tls。
 [target.'cfg(target_os = "android")'.dependencies]

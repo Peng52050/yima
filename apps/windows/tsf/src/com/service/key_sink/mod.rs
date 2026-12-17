@@ -7,13 +7,19 @@
 use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
-use windows::Win32::Foundation::{FALSE, LPARAM, TRUE, WPARAM};
+use windows::Win32::Foundation::{FALSE, LPARAM, RECT, TRUE, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MAPVK_VSC_TO_VK_EX, MapVirtualKeyW, VK_BACK, VK_CAPITAL, VK_LSHIFT, VK_RETURN, VK_RSHIFT,
     VK_SHIFT, VK_SPACE,
 };
 use windows::Win32::UI::TextServices::{ITfContext, ITfKeyEventSink_Impl};
-use windows::Win32::UI::WindowsAndMessaging::GetMessageTime;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_STYLE, GetForegroundWindow, GetMessageTime, GetShellWindow, GetWindowLongW, GetWindowRect,
+    IsZoomed, WS_CAPTION,
+};
 use windows::core::{BOOL, GUID, Ref, Result};
 
 use yima_ipc::KeyCombo;
@@ -54,6 +60,9 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
         if self.keyboard_disabled(&pic) {
             return Ok(FALSE);
         }
+        if !self.shared.composing() && self.should_passthrough_fullscreen() {
+            return Ok(FALSE);
+        }
         let event = self.key_event(vk, is_repeat(lparam));
         if self
             .pending_preflight
@@ -86,6 +95,9 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
         let vk = wparam.0 as u32;
         self.note_key_down(vk, lparam);
         if self.keyboard_disabled(&pic) {
+            return Ok(FALSE);
+        }
+        if !self.shared.composing() && self.should_passthrough_fullscreen() {
             return Ok(FALSE);
         }
         let event = self.key_event(vk, is_repeat(lparam));
@@ -246,6 +258,16 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             self.pronounce_combo.get()
         } else if guid == preserved::GUID_TRADITIONAL {
             self.traditional_combo.get()
+        } else if guid == preserved::GUID_SWITCH_SCHEME {
+            self.switch_scheme_combo.get()
+        } else if guid == preserved::GUID_DING_MODE {
+            self.ding_mode_combo.get()
+        } else if let Some(slot) = preserved::alt_composing_slot(guid) {
+            if self.shared.composing() {
+                self.alt_composing_combos.borrow().get(slot).copied()
+            } else {
+                None
+            }
         } else {
             None
         };
@@ -316,6 +338,7 @@ impl TextService_Impl {
             self.mode_state.switch_chinese_foreign();
             self.refresh_mode_indicator();
             self.report_mode();
+            self.sync_poll_timer();
         }
         self.key_tap
             .key_down(vk, lparam, self.mode_state.tap_keys());
@@ -343,6 +366,9 @@ impl TextService_Impl {
                     self.mode_state.switch_foreign();
                     self.refresh_mode_indicator();
                     self.report_mode();
+                    self.sync_poll_timer();
+                } else {
+                    self.sync_poll_timer();
                 }
             } else if self.mode_state.third_enabled() {
                 self.commit_pending();
@@ -387,6 +413,7 @@ impl TextService_Impl {
         if !self.key_tap.resolve_shift() {
             return;
         }
+        self.sync_poll_timer();
         if !self.mode_state.switch_keys().shift {
             return;
         }
@@ -406,6 +433,41 @@ impl TextService_Impl {
     /// 组句中功能键 / 方向键 / 可打印字符都吃；没在组句时数字 / 标点也先「测吃」送去转全角（中英各有一份开关），
     /// Server 不转的回 Passthrough 再放行；`?` 是问字前缀。
     /// 没在组句的数字另走 [`Self::preflight_digit`]：Passthrough 时 Test 就不吃。
+    fn should_passthrough_fullscreen(&self) -> bool {
+        let input = self.input_settings.get().unwrap_or_default();
+        if !input.passthrough_fullscreen_games {
+            return false;
+        }
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd.is_invalid() || hwnd == unsafe { GetShellWindow() } {
+            return false;
+        }
+        let zoomed_with_caption = unsafe { IsZoomed(hwnd) }.as_bool()
+            && (unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32 & WS_CAPTION.0) == WS_CAPTION.0;
+        if zoomed_with_caption {
+            return false;
+        }
+        let mut window = RECT::default();
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe {
+            if GetWindowRect(hwnd, &mut window).is_err() {
+                return false;
+            }
+            let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+                return false;
+            }
+        }
+        let screen = info.rcMonitor;
+        window.left <= screen.left
+            && window.top <= screen.top
+            && window.right >= screen.right
+            && window.bottom >= screen.bottom
+    }
+
     fn would_eat(&self, event: &KeyEvent) -> bool {
         if self.shared.text_box() && is_select_all(event) {
             return true;
@@ -421,7 +483,7 @@ impl TextService_Impl {
             || zhuyin_punctuation_key(event, input.zhuyin)
             || guard_backspace(event, self.shared.emptied_backspace())
             || (self.shared.composing()
-                && [
+                && ([
                     input.predict,
                     input.single_chars,
                     input.next_word,
@@ -436,7 +498,11 @@ impl TextService_Impl {
                 ]
                 .into_iter()
                 .flatten()
-                .any(|combo| combo.matches(event)))
+                .any(|combo| combo.matches(event))
+                    || matches_pick_char(input.pick_char, event)))
+            || input
+                .switch_scheme
+                .is_some_and(|combo| combo.matches(event))
             || input
                 .toggle_ding_mode
                 .is_some_and(|combo| combo.matches(event))
@@ -987,10 +1053,29 @@ fn should_preflight_syllable_jump(
         input.charset_filter,
         input.commit_make_word,
         input.delete_user_code_word,
+        input.toggle_tips,
+        input.pick_char,
+        input.switch_scheme,
+        input.toggle_ding_mode,
+        input.toggle_traditional,
+        input.toggle_punctuation,
     ]
     .into_iter()
     .flatten()
     .any(|combo| combo.matches(event))
+}
+
+fn matches_pick_char(pick_char: Option<KeyCombo>, event: &KeyEvent) -> bool {
+    pick_char.is_some_and(|combo| {
+        let shifted = KeyCombo {
+            modifiers: yima_ipc::Modifiers {
+                shift: true,
+                ..combo.modifiers
+            },
+            key: combo.key,
+        };
+        combo.matches(event) || shifted.matches(event)
+    })
 }
 
 /// 这个键吃不吃（[`TextService_Impl::would_eat`] 的纯逻辑，便于单测）。

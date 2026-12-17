@@ -5,8 +5,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use yima_core::{
-    SpellingRule, compile_rime_derivations, compile_rime_tolerant_derivations,
-    validate_spelling_rules, validate_tolerant_spelling_rules,
+    DEFAULT_RIME_SUPER_ABBREV_RULES, SpellingRule, SuperAbbrevProfile, compile_rime_derivations,
+    compile_rime_super_abbrev, compile_rime_tolerant_derivations, validate_spelling_rules,
+    validate_tolerant_spelling_rules,
 };
 
 /// 限制编辑框与手改配置的输入大小，避免在热加载时反复处理超大文本。
@@ -22,6 +23,43 @@ pub struct SpellingRulesConfig {
 
     /// 一行一条：`错拼 = 正确全拼`。
     pub rules: String,
+}
+
+/// Rime 超级简拼规则集（`erase/` + `abbrev/`），缺省内置标准 8 条规则。
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SuperAbbrevRulesConfig {
+    pub enabled: bool,
+    pub rules: String,
+}
+
+impl Default for SuperAbbrevRulesConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            rules: DEFAULT_RIME_SUPER_ABBREV_RULES.to_owned(),
+        }
+    }
+}
+
+impl fmt::Debug for SuperAbbrevRulesConfig {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SuperAbbrevRulesConfig")
+            .field("enabled", &self.enabled)
+            .field("has_rules", &!self.rules.is_empty())
+            .finish()
+    }
+}
+
+impl SuperAbbrevRulesConfig {
+    pub fn effective_profile(&self) -> SuperAbbrevProfile {
+        if !self.enabled {
+            return SuperAbbrevProfile::default();
+        }
+        let lines: Vec<&str> = self.rules.lines().collect();
+        compile_rime_super_abbrev(&lines).unwrap_or_default()
+    }
 }
 
 impl fmt::Debug for SpellingRulesConfig {

@@ -78,7 +78,7 @@ pub(crate) fn dll_instance() -> HINSTANCE {
 /// 本 DLL 在磁盘上的完整路径，注册 InprocServer32 用。
 pub(crate) fn module_path() -> windows::core::Result<HSTRING> {
     let module = HMODULE(DLL_MODULE.load(Ordering::SeqCst));
-    let mut buf = [0u16; 260];
+    let mut buf = [0u16; 4096];
     let len = unsafe { GetModuleFileNameW(Some(module), &mut buf) } as usize;
     if len == 0 || len >= buf.len() {
         return Err(E_FAIL.into());

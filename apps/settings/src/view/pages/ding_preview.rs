@@ -26,6 +26,14 @@ pub(super) fn rows(
                 rows.push(paragraph(ui, theme, tr("ding_preview.missing"), None)?);
             }
             match entry.input_mode {
+                CodeInputMode::DingNoPattern => {
+                    rows.push(paragraph(ui, theme, tr("ding_preview.no_pattern"), None)?);
+                }
+                CodeInputMode::DingSet
+                    if entry.ding_rule.category == yima_core::DingCategory::NoPattern =>
+                {
+                    rows.push(paragraph(ui, theme, tr("ding_preview.no_pattern"), None)?);
+                }
                 CodeInputMode::DingSet
                     if entry.ding_42
                         && matches!(entry.id.as_str(), "yima_easy" | "yima_yi")

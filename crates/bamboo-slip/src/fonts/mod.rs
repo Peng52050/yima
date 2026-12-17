@@ -74,7 +74,7 @@ impl FontLibrary {
             let loaded = font
                 .files
                 .iter()
-                .filter(|path| drawable(path) && load(&mut db, path))
+                .filter(|path| load_drawable(&mut db, path))
                 .count();
             let found = db.faces().any(|face| {
                 face.families
@@ -104,9 +104,7 @@ impl FontLibrary {
         });
         db.set_sans_serif_family(ui_family.clone());
         for path in platform::script_fonts() {
-            if drawable(&path) {
-                load(&mut db, &path);
-            } else {
+            if !load_drawable(&mut db, &path) {
                 tracing::debug!(path = %path.display(), "font missing or has no outline table swash can draw, skipped");
             }
         }
@@ -174,6 +172,34 @@ impl FontLibrary {
 
 /// 界面字体用的字族。
 pub const UI_FAMILY: Family<'static> = Family::SansSerif;
+
+/// 将单个字体文件直接载入正式字体库并检验可栅格化轮廓，失败或无轮廓则回退删除新增面（避免重复 mmap）。
+fn load_drawable(db: &mut Database, path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let before: Vec<_> = db.faces().map(|face| face.id).collect();
+    if !load(db, path) {
+        return false;
+    }
+    let added: Vec<_> = db
+        .faces()
+        .filter(|face| !before.contains(&face.id))
+        .map(|face| face.id)
+        .collect();
+    if added.is_empty() {
+        return false;
+    }
+    let ok = added
+        .iter()
+        .any(|&id| db.with_face_data(id, has_outline_table).unwrap_or(false));
+    if !ok {
+        for id in added {
+            db.remove_face(id);
+        }
+    }
+    ok
+}
 
 /// 依次尝试，加载成功的第一个文件的第一张面。
 fn load_first(db: &mut Database, paths: &[PathBuf]) -> Option<cosmic_text::fontdb::ID> {

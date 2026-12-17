@@ -92,10 +92,12 @@ pub use reverse_lookup::ReverseLookupConfig;
 pub use scheme::{Scheme, scheme_label, scheme_name};
 pub use shift_letter::ShiftLetter;
 pub use shortcut::{
-    KeyBinding, KeyConflict, KeyScope, PickCharKeys, ShortcutConfig, validate_key_bindings,
+    KeyBinding, KeyConflict, KeyScope, PickCharKeys, ShortcutConfig,
+    gather_symbol_guide_conflict, validate_key_bindings,
 };
 pub use spelling_rules::{
     MAX_SPELLING_RULE_BYTES, SpellingInputError, SpellingRulesConfig, SpellingRulesSummary,
+    SuperAbbrevRulesConfig,
 };
 pub use status_bar::StatusBarConfig;
 pub use super_comment::{BUILTIN_MARKER_SYMBOLS, MarkerFactor, SuperCommentConfig};
@@ -132,6 +134,9 @@ pub struct Config {
 
     /// 自定义全拼的单音节容错别名，与整段纠错分别保存。
     pub tolerant_spelling_rules: SpellingRulesConfig,
+
+    /// Rime 超级简拼规则集（`erase/` + `abbrev/`），缺省内置标准 8 条。
+    pub super_abbreviation_rules: SuperAbbrevRulesConfig,
 
     /// 附加词库开关。
     pub dictionaries: DictionariesConfig,
@@ -306,6 +311,8 @@ pub const TEMPLATE: &str = concat!(
 [general]
 # 学习语言（en 英语 / ja 日语 / es 西班牙语 / de 德语 / off 不显示译文）：候选旁显示哪种语言的译文，要有对应的释义表才生效
 learning_language = "en"
+# 译文与注释位置：true 候选右侧 / false 候选下方（注释区）
+translation_pos = true
 # 每页候选数（1–10，缺省 9）：调到 10 时第 10 个用数字键 0 选
 page_size = 9
 # 翻页键对：前一个上一页、后一个下一页。可选 "[]"、",." 或 "-="
@@ -315,6 +322,8 @@ page_keys = "[]"
 appearance = "system"
 # 候选窗口主题（主题 id）：zhiyi 知意 / yima 逸码青 / system-blue 系统蓝 / wechat 微信绿 / sujian 素笺 / glass 玻璃 / shuishan-glass 水杉玻璃 / slate 墨岩 / sakura 樱花 / dafeiyu 大肥鱼 / miku 初音未来 / bocchi 波奇酱。只对逸码渲染器生效
 theme = "zhiyi"
+# 日期 / 时间 / 计算快捷键优先排在候选首位（仅在触发表达式时生效，缺省 false）
+calendar_shortcuts_first = false
 # 候选窗口排布：vertical 竖排 / horizontal 横排（横排只给高亮候选显示译文）
 # `u` 模式候选旁那行小字（笔顺 / 读音）显不显示。缺省显示：笔画打错位时那里给标准笔顺，
 # 照着就能看出哪一笔敲错了；关掉后候选更干净，也就没有这句提示
@@ -348,6 +357,8 @@ glass_backdrop = true
 glass_opacity = 82
 # 高占比紧凑候选面板：收紧内边距、行高与页码留白，进一步提升候选词在面板中的显示占比
 compact_panel = true
+# 候选面板圆角半径（像素，0 为跟随主题缺省）
+corner_radius = 0
 # 组句中的拼音显示在哪：both 行内和候选窗口 / inline 只在行内 / window 只在候选窗口（应用里不放 marked text）
 preedit = "both"
 # 英文模式（Caps Lock 亮着）是否给英文候选：Tab 或方向键选词，空格、回车、标点仍原样上屏敲的字母；false 就是纯直通
@@ -384,6 +395,14 @@ auto_space = false
 # 中文模式下按住 Shift 敲的字母：passthrough 拼音原样上屏、字母交给应用（缺省，与以前一致）/ compose 收进组句
 # 缓冲区参与匹配，这样 Cpan 与 cpan 一样能出「C盘」。英文模式与英文直输段（no-Way）不受影响
 shift_letter = "passthrough"
+# `/` 符号引导模式下同步展示动态日期与时间候选（缺省开）
+slash_dynamic_time = true
+# 字母引导快捷输入：双拼/全拼下用 `v` 开头运行表达式、时间与简拼扩展（缺省开）
+letter_guide_runv = true
+# 符号引导键：默认 "/"，空串或关闭聚拢键冲突时在设置页调整
+symbol_guide_key = "/"
+# 造词引导键：组句中敲入启动显式造词（缺省 "`"）
+word_making_key = "`"
 # Windows 中文组句中的小键盘数字：select 选择候选（缺省）/ direct 直接输入数字；主键盘数字不受影响
 numpad_digit = "select"
 # 内置英文模式：开着时单击切换键（[shortcut] switch_mode）或 Caps Lock 亮着进英文模式
@@ -403,6 +422,11 @@ english_full_width_punctuation = false
 # 中文与日文模式一份（Windows 与 Android 缺省开；macOS 缺省关，打开时要在系统设置里允许辅助功能），英文模式一份（缺省关：代码编辑器自己会补）
 # pair_punctuation = true
 english_pair_punctuation = false
+# 禁用的成对符号与自定义成对符号（如 "[]"、"{}"）
+pair_disabled = []
+pair_custom = []
+# 导入的 Rime 全角/半角标点符号映射（由「导入 Rime 标点符号」或手动编辑写入）
+rime_punctuation = ""
 # 中文标点开着也保持半角的符号，几个连写；比如写 "`" 让 ` 键出反引号而不是间隔号 ·。缺省空
 half_width_symbols = ""
 # 组句中敲会转全角的标点（, . ? ! 等，翻页键除外）先把高亮候选上屏、再补该标点（nihao, 一气打完「你好，」）；
@@ -415,7 +439,7 @@ phrase_aux_enabled = false
 # 辅码触发键：引导键模式下拼音打完之后敲它进辅码态，之后敲的字母按码表缩小候选范围；缺省是分号
 # 单个可见字符，字母、数字与翻页键不能当触发键；微软 / 搜狗双拼里分号先当 ing 的韵母键
 aux_code_key = ";"
-# 直接辅码聚拢键：双拼直接辅码下 4 码后敲它将前 4 码锁定为「2 码双拼 + 2 码辅码」单字；缺省是斜杠 /
+# 直接辅码聚拢键：双拼直接辅码下 4 码后敲它将前 4 码锁定为「2 码双拼 + 2 码辅码」单字；缺省是斜杠 /（设为空串或 "off" 可关闭；与 symbol_guide_key = "/" 冲突时以实际需要选择关闭或更换）
 aux_code_gather_key = "/"
 # 连续输入间隔符后候选单字优先策略：aux_and_trailing（缺省）/ always / off
 delimiter_single_char_first = "aux_and_trailing"
@@ -512,6 +536,20 @@ commit_raw = "enter"
 # 组句时直接选当前页第 2 / 第 3 个候选的符号键（常见 ";" 与 "'"，也可用 "," 等单符号），空串关闭（缺省）
 select_second = ""
 select_third = ""
+# 手动排序（Super Sequence）：前移、后移、恢复默认、置顶，空串禁用
+sequence_forward = "ctrl+j"
+sequence_backward = "ctrl+k"
+sequence_reset = "ctrl+l"
+sequence_pin = "ctrl+p"
+# 字集过滤（大字集 / 小字集切换）与一键轮切输入方案
+charset_filter = "ctrl+g"
+switch_scheme = "ctrl+shift+h"
+# 组句态左右 Shift 独立选第 2 / 第 3 候选（缺省关）
+shift_quick_select = false
+# 显式造词、顶功 42顶/3定 热切换、精确删除个人形码词快捷键
+commit_make_word = "shift+space"
+toggle_ding_mode = "ctrl+shift+d"
+delete_user_code_word = "ctrl+shift+s"
 "#,
     template_shortcut_keys!(),
     r#"
@@ -542,6 +580,19 @@ rules = ""
 enabled = false
 rules = ""
 
+[super_abbreviation_rules]
+# Rime 超级简拼规则（erase/ 释放叹词独占 + abbrev/ 派生声母与零声母简码；支持 Rime 导入自动合并）。
+enabled = true
+rules = """
+erase/^hm$/
+erase/^m$/
+erase/^n$/
+erase/^ng$/
+abbrev/^([a-z]).+$/$1/
+abbrev/^([zcs]h).+$/$1/
+abbrev/^([qwrtypsdfghjklzxcbnm]).+$/$1/
+abbrev/^([aoe])([ioun])$/$1/"""
+
 "#,
     template_apps!(),
     r#"
@@ -555,9 +606,9 @@ disabled = []
 
 [aux_code]
 # 辅码总开关：false 时整条辅码线关（; 完全保持原生行为，候选也不挂码）；
-# true 且有可用码表（随包或 codes/ 下有 .qj）才生效
+# true 且有可用码表（随包或 codes/ 下有 .ym/.qj）才生效
 enabled = false
-# 辅码码表：放在配置同目录 codes/ 下的 .qj 文件都会加载，这里列出要关掉的（文件名，不含扩展名）
+# 辅码码表：放在配置同目录 codes/ 下的 .ym/.qj 文件都会加载，这里列出要关掉的（文件名，不含扩展名）
 # 随包的笔画表也可以在这里关掉；码表由「辅码」设置页导入，或放好文件后在这里管
 disabled = []
 
@@ -579,8 +630,8 @@ max_context_chars = 32
 next_marks_per_page = 1
 # 是否标记被本地模型重排置顶的候选
 mark_reranked = false
-# 触发本地模型重排的节奏：keystroke 逐键重排（缺省）/ pause 停顿后重排 / hybrid 混合触发
-trigger_mode = "keystroke"
+# 触发本地模型重排的节奏：keystroke 逐键重排 / pause 停顿后重排 / hybrid 混合触发（缺省）
+trigger_mode = "hybrid"
 # 停顿触发等待时间（毫秒）
 pause_delay_ms = 180
 # 等待后台模型结果的最长超时时间（毫秒）
@@ -591,6 +642,15 @@ threads = 0
 device = "cpu"
 # 静态三元语言模型策略：auto 自动（full → lite → off）/ full / lite / off
 static_lm = "auto"
+# L1 静态语言模型置信度短路门控阈值（0.0 关闭；默认 3.5）
+confidence_gate = 3.5
+# Rime / 万象 .gram（Octagram）语法模型目录（空串时自动探测 user/models）
+octagram_dir = ""
+# 本地 Ollama / llama-server 集成配置
+ollama_enabled = false
+ollama_dir = ""
+ollama_model = "qwen3:0.6b"
+ollama_host = "http://127.0.0.1:11434"
 
 [predict]
 # 联想、翻译和本机环回连接是独立授权。私密输入绝不发送。
@@ -660,6 +720,8 @@ custom_mirror_url = ""
 proxy = "system"
 # 断点续传（服务端支持 Accept-Ranges: bytes 或 206 Partial Content 时生效）
 resume_enabled = true
+# 要求可选模型来自已签名版本索引；兼容未签名历史镜像时可设 false
+require_signed_models = false
 # 单分片失败重试次数
 max_retries = 3
 # 连接超时与读取超时（秒）
@@ -679,15 +741,25 @@ interval_minutes = 30
 [super_comment]
 # 万象风格候选来源标记与个人词优先排序
 enabled = true
-# 标记显示位置：suffix 词尾（缺省）/ prefix 词前 / comment 注释区
+# 标记显示位置：suffix 词尾（缺省）/ prefix 词前 / comment 注释区 / superscript 上标 / subscript 下标
 marker_position = "suffix"
+# 来源标记字号缩放比例（0.40–1.00，默认 0.65）与不透明度（0.20–1.00，默认 0.75）
+marker_scale = 0.65
+marker_opacity = 0.75
 # 个人词优先级：top 置前（缺省）/ boost 仅加权 / normal 不特别提升
 user_word_priority = "top"
 # 各类来源的标记文本（空串不显示）
+shortcode_marker = "📌"
 user_phrase_marker = "★"
 user_dict_marker = "◈"
+system_word_marker = "∞"
+ai_word_marker = "☁"
 custom_phrase_marker = ""
 sentence_marker = ""
+# 动态学习注释维度开关：按需显示带调拼音、辅码提示与拆字结构
+show_tone_pinyin = false
+show_aux_hint = false
+show_chaizi = false
 
 [super_tips]
 # 超级 Tips 独立提示与快捷上屏
@@ -755,10 +827,12 @@ impl Config {
     }
 
     pub fn apply_shortcodes(&self, engine: &mut yima_core::Engine, user_root: &Path) {
+        let scope = self.shortcode_scope();
+        engine.set_scheme_scope(&scope);
         engine.set_shortcode_priority(self.shortcode_pinned());
         engine.set_shortcodes(yima_core::ShortcodeTable::for_scheme(
             &user_root.join("schemes"),
-            &self.shortcode_scope(),
+            &scope,
         ));
     }
 

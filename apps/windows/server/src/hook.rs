@@ -95,6 +95,7 @@ pub struct HookShortcuts {
     pub shift_quick_select: bool,
     pub switch_scheme: Option<KeyCombo>,
     pub toggle_traditional: Option<KeyCombo>,
+    pub toggle_punctuation: Option<KeyCombo>,
     pub translate_panel: KeyCombo,
     pub single_chars: Option<KeyCombo>,
     pub next_word: Option<KeyCombo>,
@@ -104,6 +105,7 @@ pub struct HookShortcuts {
     pub sequence_reset: Option<KeyCombo>,
     pub sequence_pin: Option<KeyCombo>,
     pub commit_make_word: Option<KeyCombo>,
+    pub delete_user_code_word: Option<KeyCombo>,
     pub toggle_ding_mode: Option<KeyCombo>,
     pub toggle_tips: Option<KeyCombo>,
     pub pronounce: Option<KeyCombo>,
@@ -135,6 +137,7 @@ impl HookShortcuts {
             shift_quick_select: config.shift_quick_select,
             switch_scheme: config.switch_scheme,
             toggle_traditional: config.toggle_traditional,
+            toggle_punctuation: config.toggle_punctuation,
             translate_panel: config.translate_panel,
             single_chars: config.single_chars,
             next_word: config.next_word,
@@ -144,6 +147,7 @@ impl HookShortcuts {
             sequence_reset: config.sequence_reset,
             sequence_pin: config.sequence_pin,
             commit_make_word: config.commit_make_word,
+            delete_user_code_word: config.delete_user_code_word,
             toggle_ding_mode: None,
             toggle_tips: config.super_tips.toggle_shortcut,
             pronounce: config.pronounce,
@@ -306,10 +310,14 @@ pub(crate) fn should_forward_to_router(
         return false;
     }
     if modifiers.has_command_key() {
-        let global_hit = [shortcuts.switch_scheme, shortcuts.toggle_traditional]
-            .into_iter()
-            .flatten()
-            .any(|combo| combo_matches(combo, vk, modifiers))
+        let global_hit = [
+            shortcuts.switch_scheme,
+            shortcuts.toggle_traditional,
+            shortcuts.toggle_punctuation,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|combo| combo_matches(combo, vk, modifiers))
             || (!modifiers.english_mode
                 && shortcuts
                     .toggle_ding_mode
@@ -335,6 +343,7 @@ pub(crate) fn should_forward_to_router(
             shortcuts.sequence_reset,
             shortcuts.sequence_pin,
             shortcuts.commit_make_word,
+            shortcuts.delete_user_code_word,
             shortcuts.toggle_tips,
             shortcuts.pronounce,
             shortcuts.predict,
@@ -1247,6 +1256,32 @@ mod tests {
         ));
         assert!(!should_forward_to_router(
             0x44, en, false, 0, false, &shortcuts
+        ));
+    }
+
+    #[test]
+    fn routes_toggle_punctuation_and_delete_user_code_word() {
+        let ctrl = KeyModifiers {
+            ctrl: true,
+            ..Default::default()
+        };
+        let ctrl_shift = KeyModifiers {
+            ctrl: true,
+            shift: true,
+            ..Default::default()
+        };
+        let mut custom = yima_platform::Config::default();
+        custom.shortcut.toggle_punctuation = Some("ctrl+.".parse().unwrap());
+        custom.shortcut.delete_user_code_word = Some(KeyCombo::DELETE_USER_CODE_WORD_DEFAULT);
+        let shortcuts = HookShortcuts::from_config(&RouterConfig::from(&custom));
+        assert!(should_forward_to_router(
+            0xBE, ctrl, false, 0, false, &shortcuts
+        ));
+        assert!(should_forward_to_router(
+            0x53, ctrl_shift, true, 0, false, &shortcuts
+        ));
+        assert!(!should_forward_to_router(
+            0x53, ctrl_shift, false, 0, false, &shortcuts
         ));
     }
 }

@@ -97,7 +97,7 @@ impl CpuForward {
         Ok(())
     }
 
-    /// 跑编码器全部层（支持全序列单遍顺带录前缀 KV、或命中前缀缓存仅算后缀）。
+    /// 跑编码器全部层（支持全序列单遍顺带录前缀 KV、或命中前缀缓存仅算后缀；层间检查取消信号）。
     #[allow(clippy::too_many_arguments)]
     pub(super) fn run_encoder(
         &self,
@@ -108,7 +108,7 @@ impl CpuForward {
         prefix_len: usize,
         record_prefix: Option<(usize, &mut KvLayers)>,
         state: &mut CpuState,
-    ) {
+    ) -> Result<(), NeuralError> {
         let w = self.width;
         let inter = self.intermediate;
         let heads = self.heads;
@@ -132,6 +132,9 @@ impl CpuForward {
         }
 
         for (layer_idx, layer) in self.layers.iter().enumerate() {
+            if yima_core::sentence::inference_cancelled() {
+                return Err(NeuralError::Cancelled);
+            }
             let h_in: &[f32] = match &layer.attn_norm {
                 Some(norm_w) => {
                     layer_norm_rows(&state.x, len, w, norm_w, None, self.eps, &mut state.norm);
@@ -247,5 +250,6 @@ impl CpuForward {
             &mut state.norm,
         );
         state.x[..len * w].copy_from_slice(&state.norm[..len * w]);
+        Ok(())
     }
 }

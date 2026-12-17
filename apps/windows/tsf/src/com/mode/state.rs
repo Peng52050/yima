@@ -31,8 +31,37 @@ pub(crate) struct ModeState {
     /// 上次看到的任务栏深浅（`true` 浅色），还没看过是 `None`；变了要让系统重取图标，见 [`Self::follow_taskbar_theme`]。
     light_taskbar: Cell<Option<bool>>,
 
-    /// 系统登记进来的语言栏更新回调；由 [`super::ModeButton`] 的 `ITfSource` 登记 / 撤销。
-    pub(super) sink: RefCell<Option<ITfLangBarItemSink>>,
+    /// 系统登记进来的语言栏更新回调列表；由 [`super::ModeButton`] 的 `ITfSource` 按 cookie 登记 / 撤销。
+    sinks: RefCell<SinkList<ITfLangBarItemSink>>,
+}
+
+struct SinkList<T> {
+    items: Vec<(u32, T)>,
+    next_cookie: u32,
+}
+
+impl<T> SinkList<T> {
+    const fn new() -> Self {
+        Self {
+            items: Vec::new(),
+            next_cookie: 0,
+        }
+    }
+    fn insert(&mut self, item: T) -> u32 {
+        self.next_cookie = self.next_cookie.wrapping_add(1).max(1);
+        while self.items.iter().any(|(c, _)| *c == self.next_cookie) {
+            self.next_cookie = self.next_cookie.wrapping_add(1).max(1);
+        }
+        let cookie = self.next_cookie;
+        self.items.push((cookie, item));
+        cookie
+    }
+
+    fn remove(&mut self, cookie: u32) -> bool {
+        let before = self.items.len();
+        self.items.retain(|(c, _)| *c != cookie);
+        self.items.len() != before
+    }
 }
 
 impl ModeState {
@@ -45,7 +74,7 @@ impl ModeState {
             switch_keys: Cell::new(SwitchKeys::default()),
             third: Cell::new(ThirdInputMethod::Off),
             light_taskbar: Cell::new(None),
-            sink: RefCell::new(None),
+            sinks: RefCell::new(SinkList::new()),
         })
     }
 
@@ -154,9 +183,24 @@ impl ModeState {
         }
     }
 
-    /// 通知系统重取图标 / 文字。
+    pub(super) fn advise_sink(&self, sink: ITfLangBarItemSink) -> u32 {
+        self.sinks.borrow_mut().insert(sink)
+    }
+
+    pub(super) fn unadvise_sink(&self, cookie: u32) {
+        self.sinks.borrow_mut().remove(cookie);
+    }
+
+    /// 通知系统重取图标 / 文字（先快照再回调，防止宿主流式重入 `UnadviseSink` 引起借用冲突）。
     pub(crate) fn notify(&self) {
-        if let Some(sink) = self.sink.borrow().as_ref() {
+        let sinks: Vec<ITfLangBarItemSink> = self
+            .sinks
+            .borrow()
+            .items
+            .iter()
+            .map(|(_, sink)| sink.clone())
+            .collect();
+        for sink in sinks {
             let _ = unsafe { sink.OnUpdate(TF_LBI_ICON | TF_LBI_STATUS) };
         }
     }
@@ -181,5 +225,16 @@ mod tests {
 
         state.set_settings(true, control, ThirdInputMethod::Vietnamese);
         assert!(state.tap_keys().shift && state.tap_keys().control);
+    }
+
+    #[test]
+    fn sink_list_allocates_distinct_cookies_and_removes_by_cookie() {
+        let mut list = super::SinkList::new();
+        let c1 = list.insert("msctf");
+        let c2 = list.insert("text_input_host");
+        assert_ne!(c1, c2);
+        assert!(list.remove(c1));
+        assert!(!list.remove(c1));
+        assert_eq!(list.items, vec![(c2, "text_input_host")]);
     }
 }

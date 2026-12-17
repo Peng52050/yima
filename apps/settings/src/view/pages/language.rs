@@ -6,7 +6,7 @@ use bamboo_slip::{
 };
 use yima_platform::{DEFAULT_ENGLISH_CANDIDATES_ON, ShiftLetter, SwitchKey, ThirdInputMethod};
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_args};
 use crate::message::{FieldId, Message, Popup};
 use crate::shortcut::Shortcut;
 use crate::support::{Feature, Platform};
@@ -87,21 +87,6 @@ pub fn language(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
         }),
     )?);
     if windows_symbols {
-        let import = Button::new(tr("input.symbol_import")).build(
-            ui,
-            theme,
-            "import-symbols",
-            Message::ImportSymbols,
-        )?;
-        out.push(with_notice(
-            ui,
-            page,
-            SettingRow::new(tr("language.symbols_import_title"))
-                .detail(tr("language.symbols_import_help"))
-                .stacked()
-                .control(import),
-            "symbol_guide",
-        )?);
         out.push(section_title(ui, theme, tr("language.symbols_direct"))?);
     }
 
@@ -156,7 +141,7 @@ pub fn language(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
             false,
         )?;
         rows.push(branch(ui, page, "pair", pair, |ui| {
-            Ok(vec![toggle_info(
+            let mut sub = vec![toggle_info(
                 ui,
                 page,
                 tr("language.english_pair_punctuation"),
@@ -164,7 +149,37 @@ pub fn language(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
                 ("general", "english_pair_punctuation"),
                 general.english_pair_punctuation,
                 !general.pair_punctuation,
-            )?])
+            )?];
+            for (fid, title, info, ph) in [
+                (
+                    FieldId::PairDisabled,
+                    tr("language.pair_disabled"),
+                    tr("language.pair_disabled_info"),
+                    "( [",
+                ),
+                (
+                    FieldId::PairCustom,
+                    tr("language.pair_custom"),
+                    tr("language.pair_custom_info"),
+                    "《|》 「|」",
+                ),
+            ] {
+                if let Some(edit) = page.settings.fields.get(&fid) {
+                    let input = TextField::new(edit)
+                        .placeholder(ph)
+                        .width(180.0)
+                        .build(
+                            ui,
+                            theme,
+                            ("field", fid),
+                            move |edit| Message::Edit(fid, edit),
+                            Some(Message::Commit(fid)),
+                            Some(Message::Cancel(fid)),
+                        )?;
+                    sub.push(SettingRow::new(title).info(info).control(input).build(ui, theme)?);
+                }
+            }
+            Ok(sub)
         })?);
         for row in punctuation_editor(ui, page, windows_symbols)? {
             rows.push(Branch::leaf(row));
@@ -186,6 +201,9 @@ pub fn language(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
         out.push(section_title(ui, theme, tr("language.symbols_guide"))?);
         let guide = symbol_guide_rows(ui, page)?;
         out.push(nested(ui, page, guide)?);
+        out.push(section_title(ui, theme, tr("language.semicolon_guide_title"))?);
+        let semicolon = semicolon_guide_rows(ui, page)?;
+        out.push(nested(ui, page, semicolon)?);
     }
 
     if Feature::StatusBar.here() {
@@ -237,13 +255,27 @@ fn punctuation_editor(
         "rime-punctuation-open",
         Message::OpenRimePunctuation,
     )?;
+    let clear_rime = crate::view::parts::actions::clear_button(
+        ui,
+        page,
+        crate::message::ClearTarget::RimePunctuation,
+    )?;
+    let rime_controls = ui.scene().node(
+        Style {
+            flex_direction: FlexDirection::Row,
+            gap: page.gap(8.0),
+            ..Style::default()
+        },
+        Visual::Group,
+        &[open, clear_rime],
+    )?;
     let mut content = vec![with_notice(
         ui,
         page,
         SettingRow::new(tr("language.rime_heading"))
             .detail(tr("language.rime_info"))
             .stacked()
-            .control(open),
+            .control(rime_controls),
         "rime-punctuation",
     )?];
     if let Some(edit) = &page.settings.rime_punctuation_editor {
@@ -318,6 +350,21 @@ fn symbol_guide_rows(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<Branch>, R
     )?;
     let scope = page.settings.config.shortcode_scope();
     let scheme_help = crate::i18n::tr_args("language.symbols_scheme_help", &[("scope", &scope)]);
+    let global_import = Button::new(tr("input.symbol_import")).build(
+        ui,
+        theme,
+        "import-symbols",
+        Message::ImportSymbols,
+    )?;
+    let global_row = with_notice(
+        ui,
+        page,
+        SettingRow::new(tr("language.symbols_import_title"))
+            .detail(tr("language.symbols_import_help"))
+            .stacked()
+            .control(global_import),
+        "symbol_guide",
+    )?;
     let scheme_row = with_notice(
         ui,
         page,
@@ -339,16 +386,53 @@ fn symbol_guide_rows(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<Branch>, R
         "restore-symbols",
         Message::RestoreSymbols,
     )?;
-    Ok(vec![
+    let clear_symbols = crate::view::parts::actions::clear_button(
+        ui,
+        page,
+        crate::message::ClearTarget::SymbolGuide,
+    )?;
+    let mut symbol_children = vec![
         Branch::leaf(toggle),
+        Branch::leaf(global_row),
         Branch::leaf(scheme_row),
-        Branch::leaf(super::shortcuts::recorder(
+    ];
+    if let Some(schemes) = crate::system::paths::user_dir().map(|d| d.join("schemes")) {
+        let status = yima_core::symbol_guide_status(&schemes, &scope);
+        let source_text = if let Some(path) = status.scheme_path.as_ref().or(status.active_path.as_ref()) {
+            let p = path.display().to_string();
+            tr_args(
+                "language.symbols_source_path",
+                &[("path", &p), ("count", &status.entry_count)],
+            )
+        } else {
+            tr_args(
+                "language.symbols_source_builtin",
+                &[("count", &status.entry_count)],
+            )
+        };
+        symbol_children.push(Branch::leaf(bamboo_slip::paragraph(
             ui,
-            page,
-            Shortcut::SymbolGuideKey,
-            Some(tr("language.symbols_guide_key_info")),
-            !sym_on,
-        )?),
+            theme,
+            &source_text,
+            Some(theme.colors.secondary),
+        )?));
+    }
+    symbol_children.push(Branch::leaf(super::shortcuts::recorder(
+        ui,
+        page,
+        Shortcut::SymbolGuideKey,
+        Some(tr("language.symbols_guide_key_info")),
+        !sym_on,
+    )?));
+    if let Some(conflict_key) = yima_platform::gather_symbol_guide_conflict(&page.settings.config) {
+        symbol_children.push(Branch::leaf(bamboo_slip::paragraph(
+            ui,
+            theme,
+            &tr_args("input.gather_symbol_conflict", &[("key", &conflict_key)]),
+            Some(theme.colors.accent),
+        )?));
+    }
+    symbol_children.extend([
         Branch::leaf(
             SettingRow::new(tr("input.symbol_check"))
                 .info(tr("input.symbol_check_info"))
@@ -361,7 +445,122 @@ fn symbol_guide_rows(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<Branch>, R
                 .control(restore)
                 .build(ui, theme)?,
         ),
-    ])
+        Branch::leaf(
+            SettingRow::new(tr("language.symbols_clear"))
+                .control(clear_symbols)
+                .build(ui, theme)?,
+        ),
+    ]);
+    Ok(symbol_children)
+}
+
+fn semicolon_guide_rows(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<Branch>, RenderError> {
+    let theme = &page.theme;
+    let scope = page.settings.config.shortcode_scope();
+    let status = crate::system::paths::user_dir()
+        .map(|d| yima_core::semicolon_status(&d.join("schemes"), &scope));
+    let (global_count, scheme_count, merged_count, has_global_bak, has_scheme_bak) =
+        status.as_ref().map_or((0, 0, 0, false, false), |s| {
+            (
+                s.global_count,
+                s.scheme_count,
+                s.merged_count,
+                s.has_global_backup,
+                s.has_scheme_backup,
+            )
+        });
+    let summary = tr_args(
+        "language.semicolon_status",
+        &[
+            ("global", &global_count),
+            ("scope", &scope),
+            ("scheme", &scheme_count),
+            ("merged", &merged_count),
+        ],
+    );
+    let import_global = Button::new(tr("language.semicolon_import_global")).build(
+        ui,
+        theme,
+        "import-semicolon-global",
+        Message::ImportSemicolon { global: true },
+    )?;
+    let import_scheme = Button::new(tr("language.semicolon_import_scheme")).build(
+        ui,
+        theme,
+        "import-semicolon-scheme",
+        Message::ImportSemicolon { global: false },
+    )?;
+    let mut actions = vec![import_global, import_scheme];
+    if has_global_bak {
+        actions.push(Button::new(tr("language.semicolon_restore_global")).build(
+            ui,
+            theme,
+            "restore-semicolon-global",
+            Message::RestoreSemicolon { global: true },
+        )?);
+    }
+    if has_scheme_bak {
+        actions.push(Button::new(tr("language.semicolon_restore_scheme")).build(
+            ui,
+            theme,
+            "restore-semicolon-scheme",
+            Message::RestoreSemicolon { global: false },
+        )?);
+    }
+    let controls = ui.scene().node(
+        Style {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: bamboo_slip::taffy::FlexWrap::Wrap,
+            gap: page.gap(8.0),
+            ..Style::default()
+        },
+        Visual::Group,
+        &actions,
+    )?;
+    let mut rows = vec![Branch::leaf(with_notice(
+        ui,
+        page,
+        SettingRow::new(tr("language.semicolon_guide_title"))
+            .detail(&format!("{}\n{summary}", tr("language.semicolon_guide_info")))
+            .stacked()
+            .control(controls),
+        "semicolon-guide",
+    )?)];
+    if let Some((_, _, count)) = &page.settings.semicolon_split_shortcodes {
+        let split_btn =
+            Button::new(&tr_args("language.semicolon_split_shortcodes", &[("n", count)])).build(
+                ui,
+                theme,
+                "import-semicolon-split-shortcodes",
+                Message::ImportSemicolonShortcodesSplit,
+            )?;
+        rows.push(Branch::leaf(
+            SettingRow::new(tr("shortcodes.title"))
+                .control(split_btn)
+                .build(ui, theme)?,
+        ));
+    }
+    let clear_global = crate::view::parts::actions::clear_button(
+        ui,
+        page,
+        crate::message::ClearTarget::SemicolonGlobal,
+    )?;
+    let clear_scheme = crate::view::parts::actions::clear_button(
+        ui,
+        page,
+        crate::message::ClearTarget::SemicolonScheme,
+    )?;
+    rows.push(Branch::leaf(
+        SettingRow::new(tr("language.semicolon_clear_global"))
+            .control(clear_global)
+            .build(ui, theme)?,
+    ));
+    rows.push(Branch::leaf(
+        SettingRow::new(tr("language.semicolon_clear_scheme"))
+            .control(clear_scheme)
+            .build(ui, theme)?,
+    ));
+    Ok(rows)
 }
 
 /// 「英文模式」开关下面的细项：切换键、默认英文与按应用记、英文模式也给候选（下面挂「只在写字的应用里给」）。

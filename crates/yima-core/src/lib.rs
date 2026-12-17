@@ -56,8 +56,9 @@ pub use code_scheme::{
 pub use composition::Composition;
 pub use contacts::{Contact, ContactBook};
 pub use correction::{
-    Correction, MAX_EXPANDED_SPELLING_RULES, RimeDerivations, RimeRuleError, RimeRuleIssue,
-    RimeRuleWarning, SpellingRule, compile_rime_derivations, compile_rime_tolerant_derivations,
+    Correction, DEFAULT_RIME_SUPER_ABBREV_RULES, MAX_EXPANDED_SPELLING_RULES, RimeDerivations,
+    RimeRuleError, RimeRuleIssue, RimeRuleWarning, SpellingRule, SuperAbbrevProfile,
+    compile_rime_derivations, compile_rime_super_abbrev, compile_rime_tolerant_derivations,
     validate_spelling_rules,
 };
 pub use email::{EmailCompletion, email_completions};
@@ -74,15 +75,21 @@ pub use engine::{
     NoTranslator, NoUsageMeter, NoVocabularyTracker, Prediction, PredictionKind, PredictionPolicy,
     PredictionRequest, Predictor, PreparedSymbolGuide, QUESTION_PREFIX, Query,
     RESCORE_CONTEXT_CHARS, RawPreedit, ReverseCategory, ReverseSettings, ReverseTable,
-    SYMBOLS_BIN_FILE, SYMBOLS_SHARED_DIR, SequenceAction, SharedPunctuationWatcher,
+    SYMBOLS_BIN_FILE, SEMICOLON_PHRASE_FILE, SYMBOLS_SHARED_DIR, SemicolonSplitPreview,
+    SemicolonStatus, SequenceAction, SharedPunctuationWatcher,
     SharedSymbolRecompiler, ShortcodeColumns, ShortcodeStamp, ShortcodeTable,
     ShortcodeUndoGeneration, SurroundingText, SymbolFileIssue, SymbolFileIssueKind,
-    SymbolFileSnapshot, TIPS_BIN_FILE, Timings, TipsTable, Translator, Usage, UsageMeter,
-    UsageSummary, UserWordCodeRule, VocabularySummary, VocabularyTracker, Wake, book_scale,
-    compile_reverse_to_bin, compile_symbols_to_bin, compile_tips_to_bin, export_words_with_codes,
-    import_scheme_symbols, import_shared_symbols, is_valid_aux_code_key, load_or_compile_reverse,
-    restore_symbols_backup, scheme_symbol_directory, symbol_file_issues, symbol_file_snapshot,
-    symbol_files_for_scheme, symbol_shortcut_conflicts,
+    SymbolFileSnapshot, SymbolGuideStatus, TIPS_BIN_FILE, Timings, TipsTable, Translator, Usage,
+    UsageMeter, UsageSummary, UserWordCodeRule, VocabularySummary, VocabularyTracker, Wake,
+    append_user_word_yaml, book_scale, clear_semicolon_phrases, compile_reverse_to_bin,
+    compile_symbols_to_bin, compile_tips_to_bin, export_words_with_codes, import_scheme_symbols,
+    import_semicolon_phrases, import_shared_symbols, is_user_words_yaml_name,
+    is_valid_aux_code_key, load_or_compile_reverse, load_user_code_words_yaml,
+    remove_user_code_word_yaml, remove_user_word_yaml, restore_semicolon_phrases,
+    restore_symbols_backup, scheme_from_user_words_yaml_name, scheme_symbol_directory,
+    semicolon_file_snapshot, semicolon_status, split_semicolon_and_shortcodes, symbol_file_issues,
+    symbol_file_snapshot, symbol_files_for_scheme, symbol_guide_status, symbol_shortcut_conflicts,
+    user_words_yaml_path,
 };
 pub use fuzzy::{CustomRule, FuzzyRules};
 pub use history::{DEFAULT_FRESH_SECONDS, InputHistory};

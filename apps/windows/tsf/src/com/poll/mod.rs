@@ -12,14 +12,14 @@ use std::mem::ManuallyDrop;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
-use windows::Win32::Foundation::{E_FAIL, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetClassNameW, GetForegroundWindow,
     GetWindowThreadProcessId, HWND_MESSAGE, KillTimer, SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE,
     WM_TIMER, WNDCLASSEXW,
 };
-use windows::core::{Error, PCWSTR, Result, w};
+use windows::core::{PCWSTR, Result, w};
 
 use yima_ipc::protocol::Frame;
 
@@ -50,10 +50,11 @@ thread_local! {
 /// 承载轮询定时器的隐藏消息窗口；`Drop` 里停表、销毁窗口、注销上下文。
 pub(crate) struct PollTimer {
     hwnd: HWND,
+    active: Cell<bool>,
 }
 
 impl PollTimer {
-    /// 失败返回 `Err`，调用方降级为只在按键时收云结果。
+    /// 失败返回 `Err`，调用方降级为只在按键时收云结果；初始空闲时不启动 80ms 定时器。
     pub(crate) fn new(engine: SharedClient, shared: Rc<Shared>, client_id: u32) -> Result<Self> {
         CLASS.ensure(|| WNDCLASSEXW {
             lpfnWndProc: Some(wndproc),
@@ -77,10 +78,10 @@ impl PollTimer {
                 None,
             )?
         };
-        let timer = Self { hwnd };
-        if unsafe { SetTimer(Some(hwnd), TIMER_ID, INTERVAL_MS, None) } == 0 {
-            return Err(Error::from(E_FAIL));
-        }
+        let timer = Self {
+            hwnd,
+            active: Cell::new(false),
+        };
         TIMERS.with(|timers| {
             timers.borrow_mut().insert(
                 hwnd.0 as isize,
@@ -93,6 +94,23 @@ impl PollTimer {
             )
         });
         Ok(timer)
+    }
+
+    /// 仅在组句/翻译/待定 Shift 时启用 80ms 定时器，空闲即 `KillTimer` 避免全系统 12.5 Hz 空转唤醒。
+    pub(crate) fn sync_active(&self, active: bool) {
+        if self.active.get() == active {
+            return;
+        }
+        if active {
+            if unsafe { SetTimer(Some(self.hwnd), TIMER_ID, INTERVAL_MS, None) } != 0 {
+                self.active.set(true);
+            }
+        } else {
+            unsafe {
+                let _ = KillTimer(Some(self.hwnd), TIMER_ID);
+            }
+            self.active.set(false);
+        }
     }
 }
 
@@ -130,6 +148,7 @@ fn poll_once(context: &PollContext) {
             super::service::on_theme_tick();
             sync_mode(context);
         }
+        super::service::on_composing_keys_changed();
         return;
     }
     let Ok(mut guard) = context.engine.try_borrow_mut() else {
@@ -138,7 +157,10 @@ fn poll_once(context: &PollContext) {
     let Some(client) = guard.as_mut() else {
         return;
     };
-    match client.poll() {
+    let prev_timeout = client.stream().set_io_timeout_ms(30);
+    let reply = client.poll();
+    client.stream().set_io_timeout_ms(prev_timeout);
+    match reply {
         Ok((frame, Some(commit))) => {
             drop(guard);
             commit_clicked(context, &frame, commit);
@@ -277,7 +299,10 @@ fn sync_mode(context: &PollContext) {
         super::service::on_reconnect_tick();
         return;
     };
-    let reply = match client.sync_mode() {
+    let prev_timeout = client.stream().set_io_timeout_ms(30);
+    let res = client.sync_mode();
+    client.stream().set_io_timeout_ms(prev_timeout);
+    let reply = match res {
         Ok(reply) => reply,
         Err(error) => {
             log(&format!("同步中英模式失败，断开，下一键重连: {error}"));

@@ -10,6 +10,7 @@ pub(crate) use cpu_fast::{BeamTopK, FastBeamSession};
 #[cfg(feature = "zhiyi")]
 pub(crate) use cpu_fast::{axpy_f32, dot_f32, gelu_erf_inplace};
 pub use prefix_cache::PrefixCache;
+pub use threads::{release_inference_pool, set_inference_threads};
 #[cfg(feature = "zhiyi")]
 pub(crate) use threads::install as run_in_pool;
 

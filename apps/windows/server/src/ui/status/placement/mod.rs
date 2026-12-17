@@ -94,6 +94,10 @@ impl Placement {
         }
     }
 
+    pub(super) fn on_display_or_dpi_changed(&self) {
+        (self.events)(StatusEvent::RefreshDisplay);
+    }
+
     /// 单击：`client_x` 是客户区横坐标。
     pub(super) fn on_click(&self, client_x: i32) {
         let x = client_x - self.offset.get().0;

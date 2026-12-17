@@ -195,10 +195,7 @@ async fn download(
     std::fs::create_dir_all(&work)
         .map_err(|error| DownloadError::CantCreateDir(error.to_string()))?;
     let archive_path = work.join("archive.download");
-    let archive_file =
-        File::create(&archive_path).map_err(|error| DownloadError::CantWrite(error.to_string()))?;
-    let mut archive = BufWriter::with_capacity(IO_BUF_BYTES, archive_file);
-    let mut whole = Sha256::new();
+    let mut cached_parts = Vec::with_capacity(manifest.parts.len());
     let mut buf = vec![0u8; IO_BUF_BYTES];
     // 清单校验过：分块加起来就等于整包，直接用它，不再自己求和（那一步在 u64 上会溢出）
     let total = manifest.archive.bytes;
@@ -264,9 +261,17 @@ async fn download(
                 }
             }
         }
-        append_part_to_archive(&cached_part, part.bytes, &mut archive, &mut whole, &mut buf)?;
+        cached_parts.push((cached_part, part.bytes));
         done += part.bytes;
         shared.set(Stage::Downloading { done, total });
+    }
+    let archive_file =
+        File::create(&archive_path).map_err(|error| DownloadError::CantWrite(error.to_string()))?;
+    let mut archive = BufWriter::with_capacity(IO_BUF_BYTES, archive_file);
+    let mut whole = Sha256::new();
+    for (cached_part, expected_bytes) in cached_parts {
+        append_part_to_archive(&cached_part, expected_bytes, &mut archive, &mut whole, &mut buf)?;
+        let _ = std::fs::remove_file(&cached_part);
     }
     archive
         .flush()

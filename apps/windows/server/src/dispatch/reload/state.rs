@@ -37,6 +37,117 @@ pub(super) struct SymbolProbe {
     pub(super) guide: Option<yima_core::PreparedSymbolGuide>,
     pub(super) punctuation: Option<yima_core::punctuation::RimePunctuation>,
     pub(super) punctuation_watcher: yima_core::SharedPunctuationWatcher,
+    pub(super) semicolon_files: SymbolFiles,
+    pub(super) semicolon_changed: bool,
+}
+
+pub(super) struct SymbolWatchJob {
+    pub(super) dirs: DataDirs,
+    pub(super) previous: SymbolFiles,
+    pub(super) previous_semicolon: SymbolFiles,
+    pub(super) scope: String,
+    pub(super) recompiler: Arc<
+        Mutex<(
+            yima_core::SharedSymbolRecompiler,
+            yima_core::SharedSymbolRecompiler,
+        )>,
+    >,
+    pub(super) punctuation_watcher: yima_core::SharedPunctuationWatcher,
+    pub(super) reply: mpsc::SyncSender<SymbolProbe>,
+}
+
+/// 常驻后台符号监听线程：按需唤醒，避免每秒创建/销毁线程。
+#[derive(Default)]
+pub(super) struct SymbolWatchWorker {
+    sender: Option<mpsc::SyncSender<SymbolWatchJob>>,
+}
+
+impl SymbolWatchWorker {
+    pub(super) fn submit(&mut self, job: SymbolWatchJob) -> bool {
+        if let Some(tx) = &self.sender {
+            match tx.try_send(job) {
+                Ok(()) => return true,
+                Err(mpsc::TrySendError::Full(_)) => return false,
+                Err(mpsc::TrySendError::Disconnected(_)) => {
+                    self.sender = None;
+                    return false;
+                }
+            }
+        }
+        let (tx, rx) = mpsc::sync_channel::<SymbolWatchJob>(2);
+        let Ok(_) = std::thread::Builder::new()
+            .name("yima-symbol-watch".into())
+            .spawn(move || {
+                while let Ok(job) = rx.recv() {
+                    let Some(user) = &job.dirs.user else {
+                        continue;
+                    };
+                    let schemes = user.root().join("schemes");
+                    let mut punctuation_watcher = job.punctuation_watcher;
+                    let punctuation = punctuation_watcher.refresh(&schemes).unwrap_or_else(|error| {
+                        tracing::debug!(%error, "Punctuation file refresh failed; keeping the current rules");
+                        None
+                    });
+                    let (global, scoped) = {
+                        let mut pair = job
+                            .recompiler
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        (
+                            pair.0.refresh(&schemes),
+                            pair.1.refresh_for_scheme(&schemes, &job.scope),
+                        )
+                    };
+                    let refresh = [global, scoped]
+                        .into_iter()
+                        .try_fold(false, |any, result| result.map(|rebuilt| any || rebuilt));
+                    if refresh
+                        .as_ref()
+                        .is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock)
+                    {
+                        let _ = job.reply.send(SymbolProbe {
+                            files: job.previous,
+                            guide: None,
+                            punctuation,
+                            punctuation_watcher,
+                            semicolon_files: job.previous_semicolon,
+                            semicolon_changed: false,
+                        });
+                        continue;
+                    }
+                    let current = job.dirs.symbol_snapshot(&job.scope);
+                    let semicolon_current = job.dirs.semicolon_snapshot(&job.scope);
+                    let semicolon_changed = semicolon_current != job.previous_semicolon;
+                    let prepared = match refresh {
+                        Ok(rebuilt) if rebuilt || current != job.previous => {
+                            Some(yima_core::PreparedSymbolGuide::load_for_scheme(
+                                &schemes,
+                                &job.scope,
+                            ))
+                        }
+                        Ok(_) => None,
+                        Err(error) => {
+                            tracing::debug!(%error, "Shared symbol refresh failed; keeping the current table");
+                            None
+                        }
+                    };
+                    let _ = job.reply.send(SymbolProbe {
+                        files: current,
+                        guide: prepared,
+                        punctuation,
+                        punctuation_watcher,
+                        semicolon_files: semicolon_current,
+                        semicolon_changed,
+                    });
+                }
+            })
+        else {
+            return false;
+        };
+        let sent = tx.try_send(job).is_ok();
+        self.sender = Some(tx);
+        sent
+    }
 }
 
 impl DataDirs {
@@ -44,6 +155,14 @@ impl DataDirs {
     pub(super) fn symbol_snapshot(&self, scope: &str) -> SymbolFiles {
         let user = self.user.as_ref()?;
         Some(yima_core::symbol_files_for_scheme(
+            &user.root().join("schemes"),
+            scope,
+        ))
+    }
+
+    pub(super) fn semicolon_snapshot(&self, scope: &str) -> SymbolFiles {
+        let user = self.user.as_ref()?;
+        Some(yima_core::semicolon_file_snapshot(
             &user.root().join("schemes"),
             scope,
         ))
@@ -110,6 +229,7 @@ pub(crate) struct ConfigReload {
     pub(in crate::dispatch) dirs: DataDirs,
 
     pub(super) symbol_files: SymbolFiles,
+    pub(super) semicolon_files: SymbolFiles,
 
     /// 符号重编只在后台线程使用；跨轮询保留已判定的 YAML 内容。
     pub(super) symbol_recompiler: Arc<
@@ -120,6 +240,7 @@ pub(crate) struct ConfigReload {
     >,
 
     pub(super) symbol_probe: Option<mpsc::Receiver<SymbolProbe>>,
+    pub(super) symbol_worker: SymbolWatchWorker,
     pub(super) punctuation_watcher: yima_core::SharedPunctuationWatcher,
 
     /// 上次看到的形码词库快照：变了就按当前配置重装形码方案。
@@ -130,8 +251,11 @@ pub(crate) struct ConfigReload {
     pub(in crate::dispatch) scheme_sources: super::SchemeSources,
     pub(in crate::dispatch) applied_scheme_config: yima_platform::Config,
 
+    /// `user/schemes/` 下 Super Tips 文件摘要，未变时跳过重解析。
+    pub(super) tips_stamp: u64,
+
     /// 上次看到的 mtime。
-    pub(super) last_mtime: Option<SystemTime>,
+    pub(in crate::dispatch) last_mtime: Option<SystemTime>,
 
     /// 已应用的 `[predict]`。
     pub(super) applied_predict: PredictConfig,
@@ -141,6 +265,10 @@ pub(crate) struct ConfigReload {
 
     /// 已应用的 `[aux_code]`。
     pub(super) applied_aux_code: AuxCodeConfig,
+
+    /// 已应用的静态三元语言模型策略与 `.gram` 目录。
+    pub(super) applied_static_lm: String,
+    pub(super) applied_octagram_dir: String,
 
     /// 已应用的学习语言（`None` 为关）。
     pub(super) applied_language: Option<Language>,

@@ -23,12 +23,13 @@ mod view;
 pub use error::FormatError;
 pub use file::{Container, Writer};
 pub use layout::{
-    FLAG_KEYS_CANONICAL, FORMAT_VERSION, Header, Kind, MAGIC, MAGIC_LEGACY, Metadata, SectionEntry,
-    is_valid_magic,
+    FLAG_KEYS_CANONICAL, FLAG_UTF8_VALIDATED, FORMAT_VERSION, Header, Kind, MAGIC, MAGIC_LEGACY,
+    MAGIC_YIM, Metadata, SectionEntry, is_valid_magic,
 };
 pub use migration::{
     copy_owned_cache_to_stage, remove_replaced_owned_cache,
-    remove_replaced_owned_cache_with_section,
+    remove_replaced_owned_cache_with_section, upgrade_legacy_auto, upgrade_legacy_container,
+    upgrade_legacy_on_read,
 };
 pub use paths::find_compatible_file;
 pub use view::{Table, Text};

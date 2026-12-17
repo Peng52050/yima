@@ -431,6 +431,9 @@ pub fn validate_key_bindings(config: &Config, overlay: Option<&SchemeOverlay>) -
     if let Some(combo) = shortcut.switch_scheme {
         global_combos.push((KeyBinding::SwitchScheme, combo));
     }
+    if let Some(combo) = shortcut.toggle_ding_mode {
+        global_combos.push((KeyBinding::ToggleDingMode, combo));
+    }
     if shortcut.switch_mode.ctrl_alt_space {
         global_combos.push((
             KeyBinding::SwitchModeCtrlAltSpace,
@@ -476,7 +479,6 @@ pub fn validate_key_bindings(config: &Config, overlay: Option<&SchemeOverlay>) -
         (KeyBinding::SequencePin, shortcut.sequence_pin),
         (KeyBinding::CharsetFilter, shortcut.charset_filter),
         (KeyBinding::CommitMakeWord, shortcut.commit_make_word),
-        (KeyBinding::ToggleDingMode, shortcut.toggle_ding_mode),
         (
             KeyBinding::DeleteUserCodeWord,
             shortcut.delete_user_code_word,
@@ -633,11 +635,17 @@ pub fn validate_key_bindings(config: &Config, overlay: Option<&SchemeOverlay>) -
         None => {}
     }
     if config.aux_code.enabled && config.general.aux_code_mode() == AuxCodeMode::Direct {
-        let configured = overlay
-            .and_then(|o| o.aux_code_gather_key.as_deref())
-            .and_then(single_symbol_char);
-        let ch = configured.unwrap_or_else(|| config.general.aux_code_gather_key());
-        composing_chars.push((KeyBinding::AuxCodeGatherKey, ch, configured.is_some()));
+        let configured = match overlay.and_then(|o| o.aux_code_gather_key.as_deref()) {
+            Some(raw) if raw.trim().is_empty() => None,
+            Some(raw) => single_symbol_char(raw),
+            None => config.general.aux_code_gather_key(),
+        };
+        if let Some(ch) = configured {
+            let from_overlay = overlay
+                .and_then(|o| o.aux_code_gather_key.as_deref())
+                .is_some();
+            composing_chars.push((KeyBinding::AuxCodeGatherKey, ch, from_overlay));
+        }
     }
 
     if shortcut.commit_candidate == shortcut.commit_raw {
@@ -756,6 +764,16 @@ pub fn validate_key_bindings(config: &Config, overlay: Option<&SchemeOverlay>) -
     }
 
     conflicts
+}
+
+/// 当直辅「聚拢键」与「引导查符号」启用同一个按键（默认均为 `/`）时返回该键，供设置 UI 给出冲突提示。
+pub fn gather_symbol_guide_conflict(config: &Config) -> Option<char> {
+    if !config.aux_code.enabled || config.general.aux_code_mode() != AuxCodeMode::Direct {
+        return None;
+    }
+    let gather = config.general.aux_code_gather_key()?;
+    let symbol = config.general.symbol_guide_key()?;
+    (gather == symbol).then_some(gather)
 }
 
 #[cfg(test)]
@@ -1113,6 +1131,20 @@ mod tests {
         config.aux_code.enabled = true;
         config.general.aux_code_mode = "direct".to_owned();
         assert!(validate_key_bindings(&config, None).is_empty());
+
+        // Clear aux_code_gather_key ("") disables gather lock and releases `/` without conflict
+        let mut disabled_gather = config.clone();
+        disabled_gather.aux_code.enabled = true;
+        disabled_gather.general.aux_code_mode = "direct".to_owned();
+        disabled_gather.general.aux_code_gather_key = String::new();
+        assert_eq!(disabled_gather.general.aux_code_gather_key(), None);
+        assert_eq!(gather_symbol_guide_conflict(&disabled_gather), None);
+
+        // When both AuxCodeGatherKey and SymbolGuideKey are `/`, advisory conflict reports `/`
+        let mut slash_clash = disabled_gather;
+        slash_clash.general.aux_code_gather_key = "/".to_owned();
+        slash_clash.general.symbol_guide_key = "/".to_owned();
+        assert_eq!(gather_symbol_guide_conflict(&slash_clash), Some('/'));
 
         // SchemeOverlay introduces conflict when overriding select_second to '['
         let overlay = SchemeOverlay {

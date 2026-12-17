@@ -26,10 +26,11 @@ const LEGACY_ZHIYI_NGRAM_DIR: &str = "zhiyi-ngram";
 
 pub fn assemble(spec: &AssemblySpec) -> Result<Engine, ServerError> {
     let started = Instant::now();
+    let dict_path = yima_format::upgrade_legacy_auto(&spec.dict);
     let dictionary = if spec.require_binary_dictionary {
-        Dictionary::open_qj(&spec.dict)?
+        Dictionary::open_qj(&dict_path)?
     } else {
-        Dictionary::from_path(&spec.dict)?
+        Dictionary::from_path(&dict_path)?
     };
     let learner = match &spec.user {
         Some(user) => load_learner(&user.learning()),
@@ -43,9 +44,10 @@ pub fn assemble(spec: &AssemblySpec) -> Result<Engine, ServerError> {
     );
     let mut engine = Engine::new(dictionary).with_learner(Box::new(learner));
     if let Some((language, path)) = &spec.glossary {
+        let upgraded = yima_format::upgrade_legacy_auto(path);
         engine = engine.with_translator(Box::new(load_glossary(
             *language,
-            path,
+            &upgraded,
             spec.user.as_ref().map(UserDirs::learning).as_deref(),
         )?));
     }
@@ -87,101 +89,122 @@ pub fn assemble(spec: &AssemblySpec) -> Result<Engine, ServerError> {
     if let Some(glossary) = spec
         .english_glossary
         .as_deref()
+        .map(yima_format::upgrade_legacy_auto)
+        .as_deref()
         .and_then(load_english_glossary)
     {
         engine = engine.with_english_translator(Box::new(glossary));
     }
     if let Some(path) = &spec.english {
-        let words = WordList::from_path(path)?;
+        let upgraded = yima_format::upgrade_legacy_auto(path);
+        let words = WordList::from_path(&upgraded)?;
         tracing::info!(words = words.len(), "english word list loaded");
         engine = engine.with_english(words);
     }
     if let Some(path) = &spec.english_ipa {
-        engine.set_english_pronunciations(load_english_pronunciations(path));
+        let upgraded = yima_format::upgrade_legacy_auto(path);
+        engine.set_english_pronunciations(load_english_pronunciations(&upgraded));
     }
     if let Some(table) = load_emoji(&spec.emoji) {
         tracing::info!(words = table.len(), "emoji table loaded");
         engine = engine.with_emoji(table);
     }
-    let octagram = configured_octagram_dir(spec).and_then(|dir| {
-        match yima_lm::OctagramModel::open_dir(&dir) {
-            Ok(Some(model)) if model.can_score_runtime() => {
-                tracing::info!(
-                    path = %model.path().display(),
-                    format = model.format(),
-                    "octagram .gram language model loaded"
-                );
-                Some(Arc::new(model))
-            }
-            Ok(Some(model)) => {
-                tracing::warn!(
-                    format = model.format(),
-                    "Octagram scoring is unverified; keeping the existing model"
-                );
-                None
-            }
-            Ok(None) => None,
-            Err(error) => {
-                tracing::warn!(%error, dir = %dir.display(), "octagram .gram load failed");
-                None
-            }
-        }
-    });
-    if let Some(files) = &spec.language_model {
-        let mode = configured_static_lm(spec);
-        if let Some(model) = load_static_language_model(files, &mode) {
-            engine.set_phrase_model(Some(Arc::clone(&model) as _));
-            if let Some(oct) = octagram {
-                engine = engine.with_language_model(Box::new(
-                    yima_lm::CompositeLanguageModel::new(oct, model),
-                ));
-            } else {
-                engine = engine.with_language_model(Box::new(model));
-            }
-            if let Some(user) = &spec.user {
-                cleanup_legacy_zhiyi_ngram(&user.models());
-            }
-        } else if let Some(oct) = octagram {
-            engine = engine.with_language_model(Box::new(oct));
-        }
-    } else if let Some(oct) = octagram {
-        engine = engine.with_language_model(Box::new(oct));
-    }
+    let (oct_dir, static_lm) = configured_model_settings(spec);
+    let user_models = spec.user.as_ref().map(UserDirs::models);
+    install_language_models(
+        &mut engine,
+        spec.language_model.as_ref(),
+        &static_lm,
+        oct_dir.as_deref(),
+        user_models.as_deref(),
+    );
     Ok(engine)
 }
 
-/// 解析万象 / Rime `.gram` 语法模型目录：优先 `[model] octagram_dir`，否则自动探测 `user/models`。
-fn configured_octagram_dir(spec: &AssemblySpec) -> Option<PathBuf> {
-    let user = spec.user.as_ref()?;
-    let config_path = user.root().join("config.toml");
-    if config_path.is_file()
-        && let Ok(config) = Config::load(&config_path)
+/// 组装并安装静态三元模型与万象 `.gram` 模型，供启动和热重载共用。
+pub(crate) fn install_language_models(
+    engine: &mut Engine,
+    files: Option<&LanguageModelFiles>,
+    static_lm: &str,
+    octagram_dir: Option<&Path>,
+    user_models_dir: Option<&Path>,
+) {
+    let octagram = octagram_dir.and_then(|dir| match yima_lm::OctagramModel::open_dir(dir) {
+        Ok(Some(model)) if model.can_score_runtime() => {
+            tracing::info!(
+                path = %model.path().display(),
+                format = model.format(),
+                "octagram .gram language model loaded"
+            );
+            Some(Arc::new(model))
+        }
+        Ok(Some(model)) => {
+            tracing::warn!(
+                format = model.format(),
+                "Octagram scoring is unverified; keeping the existing model"
+            );
+            None
+        }
+        Ok(None) => None,
+        Err(error) => {
+            tracing::warn!(%error, dir = %dir.display(), "octagram .gram load failed");
+            None
+        }
+    });
+    if let Some(files) = files
+        && let Some(model) = load_static_language_model(files, static_lm)
     {
-        let raw = config.model.octagram_dir.trim();
-        if !raw.is_empty() {
-            return Some(PathBuf::from(raw));
+        engine.set_phrase_model(Some(Arc::clone(&model) as _));
+        if let Some(oct) = octagram {
+            engine.set_language_model(Box::new(yima_lm::CompositeLanguageModel::new(oct, model)));
+        } else {
+            engine.set_language_model(Box::new(model));
+        }
+        if let Some(models) = user_models_dir {
+            cleanup_legacy_zhiyi_ngram(models);
+        }
+    } else {
+        engine.set_phrase_model(None);
+        if let Some(oct) = octagram {
+            engine.set_language_model(Box::new(oct));
+        } else {
+            engine.set_language_model(Box::new(yima_core::sentence::NoLanguageModel));
         }
     }
-    let default_dir = user.models();
-    default_dir.is_dir().then_some(default_dir)
 }
 
-/// 从用户目录读取 `[model] static_lm`（`auto` / `full` / `lite` / `off`）；无配置或读取失败按 `auto`。
-fn configured_static_lm(spec: &AssemblySpec) -> String {
+/// 按配置或默认 `user/models` 目录解析 `.gram` 所在目录。
+pub(crate) fn resolve_octagram_dir(configured: &str, user_models: Option<&Path>) -> Option<PathBuf> {
+    let raw = configured.trim();
+    if !raw.is_empty() {
+        return Some(PathBuf::from(raw));
+    }
+    user_models.filter(|p| p.is_dir()).map(Path::to_path_buf)
+}
+
+/// 从用户目录一次性读取 `[model] octagram_dir` 与 `static_lm`（避免启动时重复解析 `config.toml`）。
+fn configured_model_settings(spec: &AssemblySpec) -> (Option<PathBuf>, String) {
     let Some(user) = &spec.user else {
-        return "auto".to_owned();
+        return (None, "auto".to_owned());
     };
     let config_path = user.root().join("config.toml");
-    if !config_path.is_file() {
-        return "auto".to_owned();
-    }
-    match Config::load(&config_path) {
-        Ok(config) => config.model.normalized_static_lm().to_owned(),
-        Err(error) => {
-            tracing::warn!(%error, path = %config_path.display(), "读取 [model] static_lm 失败，按 auto 处理");
-            "auto".to_owned()
+    if config_path.is_file() {
+        match Config::load(&config_path) {
+            Ok(config) => {
+                return (
+                    resolve_octagram_dir(&config.model.octagram_dir, Some(&user.models())),
+                    config.model.normalized_static_lm().to_owned(),
+                );
+            }
+            Err(error) => {
+                tracing::warn!(%error, path = %config_path.display(), "读取 [model] 配置失败，按默认处理");
+            }
         }
     }
+    (
+        resolve_octagram_dir("", Some(&user.models())),
+        "auto".to_owned(),
+    )
 }
 
 /// 按 `static_lm` 策略加载静态三元语言模型，支持 `full -> lite -> none` 优雅降级。

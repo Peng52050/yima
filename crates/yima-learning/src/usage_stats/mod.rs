@@ -43,6 +43,12 @@ pub struct UsageStats {
 
     /// 有记录没追加进去（写失败），下次落盘整个重写。
     rewrite: bool,
+
+    /// 尚未落盘的按小时增量，避免每次上屏都同步打开/写入文件。
+    pending_hours: BTreeMap<(Date, u8), Usage>,
+
+    /// 记录上次已知磁盘文件是否存在，以便在设置页清零统计后同步复位内存计数。
+    file_existed: bool,
 }
 
 impl UsageStats {
@@ -56,6 +62,7 @@ impl UsageStats {
             }
         };
         let path = dir.join(USAGE_FILE);
+        let existed = path.exists();
         match read_text_lossy(&path) {
             Ok(text) => {
                 let (hours, lines) = text.as_deref().map(file::parse_hours).unwrap_or_default();
@@ -65,13 +72,20 @@ impl UsageStats {
                     path: Some(path),
                     lines,
                     rewrite: false,
+                    pending_hours: BTreeMap::new(),
+                    file_existed: existed,
                 }
             }
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, "输入统计读不了，本次只在内存里数");
                 Self {
+                    hours: BTreeMap::new(),
                     legacy,
-                    ..Self::default()
+                    path: None,
+                    lines: 0,
+                    rewrite: false,
+                    pending_hours: BTreeMap::new(),
+                    file_existed: false,
                 }
             }
         }
@@ -94,35 +108,15 @@ impl UsageStats {
         Ok(())
     }
 
-    /// 记到某个时刻所在的那个小时（[`UsageMeter::record`] 记到现在），当场追加进文件。
+    /// 记到某个时刻所在的那个小时（[`UsageMeter::record`] 记到现在），先留在内存里等 [`Self::save`] 批量落盘。
     pub fn record_at(&mut self, at: DateTime, usage: Usage) {
         if usage.is_empty() {
             return;
         }
-        // 设置页点击「清除统计」会删除磁盘文件；检测到文件已不在时同步清空内存缓存，防止后续整理把旧数写回
-        if let Some(path) = &self.path
-            && !path.exists()
-            && (!self.hours.is_empty() || !self.legacy.is_empty())
-        {
-            self.hours.clear();
-            self.legacy.clear();
-            self.lines = 0;
-            self.rewrite = false;
-        }
         let key = (at.date(), at.hour() as u8);
         *self.hours.entry(key).or_default() += usage;
-        let Some(path) = &self.path else {
-            return;
-        };
-        if self.rewrite {
-            return;
-        }
-        match file::append(path, &file::hour_line(key.0, key.1, &usage)) {
-            Ok(()) => self.lines += 1,
-            Err(error) => {
-                tracing::warn!(%error, "输入统计追加失败，下次落盘整个重写");
-                self.rewrite = true;
-            }
+        if self.path.is_some() {
+            *self.pending_hours.entry(key).or_default() += usage;
         }
     }
 
@@ -165,22 +159,67 @@ impl UsageStats {
         summary
     }
 
-    /// 追加失败过、或文件里重复的时段太多时，整理成一个时段一行重写；平时什么都不做。
+    /// 把缓冲的增量按批追加进文件；追加失败过或重复时段过多时按一个时段一行原子重写。
     pub fn save(&mut self) -> Result<(), LearningError> {
         let Some(path) = self.path.clone() else {
             return Ok(());
         };
-        if !self.rewrite && self.lines < self.hours.len() + COMPACT_AFTER {
+        // 设置页点击「清除统计」会删除磁盘文件；在写入前核对文件是否还在，避免把旧数写回。
+        let file_exists = path.exists();
+        if self.file_existed && !file_exists {
+            self.legacy.clear();
+            self.lines = 0;
+            self.rewrite = false;
+            self.file_existed = false;
+            self.hours = self.pending_hours.clone();
+        }
+        let pending_count = self.pending_hours.len();
+        if pending_count == 0 && !self.rewrite && self.lines < self.hours.len() + COMPACT_AFTER {
             return Ok(());
         }
-        let mut text = String::from(file::HEADER);
-        for ((date, hour), usage) in &self.hours {
-            text.push_str(&file::hour_line(*date, *hour, usage));
+        if self.hours.is_empty() {
+            self.pending_hours.clear();
+            self.rewrite = false;
+            return Ok(());
         }
-        write_atomic_str(&path, &text)?;
-        self.lines = self.hours.len();
-        self.rewrite = false;
+        if self.rewrite
+            || !file_exists
+            || self.lines + pending_count >= self.hours.len() + COMPACT_AFTER
+        {
+            let mut text = String::from(file::HEADER);
+            for ((date, hour), usage) in &self.hours {
+                text.push_str(&file::hour_line(*date, *hour, usage));
+            }
+            write_atomic_str(&path, &text)?;
+            self.lines = self.hours.len();
+            self.rewrite = false;
+            self.pending_hours.clear();
+            self.file_existed = true;
+            return Ok(());
+        }
+        let mut batch = String::new();
+        for ((date, hour), usage) in &self.pending_hours {
+            batch.push_str(&file::hour_line(*date, *hour, usage));
+        }
+        match file::append(&path, &batch) {
+            Ok(()) => {
+                self.lines += pending_count;
+                self.pending_hours.clear();
+                self.file_existed = true;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "输入统计批量追加失败，下次落盘整个重写");
+                self.pending_hours.clear();
+                self.rewrite = true;
+            }
+        }
         Ok(())
+    }
+}
+
+impl Drop for UsageStats {
+    fn drop(&mut self) {
+        self.flush();
     }
 }
 

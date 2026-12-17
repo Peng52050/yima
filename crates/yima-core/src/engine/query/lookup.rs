@@ -76,6 +76,7 @@ impl Engine {
                 hits.extend(dictionary.lookup_pattern_alt(positions));
             }
         }
+        self.filter_erased_hits(&mut hits);
         hits
     }
 
@@ -104,7 +105,17 @@ impl Engine {
         for dictionary in self.all_dictionaries().into_iter().skip(1) {
             hits.extend(dictionary.lookup_exact_alt(positions));
         }
+        self.filter_erased_hits(&mut hits);
         hits
+    }
+
+    fn filter_erased_hits(&self, hits: &mut Vec<Match<'_>>) {
+        if !self.super_abbreviation || self.super_abbrev.erased.is_empty() {
+            return;
+        }
+        hits.retain(|hit| {
+            hit.syllables().count() != 1 || !self.super_abbrev.erased.contains(hit.pinyin)
+        });
     }
 
     /// 同 [`Self::lookup_exact_all`]，同时返回任意词库里是否还有以这串位置为前缀的更长词。

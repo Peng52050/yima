@@ -23,6 +23,7 @@ regex.workspace = true
 serde.workspace = true
 sha2 = "0.11"
 yima-ipc.workspace = true
+memmap2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tyme4rs.workspace = true

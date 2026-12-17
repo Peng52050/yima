@@ -33,11 +33,11 @@ pub struct CodeRules {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clear_on_empty: Option<bool>,
 
-    /// 编码模式与顶功类型：`auto` / `fixed_3` / `fixed_4` / `ding_set` / `ding_sparse`。
+    /// 编码模式与顶功类型：`auto` / `fixed_3` / `fixed_4` / `ding_set` / `ding_sparse` / `no_pattern`。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
 
-    /// 《顶功·集萃》七大分类（`one_key`/`two_key`/`three_key`/`four_key`/`non_contiguous`/`hybrid`/`prefix_code`）。
+    /// 《顶功·集萃》顶功分类（`one_key`/`two_key`/`three_key`/`four_key`/`non_contiguous`/`hybrid`/`prefix_code`/`no_pattern`）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ding_category: Option<String>,
 

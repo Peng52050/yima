@@ -20,6 +20,8 @@ metal = ["candle-core/metal", "candle-nn/metal", "dep:objc2"]
 zhiyi = []
 # 知意的 int8 ONNX 走 ONNX Runtime（Windows 用，CPU）；运行库在运行时按路径加载，编译时不用
 zhiyi-onnx = ["zhiyi", "dep:ort"]
+# 实验性 MicroQwen（rope_gqa）算子默认关闭
+yima-micro = []
 
 [dependencies]
 yima-core.workspace = true

@@ -51,7 +51,7 @@ const fn default_mark_reranked() -> bool {
 }
 
 fn default_trigger_mode() -> String {
-    "keystroke".to_owned()
+    "hybrid".to_owned()
 }
 
 const fn default_pause_delay_ms() -> u64 {
@@ -82,7 +82,10 @@ fn default_ollama_host() -> String {
     "http://127.0.0.1:11434".to_owned()
 }
 
-/// L1 静态语言模型置信度短路门控阈值（`0.0` 关闭；推荐 `3.5`）。
+fn default_confidence_gate() -> GateThreshold {
+    GateThreshold(3.5)
+}
+/// L1 静态语言模型置信度短路门控阈值（`0.0` 关闭；默认 `3.5`）。
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct GateThreshold(pub f32);
@@ -156,8 +159,8 @@ pub struct LocalModelConfig {
     #[serde(default = "default_static_lm")]
     pub static_lm: String,
 
-    /// L1 置信度短路门控阈值：当 L1 静态语言模型 Top1 与 Top2 对数似然差 ≥ 该值时直接跳过 L2 神经重排；`0.0` 关闭（缺省），推荐 `3.5`。
-    #[serde(default)]
+    /// L1 置信度短路门控阈值：当 L1 静态语言模型 Top1 与 Top2 对数似然差 ≥ 该值时直接跳过 L2 神经重排；`0.0` 关闭，默认 `3.5`。
+    #[serde(default = "default_confidence_gate")]
     pub confidence_gate: GateThreshold,
 
     /// Rime / 万象 `.gram`（Octagram）语法模型所在文件夹路径；为空时自动探测 `user/models`。
@@ -199,7 +202,7 @@ impl Default for LocalModelConfig {
             threads: default_threads(),
             device: default_device(),
             static_lm: default_static_lm(),
-            confidence_gate: GateThreshold(0.0),
+            confidence_gate: default_confidence_gate(),
             octagram_dir: String::new(),
             ollama_enabled: false,
             ollama_dir: String::new(),
@@ -210,12 +213,12 @@ impl Default for LocalModelConfig {
 }
 
 impl LocalModelConfig {
-    /// 规范化后的触发时机：`keystroke`（缺省）/ `pause` / `hybrid`。
+    /// 规范化后的触发时机：`keystroke` / `pause` / `hybrid`（缺省）。
     pub fn normalized_trigger_mode(&self) -> &'static str {
         match self.trigger_mode.trim().to_ascii_lowercase().as_str() {
+            "keystroke" => "keystroke",
             "pause" => "pause",
-            "hybrid" => "hybrid",
-            _ => "keystroke",
+            _ => "hybrid",
         }
     }
 
@@ -242,14 +245,12 @@ impl LocalModelConfig {
         (self.threads > 0).then(|| self.threads.clamp(1, 8))
     }
 
-    /// 两份配置要不要加载同一个模型：开关、选的模型一样，选知意时版本、线程与设备也一样。档位与前文记多久不算，当场就能改。
+    /// 两份配置要不要加载同一个模型：开关、选的模型与知意版本一致即可；
+    /// 档位、前文长度、线程数与（已退回 CPU 的）device 不必整包重载。
     pub fn loads_same_model(&self, other: &Self) -> bool {
         self.enabled == other.enabled
             && self.name == other.name
-            && (self.name != LocalModel::Zhiyi
-                || (self.zhiyi_model == other.zhiyi_model
-                    && self.effective_threads() == other.effective_threads()
-                    && self.normalized_device() == other.normalized_device()))
+            && (self.name != LocalModel::Zhiyi || self.zhiyi_model == other.zhiyi_model)
     }
 
     /// 选的那一版知意在下载的模型目录 `models` 下的位置；id 不是单独一段名字（带斜杠、`..`、空的）时退回缺省那一版，配置写坏了也读不到模型目录外面。
@@ -290,6 +291,22 @@ mod tests {
             ..config.clone()
         };
         assert!(tongbian(&zhiyi).loads_same_model(&tongbian(&feather)));
+
+        let tuned = LocalModelConfig {
+            threads: 4,
+            device: "directml".to_owned(),
+            ..zhiyi.clone()
+        };
+        assert!(zhiyi.loads_same_model(&tuned));
+    }
+
+    #[test]
+    fn legacy_yima_micro_deserializes_as_tongbian_without_feature() {
+        let parsed: LocalModelConfig = toml::from_str("name = \"yima-micro\"\n").unwrap();
+        #[cfg(not(feature = "yima-micro"))]
+        assert_eq!(parsed.name, LocalModel::Tongbian);
+        #[cfg(feature = "yima-micro")]
+        assert_eq!(parsed.name, LocalModel::YimaMicro);
     }
 
     #[test]
@@ -361,7 +378,8 @@ mod tests {
         assert_eq!(def.max_context_chars, 32);
         assert_eq!(def.next_marks_per_page, 1);
         assert!(!def.mark_reranked);
-        assert_eq!(def.trigger_mode, "keystroke");
+        assert_eq!(def.trigger_mode, "hybrid");
+        assert_eq!(def.confidence_gate, GateThreshold(3.5));
         assert_eq!(def.pause_delay_ms, 180);
         assert_eq!(def.timeout_ms, 1500);
         assert_eq!(def.threads, 0);
@@ -375,7 +393,8 @@ mod tests {
         assert_eq!(partial.max_context_chars, 32);
         assert_eq!(partial.pause_delay_ms, 180);
         assert_eq!(partial.timeout_ms, 1500);
-        assert_eq!(partial.normalized_trigger_mode(), "keystroke");
+        assert_eq!(partial.normalized_trigger_mode(), "hybrid");
+        assert_eq!(partial.confidence_gate, GateThreshold(3.5));
         assert_eq!(partial.normalized_device(), "cpu");
         assert_eq!(partial.normalized_static_lm(), "auto");
 

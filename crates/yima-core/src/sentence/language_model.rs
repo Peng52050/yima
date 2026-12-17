@@ -43,6 +43,23 @@ pub trait LanguageModel: Send {
         None
     }
 
+    /// 组合模型专用快路径（`.gram` + 三元 `ID` 表）：优先查外挂语法模型，未命中时复用已缓存 ID。
+    /// 返回 `None` 表示沿用默认 `log_prob_trigram_by_id`。
+    #[allow(clippy::too_many_arguments)]
+    fn log_prob_trigram_composite(
+        &self,
+        _earlier: Option<&str>,
+        _previous: Option<&str>,
+        _word_str: &str,
+        _has_previous: bool,
+        _at_sentence_second: bool,
+        _previous_id: Option<u32>,
+        _history: Option<u32>,
+        _word_id: Option<u32>,
+    ) -> Option<Option<f64>> {
+        None
+    }
+
     /// 最常跟在 `previous` 后面的词，最多 `limit` 个、最常见的在前（上屏后的联想用）；模型列不出来时为空。
     fn successors(&self, _previous: &str, _limit: usize) -> Vec<String> {
         Vec::new()

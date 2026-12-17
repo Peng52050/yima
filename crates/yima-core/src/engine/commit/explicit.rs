@@ -115,7 +115,7 @@ impl Engine {
         if self.auto_word_mode == AutoWordMode::Off || self.learner.muted() {
             return Err(ExplicitWordError::Disabled);
         }
-        if !self.phonetic || self.english_mode {
+        if self.english_mode || (!self.phonetic && self.code.is_none()) {
             return Err(ExplicitWordError::UnsupportedInput);
         }
         if self.user_words_yaml.is_none() {
@@ -125,34 +125,70 @@ impl Engine {
     }
 
     fn word_candidate_allowed(&self, candidate: &Candidate) -> bool {
-        matches!(
-            candidate.kind,
-            CandidateKind::Chinese
-                | CandidateKind::Cloud
-                | CandidateKind::Sentence
-                | CandidateKind::Generated
-        ) && candidate.text.chars().all(crate::sentence::is_han)
+        let kind_ok = if !self.phonetic && self.code.is_some() {
+            matches!(candidate.kind, CandidateKind::Code)
+        } else {
+            matches!(
+                candidate.kind,
+                CandidateKind::Chinese
+                    | CandidateKind::Cloud
+                    | CandidateKind::Sentence
+                    | CandidateKind::Generated
+            )
+        };
+        kind_ok && candidate.text.chars().all(crate::sentence::is_han)
     }
 
     fn prepare_word(&self, candidate: &Candidate) -> Result<PreparedWord, ExplicitWordError> {
         let mut raw_text = String::new();
         let mut all_syllables = Vec::new();
         let mut all_aux_hints = Vec::new();
+        let is_shape = !self.phonetic;
         for segment in &self.held {
             let text = segment.text.trim();
             let count = text.chars().count();
-            if segment.syllables.len() != count || !text.chars().all(crate::sentence::is_han) {
+            if (!is_shape && segment.syllables.len() != count)
+                || !text.chars().all(crate::sentence::is_han)
+            {
                 return Err(ExplicitWordError::MissingReadings);
             }
             raw_text.push_str(text);
-            all_syllables.extend(segment.syllables.iter().cloned());
-            if segment.aux_codes.len() == count {
-                all_aux_hints.extend(segment.aux_codes.iter().cloned());
-            } else {
-                all_aux_hints.extend(std::iter::repeat_n(None, count));
+            if !is_shape {
+                all_syllables.extend(segment.syllables.iter().cloned());
+                if segment.aux_codes.len() == count {
+                    all_aux_hints.extend(segment.aux_codes.iter().cloned());
+                } else {
+                    all_aux_hints.extend(std::iter::repeat_n(None, count));
+                }
             }
         }
         raw_text.push_str(&candidate.text);
+        let restored = self.traditional.restore(&raw_text);
+        let text = restored.as_ref().unwrap_or(&raw_text);
+        let count = text.chars().count();
+        if !(2..=BUFFER_PHRASE_MAX_CHARS).contains(&count) {
+            return Err(ExplicitWordError::MissingReadings);
+        }
+        if self.mentions_contact(text) || (restored.is_some() && self.mentions_contact(&raw_text)) {
+            return Err(ExplicitWordError::ProtectedWord);
+        }
+        if is_shape {
+            if !text.chars().all(crate::sentence::is_han) {
+                return Err(ExplicitWordError::MissingReadings);
+            }
+            let scheme = self.code.as_ref().ok_or(ExplicitWordError::UnsupportedInput)?;
+            let code = scheme
+                .derive_explicit_phrase_code(text)
+                .or_else(|| self.fallback_shape_phrase_code(count))
+                .ok_or(ExplicitWordError::MissingReadings)?;
+            return Ok(PreparedWord {
+                receipt: MadeWord {
+                    text: restored.unwrap_or(raw_text),
+                    code,
+                },
+                syllables: Vec::new(),
+            });
+        }
         if !candidate.syllables.is_empty() {
             all_syllables.extend(candidate.syllables.iter().cloned());
         } else if matches!(
@@ -164,20 +200,12 @@ impl Engine {
         }
         all_aux_hints.extend(self.resolve_candidate_aux_hints(candidate));
 
-        let restored = self.traditional.restore(&raw_text);
-        let text = restored.as_ref().unwrap_or(&raw_text);
-        let count = text.chars().count();
-        if !(2..=BUFFER_PHRASE_MAX_CHARS).contains(&count)
-            || count != all_syllables.len()
+        if count != all_syllables.len()
             || all_syllables
                 .iter()
                 .any(|s| s.is_empty() || !s.bytes().all(|c| c.is_ascii_lowercase()))
         {
             return Err(ExplicitWordError::MissingReadings);
-        }
-        // 联系人也可能是前面暂存的一段，不仅是最后一个候选。
-        if self.mentions_contact(text) || (restored.is_some() && self.mentions_contact(&raw_text)) {
-            return Err(ExplicitWordError::ProtectedWord);
         }
         let code = format_user_word_code(
             text,
@@ -196,6 +224,31 @@ impl Engine {
         })
     }
 
+    fn fallback_shape_phrase_code(&self, char_count: usize) -> Option<String> {
+        let tail = self.composition.scope();
+        if self.held.is_empty()
+            && !tail.is_empty()
+            && tail.len() <= 10
+            && tail.bytes().all(|b| b.is_ascii_lowercase())
+        {
+            return Some(tail.to_owned());
+        }
+        let segs: Vec<&str> = self
+            .held
+            .iter()
+            .map(|h| h.keys.text())
+            .chain(std::iter::once(tail))
+            .collect();
+        if segs.len() == char_count
+            && segs
+                .iter()
+                .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase()))
+        {
+            return crate::CodeScheme::compose_shape_phrase_code(&segs);
+        }
+        None
+    }
+
     fn persist_word(&self, prepared: &PreparedWord) -> Result<(), ExplicitWordError> {
         let path = self
             .user_words_yaml
@@ -211,6 +264,25 @@ impl Engine {
     fn learn_explicit_word(&mut self, prepared: PreparedWord) -> MadeWord {
         let PreparedWord { receipt, syllables } = prepared;
         let text = &receipt.text;
+        if !self.phonetic {
+            if let Some(scheme) = &self.code {
+                let scheme_key = scheme.key.clone();
+                self.learner
+                    .learn_code_word(&scheme_key, text, &receipt.code);
+                self.learner.record(&Candidate {
+                    text: text.clone(),
+                    kind: CandidateKind::Code,
+                    syllables: Vec::new(),
+                    reading: None,
+                    translation: None,
+                    aux_code: Some(receipt.code.clone()),
+                });
+                self.learner.record_choice(&receipt.code, "", text);
+            }
+            self.learner.flush();
+            self.forget_span_cache();
+            return receipt;
+        }
         let made_candidate = Candidate {
             text: text.clone(),
             kind: CandidateKind::Chinese,

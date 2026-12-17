@@ -114,6 +114,20 @@ pub fn about(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
     let license = note(ui, page, None, tr("about.license"))?;
     out.push(group(ui, theme, &[license])?);
 
+    out.push(section_title(ui, theme, tr("about.section_acknowledgements"))?);
+    let qingjian_btn = Button::new(tr("about.qingjian_repo")).build(
+        ui,
+        theme,
+        "about-qingjian",
+        Message::Run(Action::OpenQingjian),
+    )?;
+    let ack = SettingRow::new(tr("about.qingjian_title"))
+        .detail(tr("about.qingjian_text"))
+        .stacked()
+        .control(qingjian_btn)
+        .build(ui, theme)?;
+    out.push(group(ui, theme, &[ack])?);
+
     let open = page.settings.sources_open;
     let toggle_button = Button::new(if open {
         tr("about.collapse")

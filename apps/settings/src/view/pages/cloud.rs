@@ -2,13 +2,15 @@
 
 use bamboo_slip::taffy::NodeId;
 use bamboo_slip::{Button, RenderError, SettingRow, Stepper, TextField, Ui, group, section_title};
+use yima_platform::{DownloadConfig, DownloadMirror, DownloadProxy};
 
 use crate::i18n::{tr, tr_args};
 use crate::message::{FieldId, Message};
+use crate::page_id::PageId;
 use crate::support::Feature;
 use crate::view::Page;
 use crate::view::parts::actions::with_notice;
-use crate::view::parts::controls::toggle_info;
+use crate::view::parts::controls::{pick, toggle_info};
 
 /// 云端词最多补几格。
 const MAX_SLOTS: usize = 4;
@@ -119,177 +121,6 @@ pub fn cloud(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
     out.push(section_title(ui, theme, tr("cloud.section_prediction"))?);
     out.push(group(ui, theme, &rows)?);
 
-    // 万象 / Rime .gram（Octagram）语法模型目录与状态检测
-    let octagram_summary = page.settings.octagram_status.summary();
-    let octagram_dir_label = if page.settings.config.model.octagram_dir.trim().is_empty() {
-        "默认探测 user/models".to_owned()
-    } else {
-        page.settings.config.model.octagram_dir.clone()
-    };
-    let oct_pick = Button::new("选择 .gram 文件夹").build(
-        ui,
-        theme,
-        "pick-octagram-dir",
-        Message::PickOctagramDir,
-    )?;
-    let oct_clear = Button::new("清除目录").build(
-        ui,
-        theme,
-        "clear-octagram-dir",
-        Message::ClearOctagramDir,
-    )?;
-    let oct_refresh = Button::new("重新检测").build(
-        ui,
-        theme,
-        "refresh-octagram",
-        Message::RefreshOctagramStatus,
-    )?;
-    let octagram_btns = ui.scene().node(
-        bamboo_slip::taffy::Style {
-            flex_direction: bamboo_slip::taffy::FlexDirection::Row,
-            flex_wrap: bamboo_slip::taffy::FlexWrap::Wrap,
-            gap: page.gap(8.0),
-            ..bamboo_slip::taffy::Style::default()
-        },
-        bamboo_slip::Visual::Group,
-        &[oct_pick, oct_clear, oct_refresh],
-    )?;
-    let octagram_info = format!("状态：{octagram_summary}｜当前目录：{octagram_dir_label}");
-    let octagram_rows = vec![with_notice(
-        ui,
-        page,
-        SettingRow::new("万象 .gram（Octagram）语法模型")
-            .info(&octagram_info)
-            .control(octagram_btns),
-        "octagram",
-    )?];
-    out.push(section_title(ui, theme, "万象 Octagram 语法模型（.gram）")?);
-    out.push(group(ui, theme, &octagram_rows)?);
-
-    // 本地便携版 Ollama 服务集成（开关、状态启停按钮、无黑框便携目录、模型流式下载与校验）
-    let model_cfg = &page.settings.config.model;
-    let busy = page.settings.ollama.busy();
-    let (reachable, installed, inference) = page
-        .settings
-        .ollama
-        .status(&model_cfg.ollama_host, &model_cfg.ollama_model);
-    let ollama_dir_text = if model_cfg.ollama_dir.trim().is_empty() {
-        tr("ollama_runtime.path_default").to_owned()
-    } else {
-        model_cfg.ollama_dir.clone()
-    };
-    let status_btn_label = if reachable == Some(true) || page.settings.ollama.owns_child() {
-        tr("ollama_runtime.stop_action")
-    } else {
-        tr("ollama_runtime.start_action")
-    };
-    let status_text = |value| match value {
-        Some(true) => tr("ollama_runtime.yes"),
-        Some(false) => tr("ollama_runtime.no"),
-        None => tr("ollama_runtime.unchecked"),
-    };
-    let toggled = Button::new(status_btn_label).disabled(busy).build(
-        ui,
-        theme,
-        "toggle-ollama-service",
-        Message::ToggleOllamaService,
-    )?;
-    let refresh = Button::new(tr("ollama_runtime.refresh_action"))
-        .disabled(busy)
-        .build(
-            ui,
-            theme,
-            "refresh-ollama-status",
-            Message::RefreshOllamaStatus,
-        )?;
-    let (button, message) = if busy {
-        (tr("ollama_runtime.cancel_action"), Message::CancelOllamaJob)
-    } else {
-        (
-            tr("ollama_runtime.inference_action"),
-            Message::ProbeOllamaInference,
-        )
-    };
-    let probe = Button::new(button).build(ui, theme, "probe-ollama-inference", message)?;
-    let ollama_status_controls = ui.scene().node(
-        bamboo_slip::taffy::Style {
-            flex_direction: bamboo_slip::taffy::FlexDirection::Row,
-            flex_wrap: bamboo_slip::taffy::FlexWrap::Wrap,
-            gap: page.gap(8.0),
-            ..bamboo_slip::taffy::Style::default()
-        },
-        bamboo_slip::Visual::Group,
-        &[toggled, refresh, probe],
-    )?;
-    let ollama_pick_dir_btn =
-        Button::new("选择便携目录").build(ui, theme, "pick-ollama-dir", Message::PickOllamaDir)?;
-    let ollama_clear_dir_btn =
-        Button::new("清除").build(ui, theme, "clear-ollama-dir", Message::ClearOllamaDir)?;
-    let ollama_dir_controls = ui.scene().node(
-        bamboo_slip::taffy::Style {
-            flex_direction: bamboo_slip::taffy::FlexDirection::Row,
-            flex_wrap: bamboo_slip::taffy::FlexWrap::Wrap,
-            gap: page.gap(8.0),
-            ..bamboo_slip::taffy::Style::default()
-        },
-        bamboo_slip::Visual::Group,
-        &[ollama_pick_dir_btn, ollama_clear_dir_btn],
-    )?;
-    let ollama_pull_btn = Button::new(tr("ollama_runtime.pull_action"))
-        .disabled(busy)
-        .build(ui, theme, "pull-ollama-model", Message::PullOllamaModel)?;
-    let ollama_host_info = tr_args(
-        "ollama_runtime.status",
-        &[
-            ("host", &model_cfg.ollama_host),
-            ("reachable", &status_text(reachable)),
-            ("model", &status_text(installed)),
-            ("inference", &status_text(inference)),
-        ],
-    );
-    let pull_info = page
-        .settings
-        .ollama
-        .pull_progress()
-        .map(str::to_owned)
-        .unwrap_or_else(|| {
-            tr_args(
-                "ollama_runtime.model_target",
-                &[("model", &model_cfg.ollama_model)],
-            )
-        });
-    let ollama_rows = vec![
-        toggle_info(
-            ui,
-            page,
-            "启用本地 Ollama 集成",
-            Some(tr("ollama_runtime.integration_help")),
-            ("model", "ollama_enabled"),
-            model_cfg.ollama_enabled,
-            false,
-        )?,
-        with_notice(
-            ui,
-            page,
-            SettingRow::new("Ollama 服务状态")
-                .info(&ollama_host_info)
-                .control(ollama_status_controls),
-            "ollama",
-        )?,
-        SettingRow::new("便携版 Ollama 目录")
-            .info(&format!(
-                "当前路径：{ollama_dir_text}（指定后模型自动存于该目录的 models/ 下）"
-            ))
-            .control(ollama_dir_controls)
-            .build(ui, theme)?,
-        SettingRow::new("下载本地 Ollama 模型")
-            .info(&pull_info)
-            .control(ollama_pull_btn)
-            .build(ui, theme)?,
-    ];
-    out.push(section_title(ui, theme, "本地便携 Ollama 服务集成")?);
-    out.push(group(ui, theme, &ollama_rows)?);
-
     let key_set = predict.resolve_api_key().is_some();
     let mut preset_buttons = Vec::new();
     for preset in yima_predict::LOCAL_LLM_PRESETS {
@@ -311,9 +142,18 @@ pub fn cloud(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
         &preset_buttons,
     )?;
     let rows = vec![
-        SettingRow::new("本地离线大模型预设")
+        SettingRow::new(tr("cloud.local_preset"))
             .info(tr("ollama_runtime.preset_help"))
             .control(preset_group)
+            .build(ui, theme)?,
+        SettingRow::new(tr("cloud.local_models_row"))
+            .info(tr("cloud.local_models_row_info"))
+            .control(Button::new(tr("cloud.open_model_page")).build(
+                ui,
+                theme,
+                "cloud-open-model-page",
+                Message::Page(PageId::Model),
+            )?)
             .build(ui, theme)?,
         field(
             ui,
@@ -361,7 +201,151 @@ pub fn cloud(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
     ];
     out.push(section_title(ui, theme, tr("cloud.section_service"))?);
     out.push(group(ui, theme, &rows)?);
+
+    out.push(section_title(ui, theme, tr("cloud.section_download"))?);
+    out.push(download_source_card(ui, page)?);
     Ok(out)
+}
+
+fn mirror_label(mirror: DownloadMirror) -> &'static str {
+    match mirror {
+        DownloadMirror::Auto => tr("cloud.mirror_auto"),
+        DownloadMirror::Modelscope => "ModelScope",
+        DownloadMirror::Gitee => "Gitee",
+        DownloadMirror::Github => "GitHub",
+        DownloadMirror::Custom => tr("cloud.mirror_custom"),
+    }
+}
+
+fn download_source_summary(config: &DownloadConfig) -> String {
+    let proxy = match config.proxy_mode() {
+        DownloadProxy::System => tr("cloud.proxy_system"),
+        DownloadProxy::None => tr("cloud.proxy_none"),
+        DownloadProxy::Url(url) => url,
+    };
+    let resume = if config.resume_enabled {
+        tr("cloud.resume_on")
+    } else {
+        tr("cloud.resume_off")
+    };
+    tr_args(
+        "cloud.source_summary",
+        &[
+            ("mirror", &mirror_label(config.mirror)),
+            ("proxy", &proxy),
+            ("resume", &resume),
+        ],
+    )
+}
+
+fn download_source_card(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId, RenderError> {
+    let theme = &page.theme;
+    let dl = &page.settings.config.download;
+    let open = page.expand_all || page.settings.download_source_open;
+    let toggle_btn = Button::new(if open {
+        tr("cloud.collapse")
+    } else {
+        tr("cloud.expand")
+    })
+    .build(
+        ui,
+        theme,
+        "toggle-download-source",
+        Message::ToggleDownloadSource,
+    )?;
+    let summary = download_source_summary(dl);
+    let source_header = SettingRow::new(tr("cloud.source_proxy"))
+        .info(&summary)
+        .control(toggle_btn)
+        .build(ui, theme)?;
+    let mut rows = vec![source_header];
+    if open {
+        let region_key = ui.key("download-source");
+        let extra = ui.region(region_key, |ui| -> Result<Vec<NodeId>, RenderError> {
+            let mirror_labels: Vec<&str> = DownloadMirror::ALL
+                .iter()
+                .copied()
+                .map(mirror_label)
+                .collect();
+            let mirror_idx = DownloadMirror::ALL
+                .iter()
+                .position(|m| *m == dl.mirror)
+                .unwrap_or(0);
+            let mirror_pick = pick(
+                ui,
+                page,
+                "download-mirror",
+                (&mirror_labels, mirror_idx),
+                false,
+                |index| Message::set("download", "mirror", DownloadMirror::ALL[index].key()),
+            )?;
+            Ok(vec![
+                SettingRow::new(tr("cloud.download_mirror"))
+                    .info(tr("cloud.download_mirror_info"))
+                    .control(mirror_pick)
+                    .build(ui, theme)?,
+                field_with_clear(
+                    ui,
+                    page,
+                    FieldId::DownloadCustomMirror,
+                    tr("cloud.custom_mirror_url"),
+                    Some(tr("cloud.custom_mirror_url_info")),
+                    "https://mirror.example.com/yima",
+                    crate::message::ClearTarget::DownloadMirror,
+                )?,
+                field_with_clear(
+                    ui,
+                    page,
+                    FieldId::DownloadProxy,
+                    tr("cloud.download_proxy"),
+                    Some(tr("cloud.download_proxy_info")),
+                    "system",
+                    crate::message::ClearTarget::DownloadProxy,
+                )?,
+                toggle_info(
+                    ui,
+                    page,
+                    tr("cloud.resume_enabled"),
+                    Some(tr("cloud.resume_enabled_info")),
+                    ("download", "resume_enabled"),
+                    dl.resume_enabled,
+                    false,
+                )?,
+                toggle_info(
+                    ui,
+                    page,
+                    tr("download.signed_models_only"),
+                    Some(tr("download.signed_models_info")),
+                    ("download", "require_signed_models"),
+                    dl.require_signed_models,
+                    false,
+                )?,
+            ])
+        })?;
+        rows.extend(extra);
+    }
+    group(ui, theme, &rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn download_source_summary_formats_mirror_proxy_and_resume() {
+        let mut cfg = DownloadConfig::default();
+        assert_eq!(
+            download_source_summary(&cfg),
+            "当前：自动选源 · 系统代理 · 断点续传开"
+        );
+        cfg.mirror = DownloadMirror::Modelscope;
+        cfg.proxy = "none".to_owned();
+        cfg.resume_enabled = false;
+        assert_eq!(
+            download_source_summary(&cfg),
+            "当前：ModelScope · 直连（禁用代理） · 断点续传关"
+        );
+    }
 }
 
 /// 请求节奏用步进控件，沿用 Windows 旧设置的范围；显示已保存的值，不在建页时改写配置。
@@ -438,6 +422,48 @@ fn field(
             Some(Message::Cancel(id)),
         )?;
     let mut row = SettingRow::new(title).control(input);
+    if let Some(info) = info {
+        row = row.info(info);
+    }
+    row.build(ui, &page.theme)
+}
+
+fn field_with_clear(
+    ui: &mut Ui<Message>,
+    page: &Page,
+    id: FieldId,
+    title: &str,
+    info: Option<&str>,
+    placeholder: &str,
+    clear_target: crate::message::ClearTarget,
+) -> Result<NodeId, RenderError> {
+    let Some(edit) = page.settings.fields.get(&id) else {
+        return SettingRow::new(title).build(ui, &page.theme);
+    };
+    let input = TextField::new(edit)
+        .placeholder(placeholder)
+        .secret(id == FieldId::ApiKey)
+        .width(FIELD_WIDTH)
+        .build(
+            ui,
+            &page.theme,
+            ("field", id),
+            move |edit| Message::Edit(id, edit),
+            Some(Message::Commit(id)),
+            Some(Message::Cancel(id)),
+        )?;
+    let clear = crate::view::parts::actions::clear_button(ui, page, clear_target)?;
+    let controls = ui.scene().node(
+        bamboo_slip::taffy::Style {
+            flex_direction: bamboo_slip::taffy::FlexDirection::Row,
+            align_items: bamboo_slip::taffy::AlignItems::CENTER,
+            gap: page.gap(8.0),
+            ..bamboo_slip::taffy::Style::default()
+        },
+        bamboo_slip::Visual::Group,
+        &[input, clear],
+    )?;
+    let mut row = SettingRow::new(title).control(controls);
     if let Some(info) = info {
         row = row.info(info);
     }

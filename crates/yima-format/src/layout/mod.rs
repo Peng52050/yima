@@ -6,7 +6,8 @@ mod metadata;
 mod section_entry;
 
 pub use header::{
-    FLAG_KEYS_CANONICAL, FORMAT_VERSION, Header, MAGIC, MAGIC_LEGACY, is_valid_magic,
+    FLAG_KEYS_CANONICAL, FLAG_UTF8_VALIDATED, FORMAT_VERSION, Header, MAGIC, MAGIC_LEGACY,
+    MAGIC_YIM, is_valid_magic,
 };
 pub use kind::Kind;
 pub use metadata::Metadata;

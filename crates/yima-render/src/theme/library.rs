@@ -45,6 +45,36 @@ impl ThemeLibrary {
         }
     }
 
+    /// 按 id 取单个主题并换成对应外观：内置主题零磁盘扫描，用户主题只读目标子目录；找不到时退回缺省主题。
+    pub fn resolve_one(dir: Option<&Path>, id: &str, dark: bool) -> Theme {
+        if let Some(builtin) = Theme::builtin(id, dark) {
+            return builtin;
+        }
+        if let Some(dir) = dir
+            && Self::validate_user_id(id).is_ok()
+        {
+            let path = dir.join(id);
+            if path.is_dir() {
+                let theme_file = path.join(THEME_FILE);
+                let skin_file = path.join(SKIN_FILE);
+                let loaded = if theme_file.is_file() {
+                    Some(Theme::from_dir(&path, dark))
+                } else if skin_file.is_file() {
+                    Some(Theme::from_skin_toml_dir(&path, id, dark))
+                } else {
+                    None
+                };
+                if let Some(Ok(theme)) = loaded
+                    && theme.id() == id
+                {
+                    return theme;
+                }
+            }
+        }
+        tracing::warn!(id, "没有这个主题，用缺省主题");
+        Theme::light().with_dark(dark)
+    }
+
     /// 全部主题（浅色），内置在前。
     pub fn themes(&self) -> &[Theme] {
         &self.themes

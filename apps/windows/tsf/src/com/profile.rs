@@ -69,9 +69,14 @@ impl ITfInputProcessorProfileActivationSink_Impl for ProfileSink_Impl {
     }
 }
 
-/// 挂上通知，返回 cookie（只用来判断挂过没有）。
-pub(super) fn advise(thread_mgr: &ITfThreadMgr, session: SessionId) -> Result<u32> {
+/// 挂上通知，返回 `(source, cookie)` 以便 `Deactivate` 时精确撤回释放 DLL 引用。
+pub(super) fn advise(thread_mgr: &ITfThreadMgr, session: SessionId) -> Result<(ITfSource, u32)> {
     let source: ITfSource = thread_mgr.cast()?;
     let sink: ITfInputProcessorProfileActivationSink = ProfileSink::new(session).into();
-    unsafe { source.AdviseSink(&ITfInputProcessorProfileActivationSink::IID, &sink) }
+    let cookie = unsafe { source.AdviseSink(&ITfInputProcessorProfileActivationSink::IID, &sink) }?;
+    Ok((source, cookie))
+}
+
+pub(super) fn unadvise(source: &ITfSource, cookie: u32) {
+    let _ = unsafe { source.UnadviseSink(cookie) };
 }

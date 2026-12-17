@@ -37,10 +37,16 @@ impl Host {
                 Some(dir) => self.load_zhiyi_model(dir),
                 None => tracing::warn!("选了知意但没下载，不用模型"),
             },
-            LocalModel::YimaMicro | LocalModel::Tongbian => match paths::p2c_model_path() {
-                Some(path) => self.load_tongbian_model(path),
-                None => tracing::warn!("选了含章·通变但没下载，不用模型"),
-            },
+        #[cfg(feature = "yima-micro")]
+        LocalModel::YimaMicro | LocalModel::Tongbian => match paths::p2c_model_path() {
+            Some(path) => self.load_tongbian_model(path),
+            None => tracing::warn!("选了含章·通变但没下载，不用模型"),
+        },
+        #[cfg(not(feature = "yima-micro"))]
+        LocalModel::Tongbian => match paths::p2c_model_path() {
+            Some(path) => self.load_tongbian_model(path),
+            None => tracing::warn!("选了含章·通变但没下载，不用模型"),
+        },
         }
     }
 

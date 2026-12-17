@@ -74,6 +74,11 @@ def fetch_bytes(urls: list[str], limit: int = 2 * 1024 * 1024) -> bytes:
     sys.exit(f"all mirrors failed: {', '.join(urls)}")
 
 
+def windows_temp_base(_min_free_bytes: int = 2 << 30) -> Path:
+    """Windows 过程与临时目录统一固定为 D:\\ProgramData\\.Temp。"""
+    return Path(r"D:\ProgramData\.Temp")
+
+
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as file:

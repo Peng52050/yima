@@ -55,7 +55,7 @@ impl Router {
 
     fn reload_schemes_in(&mut self, config: &Config, user_dirs: Option<&yima_platform::UserDirs>) {
         if let Some(reload) = &mut self.reload {
-            reload.scheme_sources = Default::default();
+            reload.scheme_sources.clear_state();
             reload.applied_scheme_config = config.clone();
         }
         let custom = user_dirs
@@ -79,6 +79,8 @@ impl Router {
     ) {
         if let Some(root) = custom {
             config.apply_shortcodes(&mut self.engine, root);
+            self.engine
+                .reload_semicolon_phrases_dir(&root.join("schemes"), &config.shortcode_scope());
         } else {
             self.engine
                 .set_shortcodes(yima_core::ShortcodeTable::default());
@@ -108,9 +110,15 @@ impl Router {
         let schemes_dir = custom_root.join("schemes");
         let manifest = yima_platform::scheme_manifest::SchemeManifest::load(&schemes_dir);
 
-        // 双拼/主方案轴与独立辅码轴正交解耦：仅当用户未在 `[aux_code]` 显式指定独立辅码方案时，
-        // 才兼容旧版 `scheme = "<rime_aux_id>"` 自动挂载。
-        let has_explicit_aux = config.aux_code.enabled && !config.aux_code.scheme.trim().is_empty();
+        // 双拼/主方案轴与独立辅码轴正交解耦：显式注册为 `kind = "aux"` 的 Rime 辅码方案优先挂载自身辅码表，
+        // 其余方案仅在 `[aux_code]` 未显式指定时兼容 `scheme = "<rime_aux_id>"`。
+        let manifest_aux = config
+            .general
+            .custom_shuangpin()
+            .as_deref()
+            .is_some_and(|id| manifest.find(id, yima_platform::aux_schemes::KIND).is_some());
+        let has_explicit_aux =
+            !manifest_aux && config.aux_code.enabled && !config.aux_code.scheme.trim().is_empty();
         if !has_explicit_aux && let Some(custom_id) = config.general.custom_shuangpin() {
             let scheme_dir = manifest
                 .find(&custom_id, yima_platform::aux_schemes::KIND)
@@ -156,11 +164,18 @@ impl Router {
         } else {
             String::new()
         };
+        let mut attached_scheme_dicts = false;
         if !active_scheme_id.is_empty()
             && let Some(m) = manifest
                 .find(&active_scheme_id, yima_platform::aux_schemes::KIND)
                 .or_else(|| {
                     manifest.find(&active_scheme_id, yima_platform::shuangpin_schemes::KIND)
+                })
+                .or_else(|| {
+                    manifest.schemes.iter().find(|s| {
+                        s.id.trim() == active_scheme_id
+                            && !s.kind.trim().eq_ignore_ascii_case(yima_platform::code_schemes::KIND)
+                    })
                 })
         {
             let dict_paths = m.resolve_dict_paths(&schemes_dir);
@@ -176,11 +191,15 @@ impl Router {
                     all.extend(scheme_dicts);
                     self.engine
                         .set_extra_dictionaries_with_scheme_tail(all, scheme_count);
-                    if let Some(reload) = &mut self.reload {
-                        reload.scheme_dicts_active = true;
-                    }
+                    attached_scheme_dicts = true;
                 }
             }
+        }
+        if let Some(reload) = &mut self.reload {
+            if !attached_scheme_dicts && reload.scheme_dicts_active {
+                self.engine.replace_scheme_extra_dictionaries(Vec::new());
+            }
+            reload.scheme_dicts_active = attached_scheme_dicts;
         }
         if !active_scheme_id.is_empty()
             && let Some(overlay) = manifest.overlay_for(&active_scheme_id)
@@ -261,21 +280,27 @@ impl Router {
             self.config.aux_code_key = self.engine.aux_code_key();
         }
         if let Some(raw) = &overlay.aux_code_gather_key {
-            let mut keys = raw.trim().chars();
-            if let (Some(key), None) = (keys.next(), keys.next())
-                && yima_core::is_valid_aux_code_key(key, config.general.page_keys())
-            {
-                let conflict = yima_platform::validate_key_bindings(config, Some(overlay))
-                    .into_iter()
-                    .find(|item| {
-                        use yima_platform::KeyBinding::AuxCodeGatherKey;
-                        item.primary == AuxCodeGatherKey || item.secondary == AuxCodeGatherKey
-                    });
-                if let Some(conflict) = conflict {
-                    tracing::warn!(?conflict, "Ignored conflicting scheme auxiliary gather key");
-                } else {
-                    self.engine
-                        .set_aux_gather_key(key, config.general.page_keys());
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                self.engine
+                    .set_aux_gather_key(None, config.general.page_keys());
+            } else {
+                let mut keys = trimmed.chars();
+                if let (Some(key), None) = (keys.next(), keys.next())
+                    && yima_core::is_valid_aux_code_key(key, config.general.page_keys())
+                {
+                    let conflict = yima_platform::validate_key_bindings(config, Some(overlay))
+                        .into_iter()
+                        .find(|item| {
+                            use yima_platform::KeyBinding::AuxCodeGatherKey;
+                            item.primary == AuxCodeGatherKey || item.secondary == AuxCodeGatherKey
+                        });
+                    if let Some(conflict) = conflict {
+                        tracing::warn!(?conflict, "Ignored conflicting scheme auxiliary gather key");
+                    } else {
+                        self.engine
+                            .set_aux_gather_key(Some(key), config.general.page_keys());
+                    }
                 }
             }
         }
@@ -498,7 +523,7 @@ impl Router {
             .map_err(|error| tracing::warn!(%error, "Scheme switch could not be committed"))
             .ok()??;
         if let Some(reload) = &mut self.reload {
-            reload.scheme_sources = Default::default();
+            reload.scheme_sources.clear_state();
             reload.applied_scheme_config = new_cfg.clone();
         }
         self.reset_composition();

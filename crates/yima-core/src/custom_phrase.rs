@@ -34,6 +34,10 @@ pub struct CustomPhrase {
 
     /// 是否启用。
     pub enabled: bool,
+
+    /// 作用域方案 ID（`None` 表示全局通用，`Some(id)` 表示仅该方案生效）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<String>,
 }
 
 /// 配置里的一条：0.3 之前写的是固定位置 `position`（1–9），读进来换成权重，第 1 位最高。
@@ -46,6 +50,8 @@ struct StoredPhrase {
     position: Option<u32>,
     #[serde(default = "enabled")]
     enabled: bool,
+    #[serde(default)]
+    scheme: Option<String>,
 }
 
 impl TryFrom<StoredPhrase> for CustomPhrase {
@@ -63,6 +69,10 @@ impl TryFrom<StoredPhrase> for CustomPhrase {
             text: stored.text,
             weight,
             enabled: stored.enabled,
+            scheme: stored
+                .scheme
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty()),
         })
     }
 }
@@ -178,7 +188,7 @@ pub fn validate_phrases(phrases: &[CustomPhrase]) -> Result<(), String> {
         if phrase.text.is_empty() {
             return Err(tr("phrases.empty").into());
         }
-        if !seen.insert((&phrase.code, &phrase.text)) {
+        if !seen.insert((&phrase.code, &phrase.text, &phrase.scheme)) {
             return Err(tr_args("phrases.duplicate", &[("code", &phrase.code)]));
         }
     }
@@ -306,6 +316,7 @@ impl CustomPhrase {
             text: text.to_owned(),
             weight: DEFAULT_WEIGHT,
             enabled: true,
+            scheme: None,
         }
     }
 

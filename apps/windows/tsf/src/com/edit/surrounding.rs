@@ -11,7 +11,8 @@ use windows::Win32::System::Variant::VT_UNKNOWN;
 use windows::Win32::UI::TextServices::{
     GUID_PROP_INPUTSCOPE, IS_ALPHANUMERIC_PIN, IS_NUMERIC_PASSWORD, IS_NUMERIC_PIN, IS_PASSWORD,
     IS_PRIVATE, ITfContext, ITfEditSession, ITfEditSession_Impl, ITfInputScope, ITfRange,
-    InputScope, TF_ANCHOR_START, TF_DEFAULT_SELECTION, TF_ES_READ, TF_ES_SYNC, TF_SELECTION,
+    InputScope, TF_ANCHOR_START, TF_DEFAULT_SELECTION, TF_ES_ASYNCDONTCARE, TF_ES_READ,
+    TF_SELECTION,
 };
 use windows::core::{Interface, Result as WinResult, implement};
 
@@ -55,7 +56,7 @@ pub(crate) fn verify_word_guide_scope(context: &ITfContext, client_id: u32) -> b
         verified: verified.clone(),
     }
     .into();
-    super::update::request(context, client_id, session, TF_ES_READ | TF_ES_SYNC).is_ok()
+    super::update::request(context, client_id, session, TF_ES_READ | TF_ES_ASYNCDONTCARE).is_ok()
         && verified.get()
 }
 

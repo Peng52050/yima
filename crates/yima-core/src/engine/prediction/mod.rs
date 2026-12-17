@@ -129,7 +129,7 @@ impl Engine {
                     self.shuangpin.as_deref(),
                     self.zhuyin,
                     &self.fuzzy,
-                    self.direct_aux_active().then_some(self.aux_gather_key),
+                    if self.direct_aux_active() { self.aux_gather_key } else { None },
                 ))
         {
             return None;

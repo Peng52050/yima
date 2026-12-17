@@ -54,7 +54,14 @@ impl ImportTarget {
         } else {
             ShortcodeTable::preview_import(&text, columns)
         };
+        let split = yima_core::split_semicolon_and_shortcodes(&text);
         if preview.table.is_empty() {
+            if split.semicolon_count > 0 {
+                return Err(tr_args(
+                    "shortcodes.only_semicolon_hint",
+                    &[("n", &split.semicolon_count)],
+                ));
+            }
             return Err(tr("shortcodes.no_entries").to_owned());
         }
         let target = self.root.join(&self.scope).join("shortcodes.source");
@@ -62,7 +69,7 @@ impl ImportTarget {
         let baseline =
             ShortcodeTable::source_stamp(&self.root, &self.scope).map_err(|e| e.to_string())?;
         let current = ShortcodeTable::existing_count(&self.root, &self.scope);
-        let note = tr_args(
+        let mut note = tr_args(
             "shortcodes.preview",
             &[
                 ("name", &self.name),
@@ -75,6 +82,13 @@ impl ImportTarget {
                 ("examples", &examples),
             ],
         );
+        if split.semicolon_count > 0 {
+            note.push('\n');
+            note.push_str(&tr_args(
+                "shortcodes.mixed_semicolon_hint",
+                &[("n", &split.semicolon_count)],
+            ));
+        }
         Ok(ImportStep::Prompt(ImportPrompt::Confirm(Box::new(
             PreparedImport {
                 target: self,
@@ -111,6 +125,9 @@ impl PreparedImport {
 }
 
 fn same_shortcode_target(path: &Path, scope: &str) -> Result<(), String> {
+    if scope == yima_core::SYMBOLS_SHARED_DIR {
+        return Ok(());
+    }
     let current = yima_platform::Config::load(path).map_err(|e| e.to_string())?;
     if current.shortcode_scope() != scope {
         return Err(tr("shortcodes.changed_scope").to_owned());
@@ -132,6 +149,9 @@ fn read_import(path: &Path) -> Result<String, String> {
 
 impl Settings {
     pub(crate) fn shortcode_name(&self, scope: &str) -> String {
+        if scope == yima_core::SYMBOLS_SHARED_DIR {
+            return tr("common.scope_global").to_owned();
+        }
         self.library
             .code_schemes
             .iter()
@@ -259,8 +279,12 @@ impl Settings {
         }
     }
 
-    fn shortcode_target(&self) -> Result<(PathBuf, String), String> {
-        let scope = self.config.shortcode_scope();
+    pub(super) fn shortcode_target(&self) -> Result<(PathBuf, String), String> {
+        let scope = if self.shortcode_global {
+            yima_core::SYMBOLS_SHARED_DIR.to_owned()
+        } else {
+            self.config.shortcode_scope()
+        };
         if !ShortcodeTable::valid_scope(&scope) {
             return Err(tr("shortcodes.invalid_scope").to_owned());
         }

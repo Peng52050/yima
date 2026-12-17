@@ -226,6 +226,95 @@ impl Engine {
         Some(committed)
     }
 
+    fn commit_top_candidate(&mut self, candidate: &Candidate) -> String {
+        self.ding_42_selection = None;
+        self.invalidate_choice_snapshot();
+        let text = self.commit_with(
+            candidate,
+            super::input_log::InputSource::from(candidate.kind),
+            None,
+        );
+        self.take_held() + &text
+    }
+
+    /// 无格式顶功（二三四混顶 / 小锋顶）：在允许同前缀多码长共存下，按 DP 最优切分结合前瞻窗口
+    /// 或无后续合法切分路径，自动把已定界的最左段顶上屏并保留余串继续组句（回溯顶屏）。
+    /// 返回 `Some` 时仅消费已定界前缀，`c` 仍需调用方照常 `push(c)`。
+    pub fn try_no_pattern_top(&mut self, c: char) -> Option<String> {
+        if self.phonetic
+            || self.english_mode
+            || self.aux_code.is_some()
+            || self.making_word
+            || self.raw_mode()
+            || self.expression_mode()
+            || self.question_mode()
+        {
+            return None;
+        }
+        let scheme = self.code.as_ref()?.clone();
+        if !scheme.no_pattern_active() || !scheme.table.accepts_key(c) {
+            return None;
+        }
+        let scope = self.composition.scope().to_owned();
+        if scope.is_empty() {
+            return None;
+        }
+        let next_keys = format!("{scope}{c}");
+        let next_paths = self.no_pattern_dp(&next_keys, &scheme);
+        if next_paths.is_empty() {
+            let cur_paths = self.no_pattern_dp(&scope, &scheme);
+            let best = cur_paths.first()?;
+            let word: String = best.segments.iter().map(|s| s.text.as_str()).collect();
+            if word.is_empty() {
+                return None;
+            }
+            let codes: String = best
+                .segments
+                .iter()
+                .map(|s| s.code.as_str())
+                .collect::<Vec<_>>()
+                .join("'");
+            let candidate = Candidate {
+                text: self.traditional.convert_remember(&word),
+                kind: CandidateKind::Code,
+                syllables: Vec::new(),
+                reading: None,
+                translation: None,
+                aux_code: scheme.show_code.then_some(codes),
+            };
+            let committed = self.commit_top_candidate(&candidate);
+            return Some(committed);
+        }
+        let best = &next_paths[0];
+        if best.segments.len() < 2 {
+            return None;
+        }
+        let seg0 = &best.segments[0];
+        if !seg0.exact || seg0.end == 0 || seg0.end > scope.len() {
+            return None;
+        }
+        let window_limit = scheme.effective_code_length().saturating_mul(2).max(6);
+        let unambiguous_head = next_paths
+            .iter()
+            .all(|p| p.segments.first().is_some_and(|s| s.end == seg0.end))
+            && next_keys
+                .get(..seg0.end + 1)
+                .is_some_and(|ext| self.code_hits(ext, 1).is_empty());
+        if next_keys.len() < window_limit && !unambiguous_head {
+            return None;
+        }
+        let candidate = Candidate {
+            text: self.traditional.convert_remember(&seg0.text),
+            kind: CandidateKind::Code,
+            syllables: Vec::new(),
+            reading: None,
+            translation: None,
+            aux_code: Some(seg0.code.clone()),
+        };
+        let committed = self.commit_top_candidate(&candidate);
+        Some(committed)
+    }
+
     /// 敲 `c` 之前要不要先顶字：方案开着顶字、编码已满码长且有候选、`c` 是合法编码键。
     /// 是的话壳先把高亮候选上屏，再把 `c` 收进缓冲区，它就是下一段编码的第一个键。
     pub fn code_tops(&self, c: char) -> bool {
@@ -236,6 +325,9 @@ impl Engine {
             return false;
         }
         let scope = self.composition.scope();
+        if !self.phonetic && scheme.no_pattern_active() {
+            return false;
+        }
         if !self.phonetic && scheme.standard_yima() {
             let c = c.to_ascii_lowercase();
             return scheme.top
@@ -272,6 +364,7 @@ impl Engine {
                 }
             }
             CodeInputMode::DingSparse => self.code_hits(&format!("{scope}{c}"), 1).is_empty(),
+            CodeInputMode::DingNoPattern => false,
             CodeInputMode::Auto => scheme.top && scope.len() >= scheme.code_length,
         };
         if by_mode {
@@ -299,6 +392,12 @@ impl Engine {
             return None;
         }
         let scope = self.composition.scope();
+        if !self.phonetic && scheme.no_pattern_active() {
+            let paths = self.no_pattern_dp(scope, scheme);
+            if paths.iter().any(|p| p.segments.len() >= 2) {
+                return None;
+            }
+        }
         let enabled = if self.phonetic {
             scheme.mixed_auto_commit
         } else {
@@ -426,5 +525,66 @@ impl Engine {
             && text.chars().all(|c| scheme.table.accepts_key(c))
             && self.wubi_temp_pinyin(text).is_none();
         plain.then_some(scheme)
+    }
+}
+
+#[cfg(test)]
+mod no_pattern_tests {
+    use super::*;
+    use crate::code_scheme::DingCategory;
+    use yima_dictionary::CodeTable;
+
+    fn no_pattern_engine(tsv: &str) -> Engine {
+        let table = CodeTable::parse(tsv).unwrap();
+        let mut scheme = CodeScheme::new("xiaofeng_test", table);
+        scheme.input_mode = CodeInputMode::DingNoPattern;
+        scheme.ding_rule.category = DingCategory::NoPattern;
+        scheme.ding_rule.major_keys = "abcdefghijklmnopqrstuvwxyz".into();
+        scheme.ding_rule.minor_keys.clear();
+        scheme.top = true;
+        let dict = yima_dictionary::Dictionary::parse("你\tni\t1000\n").unwrap();
+        let mut engine = Engine::new(dict);
+        engine.set_code_scheme(Some(scheme));
+        engine.set_phonetic(false);
+        engine
+    }
+
+    #[test]
+    fn no_pattern_settled_prefix_tops_without_ab_split() {
+        // 全字母可用、无 A/B 分区：`abc` 后敲 `d`，若 `abcd` 无任何前缀则立刻顶出 `他`
+        let mut eng = no_pattern_engine("他\tabc\t500\n的\tdefg\t500\n");
+        for ch in ['a', 'b', 'c'] {
+            assert!(eng.try_no_pattern_top(ch).is_none());
+            eng.push(ch);
+        }
+        assert_eq!(eng.try_no_pattern_top('d').as_deref(), Some("他"));
+        eng.push('d');
+        assert_eq!(eng.composition().scope(), "d");
+    }
+
+    #[test]
+    fn no_pattern_backtrack_window_disambiguates_3_plus_4_and_tops_first_segment() {
+        // 核心场景：`abc+defg` (3+4) 与 `abcd+efg` (4+3) 共存时，先保留在 7 键窗口内整句 DP 择优，第 8 键到达时顶出首段
+        let mut eng = no_pattern_engine(
+            "中\tabc\t5000\n国\tdefg\t5000\n甲\tabcd\t10\n乙\tefg\t10\n人\th\t5000\n",
+        );
+        for ch in ['a', 'b', 'c', 'd', 'e', 'f', 'g'] {
+            assert_eq!(
+                eng.try_no_pattern_top(ch),
+                None,
+                "key {ch} should stay in 7-key DP window"
+            );
+            eng.push(ch);
+        }
+        let q = eng.query().unwrap();
+        assert_eq!(q.candidates.items[0].text, "中国");
+        assert_eq!(q.typed_display.as_deref(), Some("abc'defg"));
+
+        // 第 8 键到达（窗口达 8 码）：自动顶出首段 `中`，缓冲精确保留 `defg` + `h`
+        assert_eq!(eng.try_no_pattern_top('h').as_deref(), Some("中"));
+        eng.push('h');
+        assert_eq!(eng.composition().scope(), "defgh");
+        let q2 = eng.query().unwrap();
+        assert_eq!(q2.candidates.items[0].text, "国人");
     }
 }

@@ -84,8 +84,8 @@ pub struct TextService {
     /// 单击中英切换键切中英的判定。
     key_tap: KeyTap,
 
-    /// 语言 profile 通知挂上后的 cookie；挂一次就够（见 [`super::profile`]）。
-    profile_cookie: Cell<Option<u32>>,
+    /// 语言 profile 通知挂上后的 `(source, cookie)`，停用时撤回，保证 DLL 引用计数可归零。
+    profile_sink: RefCell<Option<(ITfSource, u32)>>,
 
     /// 登记成保留键的「翻译选中文字」组合；停用时撤掉（见 [`preserved`](crate::com::key::preserved)）。
     translate_combo: Cell<Option<KeyCombo>>,
@@ -95,6 +95,15 @@ pub struct TextService {
 
     /// 已登记的简繁切换键，配置变化时原地替换。
     traditional_combo: Cell<Option<KeyCombo>>,
+
+    /// 已登记的方案轮切键，配置变化时原地替换。
+    switch_scheme_combo: Cell<Option<KeyCombo>>,
+
+    /// 已登记的带 Alt 顶功模式切换键。
+    ding_mode_combo: Cell<Option<KeyCombo>>,
+
+    /// 组句期带 Alt 组合快捷键已登记槽位列表。
+    alt_composing_combos: RefCell<Vec<KeyCombo>>,
 
     /// Ctrl + Alt + Space 切换键当前是否已登记为保留键（`[shortcut] switch_mode` 勾了它时才有）。
     switch_preserved: Cell<bool>,
@@ -239,10 +248,13 @@ impl TextService {
             mode_sinks: RefCell::new(Vec::new()),
             focus_sink: RefCell::new(None),
             key_tap: KeyTap::default(),
-            profile_cookie: Cell::new(None),
+            profile_sink: RefCell::new(None),
             translate_combo: Cell::new(None),
             translate_panel_combo: Cell::new(None),
             traditional_combo: Cell::new(None),
+            switch_scheme_combo: Cell::new(None),
+            ding_mode_combo: Cell::new(None),
+            alt_composing_combos: RefCell::new(Vec::new()),
             switch_preserved: Cell::new(false),
             punctuation_combo: Cell::new(None),
             predict_combo: Cell::new(None),

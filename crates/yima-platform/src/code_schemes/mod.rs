@@ -364,7 +364,13 @@ fn read_packed(path: &Path, bundled: bool) -> Option<CodeSchemeEntry> {
         }
     };
     let descriptor = descriptor::packed_defaults(&id, bundled);
-    let phrase_rule = if id == WUBI86 { WUBI86 } else { "" }.to_owned();
+    let phrase_rule = if !descriptor.phrase_rule.is_empty() {
+        descriptor.phrase_rule
+    } else if id == WUBI86 {
+        WUBI86.to_owned()
+    } else {
+        String::new()
+    };
     Some(
         CodeSchemeEntry {
             label: if !descriptor.name.trim().is_empty() {

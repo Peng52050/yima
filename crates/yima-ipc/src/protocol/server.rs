@@ -66,9 +66,19 @@ pub struct InputSettings {
     pub toggle_ding_mode: Option<KeyCombo>,
     #[serde(default)]
     pub delete_user_code_word: Option<KeyCombo>,
+    #[serde(default)]
+    pub switch_scheme: Option<KeyCombo>,
+    #[serde(default)]
+    pub pick_char: Option<KeyCombo>,
+    #[serde(default = "passthrough_fullscreen_default")]
+    pub passthrough_fullscreen_games: bool,
 }
 
 fn english_candidates_default() -> bool {
+    true
+}
+
+fn passthrough_fullscreen_default() -> bool {
     true
 }
 
@@ -105,6 +115,9 @@ impl Default for InputSettings {
             toggle_tips: None,
             toggle_ding_mode: None,
             delete_user_code_word: None,
+            switch_scheme: None,
+            pick_char: None,
+            passthrough_fullscreen_games: true,
         }
     }
 }

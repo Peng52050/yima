@@ -24,11 +24,11 @@ use crate::system::paths;
 /// 消息挂在主题行下面。
 const SLOT: &str = "themes";
 
-/// 单个主题包最大体积（主题仓库投稿上限是 5 MiB，这里留一倍余量）。
-const MAX_ARCHIVE_BYTES: usize = 10 * 1024 * 1024;
+/// 单个主题包最大体积（支持整套 148+ 主题合集压缩包）。
+const MAX_ARCHIVE_BYTES: usize = 32 * 1024 * 1024;
 
 /// 解压后的总字节上限，逐条目扣减，防 zip bomb。
-const MAX_UNCOMPRESSED_BYTES: usize = 20 * 1024 * 1024;
+const MAX_UNCOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
 
 /// 同一进程里连着导入时让临时目录名不撞。
 static STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -63,6 +63,7 @@ impl Settings {
             Ok(imported) => {
                 tracing::info!(id = imported.id, "theme imported");
                 self.themes = ThemeLibrary::load(Some(&themes_dir));
+                self.theme_page = 0;
                 let mut previews = self.previews.borrow_mut();
                 for id in &imported.changed_ids {
                     previews.clear_theme(id);

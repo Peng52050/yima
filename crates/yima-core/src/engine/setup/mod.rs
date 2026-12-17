@@ -65,6 +65,14 @@ impl Engine {
         Ok(())
     }
 
+    pub fn set_scheme_scope(&mut self, scope: impl Into<String>) {
+        let scope = scope.into();
+        if self.scheme_scope != scope {
+            self.scheme_scope = scope;
+            self.invalidate_choice_snapshot();
+        }
+    }
+
     /// 设内置双拼方案，`None` 回到全拼。
     pub fn set_shuangpin(&mut self, scheme: Option<Scheme>) {
         self.set_shuangpin_layout(scheme.map(|scheme| Arc::new(scheme.layout().clone())));
@@ -195,6 +203,7 @@ impl Engine {
         self.cancel_rescoring();
         self.chain.reset();
         self.code = scheme;
+        self.sync_user_words_yaml_target();
         *self.correction_cache.borrow_mut() = None;
         self.forget_span_cache();
     }
@@ -277,7 +286,11 @@ impl Engine {
             self.cancel_rescoring();
             self.chain.reset();
         }
+        let changed = self.phonetic != on;
         self.phonetic = on;
+        if changed {
+            self.sync_user_words_yaml_target();
+        }
         *self.correction_cache.borrow_mut() = None;
         self.forget_span_cache();
     }
@@ -459,6 +472,24 @@ impl Engine {
             self.super_abbreviation = enabled;
             self.invalidate_spelling_rules();
         }
+    }
+
+    /// 挂载预展开后的 Rime 超级简拼规则画像（`erase/` + `abbrev/`）。
+    pub fn set_super_abbrev_profile(&mut self, profile: crate::correction::SuperAbbrevProfile) {
+        if self.super_abbrev != profile {
+            self.super_abbrev = profile;
+            self.invalidate_spelling_rules();
+        }
+    }
+
+    /// 编译并应用一组 Rime `erase/` 与 `abbrev/` 超级简拼规则。
+    pub fn set_super_abbrev_rules(
+        &mut self,
+        lines: &[&str],
+    ) -> Result<(), crate::correction::RimeRuleError> {
+        let profile = crate::correction::compile_rime_super_abbrev(lines)?;
+        self.set_super_abbrev_profile(profile);
+        Ok(())
     }
 
     /// 控制全拼的键盘别名（例如 qv/qu、lue/lve）。规范 u 与表示 ü 的 lv 等不受影响。
@@ -658,6 +689,12 @@ impl Engine {
     pub fn with_language_model(mut self, model: Box<dyn LanguageModel>) -> Self {
         self.language_model = model;
         self
+    }
+
+    /// 热切换静态语言模型（三元 / 万象 `.gram` / 关闭）。
+    pub fn set_language_model(&mut self, model: Box<dyn LanguageModel>) {
+        self.language_model = model;
+        self.forget_span_cache();
     }
 
     /// 静态语言模型（没接就是 [`crate::sentence::NoLanguageModel`]）：评测工具拿它按 [`crate::sentence::segment_text`] 切汉字文本。

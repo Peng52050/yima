@@ -35,6 +35,7 @@ const SECTIONS: [&[PageId]; 4] = [
     &[
         PageId::Phrases,
         PageId::Dictionaries,
+        PageId::Model,
         PageId::Cloud,
         PageId::Stats,
         PageId::Vocabulary,
@@ -195,6 +196,7 @@ fn tint(id: PageId) -> Color {
         PageId::Phrases => Color::rgb(0xF7, 0x6B, 0x15),
         PageId::Dictionaries => Color::rgb(0xA0, 0x52, 0x2D),
         PageId::Cloud => Color::rgb(0x00, 0x91, 0xFF),
+        PageId::Model => Color::rgb(0x12, 0xA5, 0x94),
         PageId::Stats => Color::rgb(0xE5, 0x48, 0x4D),
         PageId::Vocabulary => Color::rgb(0x8E, 0x4E, 0xC6),
         PageId::Experimental => Color::rgb(0x12, 0xA5, 0x94),

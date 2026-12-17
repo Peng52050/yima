@@ -37,12 +37,35 @@ pub fn vocabulary(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
         },
     };
     let mut out = vec![switches(ui, page, book)?];
-    match book.view {
-        View::Timeline => out.extend(timeline::timeline(ui, page, book)?),
-        View::Words => out.extend(words::words(ui, page, book)?),
-    }
+    out.extend(vocabulary_for_view(ui, page, book.view)?);
     out.extend(manage(ui, page, book)?);
     Ok(out)
+}
+
+pub(crate) fn vocabulary_for_view(
+    ui: &mut Ui<Message>,
+    page: &Page,
+    view: View,
+) -> Result<Vec<NodeId>, RenderError> {
+    let empty;
+    let book = match &page.settings.vocabulary {
+        Some(book) => book,
+        None => match Vocabulary::empty(&page.settings.config.general) {
+            Some(book) => {
+                empty = book;
+                &empty
+            }
+            None => return Ok(Vec::new()),
+        },
+    };
+    let key = ui.key(match view {
+        View::Timeline => "vocab-timeline",
+        View::Words => "vocab-words",
+    });
+    ui.region(key, |ui| match view {
+        View::Timeline => timeline::timeline(ui, page, book),
+        View::Words => words::words(ui, page, book),
+    })
 }
 
 /// 顶上一行：视图，记过几门语言时再加语言（竹青是分段控件，另两种外观是下拉框）。
@@ -115,13 +138,13 @@ fn manage(
         clear = clear.primary();
     }
     let clear = clear.build(ui, theme, "vocabulary-clear", Message::VocabularyClear)?;
-    let export_yaml_btn = Button::new("导出 .dict.yaml").build(
+    let export_yaml_btn = Button::new(tr("vocabulary.export_sys_yaml")).build(
         ui,
         theme,
         "export-system-words-yaml",
         Message::ExportSystemWords { yaml: true },
     )?;
-    let export_tsv_btn = Button::new("导出 TSV").build(
+    let export_tsv_btn = Button::new(tr("vocabulary.export_sys_tsv")).build(
         ui,
         theme,
         "export-system-words-tsv",
@@ -138,8 +161,8 @@ fn manage(
         with_notice(
             ui,
             page,
-            SettingRow::new("导出系统造词（带编码）")
-                .info("按当前方案编码规则导出标准 Rime/万象 .dict.yaml 或 TSV，可直接回挂词库")
+            SettingRow::new(tr("vocabulary.export_sys_title"))
+                .info(tr("vocabulary.export_sys_info"))
                 .control(sys_export_buttons),
             "system_words_export",
         )?,

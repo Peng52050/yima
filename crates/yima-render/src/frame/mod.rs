@@ -8,7 +8,7 @@ mod tone;
 pub use mode::Mode;
 pub use preedit::{Preedit, PreeditSegment, PreeditStyle};
 pub use row::Row;
-pub use tone::Tone;
+pub use tone::{MarkerStyle, Tone};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Frame {

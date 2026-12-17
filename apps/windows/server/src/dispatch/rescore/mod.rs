@@ -41,6 +41,7 @@ impl Router {
 
     /// 热加载：开关、选的模型、知意版本或模型目录文件快照变了就重载 / 卸载，档位与调度参数每次都套。
     pub(super) fn apply_model_config(&mut self, config: &LocalModelConfig) {
+        yima_neural::set_inference_threads(config.effective_threads());
         let stamp = self.model_dirs.stamp(config);
         let changed =
             !config.loads_same_model(&self.applied_model) || stamp != self.applied_model_stamp;
@@ -124,6 +125,7 @@ impl Router {
         self.engine.set_async_sentence_scorer(None);
         self.engine.set_choice_model(None);
         self.rescore.stop();
+        yima_neural::release_inference_pool();
     }
 
     /// 加载线程有结果了就接到 Engine 上；每次按键 / tick 顺手看一眼，不阻塞。
@@ -226,6 +228,9 @@ impl Router {
             self.word_notice
                 .as_ref()
                 .map(|(_, at)| at.saturating_duration_since(Instant::now())),
+            self.pending_learning_flush
+                .filter(|_| self.engine.composition().is_empty())
+                .map(|at| at.saturating_duration_since(Instant::now())),
         ]
         .into_iter()
         .flatten()
@@ -238,6 +243,14 @@ impl Router {
         self.advance_rescoring();
         self.advance_key_hint();
         self.poll_config_reload();
+        if self.engine.composition().is_empty()
+            && (self
+                .pending_learning_flush
+                .is_some_and(|at| at <= Instant::now())
+                || self.last_flush.elapsed() >= super::LEARNING_FLUSH_INTERVAL)
+        {
+            self.flush_learning();
+        }
         if self
             .word_notice
             .as_ref()
@@ -387,4 +400,27 @@ fn windows_power_state() -> (bool, bool) {
         }
     }
     (false, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_learning_flush_does_not_busy_spin_while_composing() {
+        let dict = yima_dictionary::Dictionary::parse("你\tni\t10\n").unwrap();
+        let mut router = Router::new(yima_core::Engine::new(dict), crate::dispatch::RouterConfig::default());
+        router.engine.push('n');
+        assert!(!router.engine.composition().is_empty());
+        router.pending_learning_flush = Some(Instant::now() - Duration::from_secs(1));
+
+        assert!(router.next_tick() >= Duration::from_millis(100));
+        router.tick();
+        assert!(router.pending_learning_flush.is_some());
+
+        router.engine.clear();
+        assert_eq!(router.next_tick(), Duration::ZERO);
+        router.tick();
+        assert!(router.pending_learning_flush.is_none());
+    }
 }

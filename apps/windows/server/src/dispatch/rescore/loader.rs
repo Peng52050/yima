@@ -47,6 +47,7 @@ impl ModelLoader {
     /// 起线程加载并预热一次；线程起不来返回 `None`。
     pub(super) fn spawn(files: ModelFiles, config: &LocalModelConfig) -> Option<Self> {
         let cancelled = Arc::new(AtomicBool::new(false));
+        yima_neural::set_inference_threads(config.effective_threads());
         let threads = config
             .effective_threads()
             .unwrap_or(DEFAULT_AUTO_ZHIYI_THREADS);

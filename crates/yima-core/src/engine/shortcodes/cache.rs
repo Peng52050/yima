@@ -247,7 +247,20 @@ impl ShortcodeTable {
     }
 
     pub fn for_scheme(root: &Path, id: &str) -> Self {
-        Self::read_scheme(root, id, true)
+        let shared_dir = crate::engine::symbol_files::SYMBOLS_SHARED_DIR;
+        if id.eq_ignore_ascii_case(shared_dir) {
+            return Self::read_scheme(root, shared_dir, true);
+        }
+        let mut table = Self::read_scheme(root, shared_dir, true);
+        let scoped = Self::read_scheme(root, id, true);
+        if table.is_empty() {
+            scoped
+        } else if scoped.is_empty() {
+            table
+        } else {
+            table.merge(scoped);
+            table
+        }
     }
 
     pub fn existing_count(root: &Path, id: &str) -> usize {

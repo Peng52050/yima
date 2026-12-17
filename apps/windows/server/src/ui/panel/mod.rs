@@ -22,9 +22,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCWSTR, Result, w};
 
 use yima_core::GRID_ROWS;
-use yima_render::{FontLibrary, HitRegion, HitTarget, PanelHit, Renderer, Theme, system_fonts};
+use yima_render::{HitRegion, HitTarget, PanelHit, Renderer, Theme, system_fonts};
 
-use super::candidates::{place, resolve_dark};
+use super::candidates::{place_with_dpi, resolve_dark};
 use super::layered;
 use super::layered::backdrop::{self, Backdrop};
 use super::monitor;
@@ -179,7 +179,7 @@ impl PanelWindow {
         let origin = match anchor {
             Some(rect) => {
                 let overhang = rendered.visible_overhang();
-                place(rect, size, (overhang.0 as i32, overhang.1 as i32))
+                place_with_dpi(rect, size, (overhang.0 as i32, overhang.1 as i32), dpi)
             }
             None => self.shared.origin.get(),
         };
@@ -257,7 +257,7 @@ fn content(frame: PanelFrame) -> yima_render::PanelFrame {
 }
 
 fn new_renderer(theme: &Theme) -> Option<Renderer> {
-    match FontLibrary::system("zh-CN") {
+    match crate::ui::painter::shared_system_fonts() {
         Ok(library) => {
             let mut renderer = Renderer::new(library);
             renderer.load_theme_fonts(theme, system_fonts::family_files);

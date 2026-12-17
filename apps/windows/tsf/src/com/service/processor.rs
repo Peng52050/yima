@@ -58,9 +58,9 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
             Err(error) => log(&format!("挂云联想轮询定时器失败: {error}")),
         }
 
-        if self.profile_cookie.get().is_none() {
+        if self.profile_sink.borrow().is_none() {
             match profile::advise(&thread_mgr, crate::com::session_id()) {
-                Ok(cookie) => self.profile_cookie.set(Some(cookie)),
+                Ok(advice) => *self.profile_sink.borrow_mut() = Some(advice),
                 Err(error) => log(&format!("监听输入法切换失败: {error}")),
             }
         }
@@ -113,6 +113,9 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
         if let Some((source, cookie)) = self.focus_sink.borrow_mut().take() {
             focus::unadvise(&source, cookie);
         }
+        if let Some((source, cookie)) = self.profile_sink.borrow_mut().take() {
+            profile::unadvise(&source, cookie);
+        }
         self.remove_lang_bar_item();
         self.poll_timer.borrow_mut().take();
         // 切走输入法时敲了一半的拼音原样落定，再关会话。
@@ -125,6 +128,15 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
             self.drop_switch_preserved_key(&keystroke);
             if let Some(combo) = self.traditional_combo.take() {
                 preserved::unregister_traditional(&keystroke, combo);
+            }
+            if let Some(combo) = self.switch_scheme_combo.take() {
+                preserved::unregister(&keystroke, &preserved::GUID_SWITCH_SCHEME, combo);
+            }
+            if let Some(combo) = self.ding_mode_combo.take() {
+                preserved::unregister(&keystroke, &preserved::GUID_DING_MODE, combo);
+            }
+            for (slot, combo) in self.alt_composing_combos.borrow_mut().drain(..).enumerate() {
+                preserved::unregister(&keystroke, &preserved::alt_composing_guid(slot), combo);
             }
             if let Some(combo) = self.punctuation_combo.take() {
                 preserved::unregister_punctuation(&keystroke, combo);
@@ -145,6 +157,11 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
         }
         if let Some(client) = self.engine.borrow_mut().take() {
             let _ = client.close();
+        }
+        if self.shared.foreground()
+            && let Ok(stream) = crate::client::pipe::connect_default()
+        {
+            let _ = crate::client::EngineClient::notify_ime_switched(stream, crate::com::session_id());
         }
         self.pending_preflight.borrow_mut().take();
         self.shared.reset();

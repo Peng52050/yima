@@ -58,6 +58,13 @@ impl App for Settings {
                 | Message::ImportSchemeSymbols
                 | Message::CheckSymbols
                 | Message::RestoreSymbols
+                | Message::ImportSemicolon { .. }
+                | Message::RestoreSemicolon { .. }
+                | Message::ImportSemicolonShortcodesSplit
+                | Message::ImportRimeConfig
+                | Message::RestoreRimeBackup
+                | Message::Clear(_)
+                | Message::UndoClear
                 | Message::ImportShortcodes
                 | Message::ManageSingleCodes(..)
                 | Message::ExportSystemWords { .. }
@@ -110,6 +117,14 @@ impl App for Settings {
                     let (section, key) = shortcut.config_key();
                     self.write(section, key, value);
                     self.recording = None;
+                    if let Some(conflict_key) =
+                        yima_platform::gather_symbol_guide_conflict(&self.config)
+                    {
+                        self.notice = Some((
+                            shortcut.title(),
+                            tr_args("input.gather_symbol_conflict", &[("key", &conflict_key)]),
+                        ));
+                    }
                 }
                 Err(reason) => self.notice = Some((shortcut.title(), reason)),
             },
@@ -138,6 +153,21 @@ impl App for Settings {
                     });
                 }
             }
+            Message::TogglePhraseScope => {
+                if let Some(editor) = self.phrase.as_mut() {
+                    editor.scheme = if editor.scheme.is_some() {
+                        None
+                    } else {
+                        Some(self.config.shortcode_scope())
+                    };
+                }
+            }
+            Message::ShortcodeScope(global) => {
+                self.shortcode_global = global;
+            }
+            Message::DictImportScope(shape) => {
+                self.dict_import_shape = shape;
+            }
             Message::ImportPhrases => self.import_phrases(),
             Message::ShortcodePriority(enabled) => {
                 let scope = self.config.shortcode_scope();
@@ -145,6 +175,11 @@ impl App for Settings {
                     self.write("shortcode_priority", &scope, enabled);
                 }
             }
+            Message::ImportRimeConfig => self.import_rime_config(),
+            Message::RestoreRimeBackup => self.restore_rime_backup(),
+            Message::ImportSemicolon { global } => self.import_semicolon(global),
+            Message::RestoreSemicolon { global } => self.restore_semicolon(global),
+            Message::ImportSemicolonShortcodesSplit => self.import_semicolon_split_shortcodes(),
             Message::ImportShortcodes => self.import_shortcodes(),
             Message::ShortcodeImportChoice(choice) => self.choose_shortcode_import(choice),
             Message::ManageSingleCodes(id, variant, action) => {
@@ -160,7 +195,21 @@ impl App for Settings {
                 };
                 let mut words: Vec<(String, Vec<String>, u32)> = Vec::new();
                 let learning_dir = user_dir.join("learning");
-                for fname in ["user-words.tsv", "user_words.dict.yaml"] {
+                let mut fnames = vec!["user-words.tsv".to_owned(), "user_words.dict.yaml".to_owned()];
+                if let Ok(entries) = std::fs::read_dir(&learning_dir) {
+                    let mut extra: Vec<String> = entries
+                        .filter_map(Result::ok)
+                        .filter_map(|entry| {
+                            let name = entry.file_name().to_str()?.to_owned();
+                            (name != "user_words.dict.yaml"
+                                && yima_core::is_user_words_yaml_name(&name))
+                            .then_some(name)
+                        })
+                        .collect();
+                    extra.sort();
+                    fnames.extend(extra);
+                }
+                for fname in fnames {
                     let path = learning_dir.join(fname);
                     if let Ok(raw) = std::fs::read_to_string(&path) {
                         let body = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
@@ -203,7 +252,7 @@ impl App for Settings {
                 if words.is_empty() {
                     self.notice = Some((
                         "system_words_export",
-                        "当前暂无可导出的系统/用户造词".to_owned(),
+                        tr("notice.no_export_words").to_owned(),
                     ));
                     return true;
                 }
@@ -214,7 +263,7 @@ impl App for Settings {
                 };
                 let dialog = self
                     .file_dialog()
-                    .set_title("导出系统造词（带方案编码）")
+                    .set_title(tr("notice.export_words_title"))
                     .set_file_name(default_name);
                 if let Some(dst) = dialog.save_file() {
                     let sep = self.config.aux_code.separator_char();
@@ -223,13 +272,21 @@ impl App for Settings {
                         yima_core::export_words_with_codes(&words, yaml, |_| None, sep, rule);
                     match std::fs::write(&dst, content) {
                         Ok(()) => {
+                            let count = words.len();
+                            let path = dst.display();
                             self.notice = Some((
                                 "system_words_export",
-                                format!("已导出 {} 条造词至 {}", words.len(), dst.display()),
+                                tr_args(
+                                    "notice.export_words_ok",
+                                    &[("count", &count), ("path", &path)],
+                                ),
                             ));
                         }
                         Err(err) => {
-                            self.notice = Some(("system_words_export", format!("导出失败：{err}")));
+                            self.notice = Some((
+                                "system_words_export",
+                                tr_args("notice.export_failed", &[("error", &err)]),
+                            ));
                         }
                     }
                 }
@@ -265,6 +322,20 @@ impl App for Settings {
                         self.import_current_scheme_symbols(&src, &schemes, &scope);
                     } else {
                         self.import_symbol_table(&src, &schemes);
+                    }
+                    if let Some(conflict_key) =
+                        yima_platform::gather_symbol_guide_conflict(&self.config)
+                    {
+                        let warning =
+                            tr_args("input.gather_symbol_conflict", &[("key", &conflict_key)]);
+                        if let Some((slot, msg)) = self.notice.as_mut()
+                            && *slot == "symbol_guide"
+                        {
+                            msg.push('\n');
+                            msg.push_str(&warning);
+                        } else {
+                            self.notice = Some(("symbol_guide", warning));
+                        }
                     }
                 }
             }
@@ -313,8 +384,8 @@ impl App for Settings {
             Message::ImportTips => {
                 let mut dialog = self
                     .file_dialog()
-                    .set_title("导入超级 Tips 文件")
-                    .add_filter("Tips 文件", &["txt", "yaml", "yml"]);
+                    .set_title(tr("notice.import_tips_title"))
+                    .add_filter(tr("notice.import_tips_filter"), &["txt", "yaml", "yml"]);
                 if let Some(schemes) = crate::system::paths::user_dir().map(|d| d.join("schemes"))
                     && schemes.is_dir()
                 {
@@ -332,14 +403,17 @@ impl App for Settings {
                             self.write("super_tips", "enabled", true);
                             self.notice = Some((
                                 "super_tips",
-                                format!(
-                                    "已导入 {count} 条 Super Tips 并存为 user\\schemes\\{}",
-                                    yima_core::TIPS_BIN_FILE
+                                tr_args(
+                                    "notice.import_tips_ok",
+                                    &[("count", &count), ("file", &yima_core::TIPS_BIN_FILE)],
                                 ),
                             ));
                         }
                         Err(err) => {
-                            self.notice = Some(("super_tips", format!("导入 Tips 失败：{err}")));
+                            self.notice = Some((
+                                "super_tips",
+                                tr_args("notice.import_tips_failed", &[("error", &err)]),
+                            ));
                         }
                     }
                 }
@@ -347,8 +421,8 @@ impl App for Settings {
             Message::ImportReverse => {
                 let mut dialog = self
                     .file_dialog()
-                    .set_title("导入 Rime 多路反查词典 (.dict.yaml / .tsv)")
-                    .add_filter("Rime 反查词典", &["yaml", "yml", "tsv", "txt"]);
+                    .set_title(tr("notice.import_reverse_title"))
+                    .add_filter(tr("notice.import_reverse_filter"), &["yaml", "yml", "tsv", "txt"]);
                 if let Some(schemes) = crate::system::paths::user_dir().map(|d| d.join("schemes"))
                     && schemes.is_dir()
                 {
@@ -379,14 +453,17 @@ impl App for Settings {
                             self.write("reverse_lookup", "enabled", true);
                             self.notice = Some((
                                 "reverse_lookup",
-                                format!(
-                                    "已导入 {count} 条反查词条并存为 user\\reverse\\{stem}.ymrev"
+                                tr_args(
+                                    "notice.import_reverse_ok",
+                                    &[("count", &count), ("stem", &stem)],
                                 ),
                             ));
                         }
                         Err(err) => {
-                            self.notice =
-                                Some(("reverse_lookup", format!("导入反查词典失败：{err}")));
+                            self.notice = Some((
+                                "reverse_lookup",
+                                tr_args("notice.import_reverse_failed", &[("error", &err)]),
+                            ));
                         }
                     }
                 }
@@ -505,6 +582,24 @@ impl App for Settings {
                 }
                 self.write("shortcut", key, letter.to_string());
             }
+            Message::ThemeFilter(filter) => {
+                self.theme_filter = filter;
+                self.theme_page = 0;
+            }
+            Message::ThemeViewMode(mode) => {
+                self.theme_view_mode = mode;
+                self.theme_page = 0;
+            }
+            Message::ThemePreview(id) => {
+                if id == self.config.general.theme_id() {
+                    self.theme_preview_id = None;
+                } else {
+                    self.theme_preview_id = Some(id);
+                }
+            }
+            Message::ThemePage(page) => {
+                self.theme_page = page;
+            }
             Message::VocabularyView(_)
             | Message::VocabularyLanguage(_)
             | Message::VocabularyDay(_)
@@ -567,6 +662,9 @@ impl App for Settings {
                     && let Some(vocabulary) = self.vocabulary.as_mut()
                 {
                     vocabulary.page = 0;
+                }
+                if id == FieldId::ThemeSearch {
+                    self.theme_page = 0;
                 }
                 if let Some(copied) = self
                     .fields
@@ -700,7 +798,8 @@ impl App for Settings {
                             self.use_model(None);
                             self.paused_for_offline_import = true;
                         }
-                        self.notice = Some(("offline_model", "正在导入本地模型包…".to_owned()));
+                        self.notice =
+                            Some(("offline_model", tr("notice.offline_importing").to_owned()));
                     }
                     Ok(false) => {}
                     Err(error) => self.notice = Some(("offline_model", error)),
@@ -765,7 +864,7 @@ impl App for Settings {
             Message::PickOctagramDir => {
                 if let Some(dir) = self
                     .file_dialog()
-                    .set_title("选择包含万象 / Rime .gram 语法模型的文件夹")
+                    .set_title(tr("notice.pick_octagram_title"))
                     .pick_folder()
                 {
                     let dir_str = dir.to_string_lossy().into_owned();
@@ -836,27 +935,22 @@ impl App for Settings {
             Message::PickOllamaDir => {
                 if let Some(dir) = self
                     .file_dialog()
-                    .set_title("选择便携版 Ollama 所在文件夹（含 ollama.exe）")
+                    .set_title(tr("notice.pick_ollama_title"))
                     .pick_folder()
                 {
                     let dir_str = dir.to_string_lossy().into_owned();
                     self.write("model", "ollama_dir", dir_str.clone());
                     let msg = if super::ollama::resolve_ollama_bin(&dir_str).is_some() {
-                        format!(
-                            "已指定便携版 Ollama 目录：{dir_str}（模型将自动存于其 models 子目录）"
-                        )
+                        tr_args("notice.ollama_dir_ok", &[("dir", &dir_str)])
                     } else {
-                        format!("已保存目录，但未在 {dir_str} 内找到 ollama.exe")
+                        tr_args("notice.ollama_dir_missing", &[("dir", &dir_str)])
                     };
                     self.notice = Some(("ollama", msg));
                 }
             }
             Message::ClearOllamaDir => {
                 self.write("model", "ollama_dir", "");
-                self.notice = Some((
-                    "ollama",
-                    "已清除便携目录，将回退使用系统 PATH 中的 ollama".to_owned(),
-                ));
+                self.notice = Some(("ollama", tr("notice.ollama_dir_cleared").to_owned()));
             }
             Message::WebDav(action) => {
                 if !self.webdav.running() {
@@ -876,7 +970,7 @@ impl App for Settings {
                         .webdav
                         .start(action, creds, user_dir, self.waker.clone())
                     {
-                        Ok(()) => "正在连接 WebDAV 执行同步…".to_owned(),
+                        Ok(()) => tr("notice.webdav_connecting").to_owned(),
                         Err(err) => err,
                     };
                     self.notice = Some(("webdav", text));
@@ -894,7 +988,7 @@ impl App for Settings {
                     if pair == cur_page || self.config.shortcut.extra_page_keys.contains(pair) {
                         self.notice = Some((
                             "pick_char_keys",
-                            "与当前翻页键冲突，请先修改翻页键或选择其他键对".to_owned(),
+                            tr("notice.pick_char_conflict_page").to_owned(),
                         ));
                         return true;
                     }
@@ -907,11 +1001,12 @@ impl App for Settings {
                 {
                     self.notice = Some((
                         "pick_char_keys",
-                        "与以词定字键对冲突，请先修改以词定字键对".to_owned(),
+                        tr("notice.pick_char_conflict_pair").to_owned(),
                     ));
                     return true;
                 }
                 if section == "general" && key == "theme" {
+                    self.theme_preview_id = None;
                     self.migrate_legacy_font();
                 }
                 self.write(section, key, value);
@@ -954,8 +1049,10 @@ impl App for Settings {
                             preset.forbid_minor_start.into(),
                         ),
                     ]) {
-                        self.notice =
-                            Some(("code_ding", format!("已套用顶功预设：{}", preset.name)));
+                        self.notice = Some((
+                            "code_ding",
+                            tr_args("notice.ding_preset_applied", &[("name", &preset.name)]),
+                        ));
                     }
                 }
             }
@@ -1032,9 +1129,9 @@ impl App for Settings {
                     self.notice = Some((
                         "stats",
                         if failed {
-                            "部分统计文件清除失败".to_owned()
+                            tr("notice.stats_clear_partial").to_owned()
                         } else {
-                            "已清除统计数据".to_owned()
+                            tr("notice.stats_cleared").to_owned()
                         },
                     ));
                 }
@@ -1064,7 +1161,7 @@ impl App for Settings {
                     });
                 }
                 self.reload();
-                self.notice = Some(("schemes_reload", "已保存并触发输入法重载方案".to_owned()));
+                self.notice = Some(("schemes_reload", tr("notice.schemes_reloaded").to_owned()));
             }
             Message::Search(edit) => {
                 self.search.edit.apply(&edit);
@@ -1089,9 +1186,28 @@ impl App for Settings {
             }
             Message::Jump(index) => {
                 if let Some(hit) = self.search.hits.get(index).cloned() {
-                    // 收在展开卡片里的一项先把卡片打开，跳过去才看得见
+                    let download_source_key = bamboo_slip::Key::ROOT.child("download-source");
+                    let shelf_dicts_key = bamboo_slip::Key::ROOT.child("shelf-dicts");
+                    let shelf_glossaries_key = bamboo_slip::Key::ROOT.child("shelf-glossaries");
+                    let vocab_timeline_key = bamboo_slip::Key::ROOT.child("vocab-timeline");
+                    let vocab_words_key = bamboo_slip::Key::ROOT.child("vocab-words");
+                    // 收在展开卡片或另一页签里的一项先打开卡片 / 切换页签，跳过去才看得见
                     for region in hit.regions {
-                        if !self.expanded.contains(&region) {
+                        if region == download_source_key {
+                            self.download_source_open = true;
+                        } else if region == shelf_dicts_key {
+                            self.dict_shelf = crate::jobs::dict_index::Shelf::Dictionaries;
+                        } else if region == shelf_glossaries_key {
+                            self.dict_shelf = crate::jobs::dict_index::Shelf::Glossaries;
+                        } else if region == vocab_timeline_key {
+                            if let Some(book) = self.vocabulary.as_mut() {
+                                book.view = crate::vocabulary::View::Timeline;
+                            }
+                        } else if region == vocab_words_key {
+                            if let Some(book) = self.vocabulary.as_mut() {
+                                book.view = crate::vocabulary::View::Words;
+                            }
+                        } else if !self.expanded.contains(&region) {
                             self.expanded.push(region);
                         }
                     }
@@ -1107,6 +1223,8 @@ impl App for Settings {
                     }
                 }
             }
+            Message::Clear(target) => self.clear_setting(target),
+            Message::UndoClear => self.undo_clear(),
             Message::Quit => return false,
         }
         true
@@ -1239,7 +1357,7 @@ impl App for Settings {
                     self.use_offline_model(&installed);
                     self.notice = Some((
                         "offline_model",
-                        format!("已导入并启用模型「{}」", installed.model_id),
+                        tr_args("notice.offline_imported", &[("id", &installed.model_id)]),
                     ));
                 }
                 Err(error) => {
@@ -1247,9 +1365,10 @@ impl App for Settings {
                         self.paused_for_offline_import = false;
                         self.write("model", "enabled", true);
                     }
+                    let msg = describe(&error);
                     self.notice = Some((
                         "offline_model",
-                        format!("导入本地模型包失败：{}", describe(&error)),
+                        tr_args("notice.offline_import_failed", &[("error", &msg)]),
                     ));
                 }
             }

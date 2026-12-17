@@ -574,3 +574,16 @@ CC-CEDICT 表（`dict-convert cedict`）保留为备用来源，覆盖面广但�
 - 候选窗自绘：Server 出位图并自己开窗（X11 / XWayland 先行），插件只报光标矩形与焦点。
 - IBus 壳以后用 zbus 写成纯 Rust，共用同一个 Server；排在 Fcitx5 真机验收之后。
 - 三个平台的按键分流（macOS host / Windows Server / Linux Server）要抽成公共 crate，等 Linux 最小输入链路合入后做。
+
+### `tyrchen/chime` 架构借鉴与演进路线评估（v0.2.6）
+
+针对社区项目 `tyrchen/chime` 的关键机制已完成工程性价比评估，形成如下收敛结论：
+
+1. **端侧模型路线维持不变（不引入 4-bit Qwen3 CPU 推理）**：
+   - `chime` 面向 Apple Silicon（MLX/Metal GPU）执行 4-bit 量化 Qwen3-6L 推理；而在 Windows 端无统一可用 NPU/GPU 下，CPU 直接执行 Qwen3 与 15 万词表投影会显著推高内存与首字延迟。
+   - 逸码继续以知意 Q8 神经重排与万象 `.gram` 语言模型作为端侧整句主干。
+2. **个人混淆对定向降权（已落地最小实现）**：
+   - 复用现有 `Learner::demote` 与 `Engine::apply_demotions`（落盘复用 `user-demoted.tsv`），在用户退格清空上一条上屏词并以同一拼音串重选其他候选时，对原误选词条在当前输入串下自动顺延一格；私密输入或关闭学习时不记录。
+3. **后续可平滑演进的两项低风险设计（P2 规划）**：
+   - **高频学习存储迁至 SQLite WAL**：`yima-learning` 目前由原子写 `.tsv`/`.jsonl`（`write_atomic`）驱动；在 OneDrive 等网盘目录下同步改名易遇瞬时锁竞争，后续可在不改 `Learner` trait 的前提下为高频统计/序列计数引入 SQLite WAL 存储后端。
+   - **领域扩展包对齐**：参考 `.imepack` 的单包清单形态，在现有 `yima-format` `.ym` / `.ymm` 容器基础上统一扩展包清单元数据，实现「词库 + 领域 n-gram」一站式热插拔加载。

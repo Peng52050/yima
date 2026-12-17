@@ -3,6 +3,7 @@
 
 mod app;
 pub(crate) mod aux_preview;
+mod clear;
 mod clipboard;
 mod config;
 mod fields;
@@ -46,7 +47,7 @@ use crate::jobs::restore::Restore;
 use crate::jobs::update_check::UpdateCheck;
 use crate::jobs::webdav::WebDavJob;
 use crate::library::Library;
-use crate::message::{FieldId, Popup, SizeKind};
+use crate::message::{ClearTarget, FieldId, Popup, SizeKind, ThemeFilter, ThemeViewMode};
 use crate::page_id::PageId;
 use crate::phrase_editor::PhraseEditor;
 use crate::search::Search;
@@ -66,6 +67,10 @@ pub struct Settings {
     pub config: Config,
 
     pub themes: ThemeLibrary,
+    pub theme_filter: ThemeFilter,
+    pub theme_view_mode: ThemeViewMode,
+    pub theme_preview_id: Option<String>,
+    pub theme_page: usize,
 
     pub page: PageId,
 
@@ -97,6 +102,8 @@ pub struct Settings {
 
     /// 点过一次、等再点一次确认的动作（清空输入日志）；点了别的就作废。
     pub armed: Option<Action>,
+    pub clear_armed: Option<(ClearTarget, std::time::Instant)>,
+    undo_clear: Option<clear::UndoSnapshot>,
 
     /// 配置文件读不了时的错误：这时界面按缺省值显示，每页顶上都提示，改好了重读成功就清掉。
     pub config_error: Option<String>,
@@ -112,6 +119,8 @@ pub struct Settings {
     pub tolerant_spelling_editor: spelling::SpellingEditor,
     pub spelling_editor: spelling::SpellingEditor,
     pub rime_punctuation_editor: Option<TextEdit>,
+    pub rime_import: Option<yima_platform::rime_config::RimeImportReport>,
+    pub semicolon_split_shortcodes: Option<(String, String, usize)>,
 
     pub cloud_test: CloudTest,
 
@@ -139,6 +148,8 @@ pub struct Settings {
 
     shortcode_job: Option<shortcodes::ShortcodeJob>,
     shortcode_prompt: Option<shortcodes::ImportPrompt>,
+    pub shortcode_global: bool,
+    pub dict_import_shape: bool,
 
     pub scheme_dict_rebuild: Option<std::sync::mpsc::Receiver<(String, Result<(), String>)>>,
 
@@ -265,6 +276,10 @@ impl Settings {
             config,
             config_error,
             themes,
+            theme_filter: ThemeFilter::All,
+            theme_view_mode: ThemeViewMode::Cards,
+            theme_preview_id: None,
+            theme_page: 0,
             page: PageId::Input,
             back: Vec::new(),
             forward: Vec::new(),
@@ -277,6 +292,8 @@ impl Settings {
             menu: None,
             fonts: None,
             armed: None,
+            clear_armed: None,
+            undo_clear: None,
             notice: None,
             sources_open: false,
             expanded: Vec::new(),
@@ -285,6 +302,8 @@ impl Settings {
             spelling_editor,
             tolerant_spelling_editor,
             rime_punctuation_editor: None,
+            rime_import: None,
+            semicolon_split_shortcodes: None,
             cloud_test: CloudTest::default(),
             ollama,
             octagram_status,
@@ -298,6 +317,8 @@ impl Settings {
             export: ExportJob::default(),
             shortcode_job: None,
             shortcode_prompt: None,
+            shortcode_global: false,
+            dict_import_shape: false,
             scheme_dict_rebuild: None,
             download: Downloads::with_config(downloads_dir(), download_config),
             dict_index: DictIndex::new(cache_dir()),

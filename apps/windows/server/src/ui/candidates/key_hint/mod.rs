@@ -14,7 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, Result, w};
 
-use yima_render::{FontLibrary, Keyboard, Renderer, Theme, system_fonts};
+use yima_render::{Keyboard, Renderer, Theme, system_fonts};
 
 use self::place::Side;
 use super::super::layered;
@@ -160,7 +160,7 @@ impl Drop for KeyHintWindow {
 }
 
 fn new_renderer(theme: &Theme) -> Option<Renderer> {
-    match FontLibrary::system("zh-CN") {
+    match crate::ui::painter::shared_system_fonts() {
         Ok(library) => {
             let mut renderer = Renderer::new(library);
             renderer.load_theme_fonts(theme, system_fonts::family_files);

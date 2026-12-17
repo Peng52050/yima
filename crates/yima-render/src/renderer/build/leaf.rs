@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use bamboo_slip::taffy::{Dimension, NodeId, Style};
+use bamboo_slip::taffy::{AlignSelf, Dimension, NodeId, Style};
 
 use super::layout_style;
 use super::{Builder, Context};
@@ -132,23 +132,43 @@ impl Builder<'_> {
                 };
                 let mut children = Vec::with_capacity(segments.len());
                 for ((segment, tone), sense) in segments {
-                    let color = match tone {
+                    let color_ref = match tone {
                         // 码是词本身的属性，与译文同一个淡色
                         Tone::Gloss | Tone::Code => gloss,
                         Tone::Fresh => fresh,
-                        Tone::Faint => faint,
+                        Tone::Faint | Tone::Marker(_) => faint,
                         Tone::Pos => pos.as_ref().unwrap_or(faint),
                         Tone::Separator => separator.as_ref().unwrap_or(faint),
                     };
+                    let mut text_color = self.color(color_ref, ctx);
+                    let mut text_style = self.text_style(font, text_color).stroked(stroke);
+                    let mut child_style = Style::default();
+                    if let Tone::Marker(ms) = tone {
+                        let scale = f32::from(ms.scale_pct.clamp(40, 100)) / 100.0;
+                        let alpha = f32::from(ms.opacity_pct.clamp(20, 100)) / 100.0;
+                        text_color = Color::rgba(
+                            text_color.r,
+                            text_color.g,
+                            text_color.b,
+                            (f32::from(text_color.a) * alpha).round() as u8,
+                        );
+                        text_style.color = text_color;
+                        text_style.size = (text_style.size * scale).max(6.0);
+                        text_style.points = (text_style.points * scale).max(6.0);
+                        text_style.line_height = (text_style.line_height * scale).max(7.0);
+                        if ms.script > 0 {
+                            child_style.align_self = Some(AlignSelf::FLEX_START);
+                        } else if ms.script < 0 {
+                            child_style.align_self = Some(AlignSelf::FLEX_END);
+                        }
+                    }
                     let visual = Visual::Text {
                         text: segment.clone(),
-                        style: self
-                            .text_style(font, self.color(color, ctx))
-                            .stroked(stroke),
+                        style: text_style,
                     };
-                    let child = self.scene.node(Style::default(), visual, &[])?;
+                    let child = self.scene.node(child_style, visual, &[])?;
                     if let Some(candidate) = candidate
-                        && !matches!(tone, Tone::Separator | Tone::Code)
+                        && !matches!(tone, Tone::Separator | Tone::Code | Tone::Marker(_))
                     {
                         self.sense_nodes.push((candidate, sense, child));
                     }

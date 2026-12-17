@@ -121,14 +121,20 @@ impl Router {
             .ok()
             .flatten()
         });
+        let tips_stamp = dirs
+            .user
+            .as_ref()
+            .map_or(0, |u| yima_core::TipsTable::dir_stamp(&u.root().join("schemes")));
         self.reload = Some(ConfigReload {
             config_path,
             last_check: Instant::now(),
             root,
             dirs,
             symbol_files: None,
+            semicolon_files: None,
             symbol_recompiler: Default::default(),
             symbol_probe: None,
+            symbol_worker: state::SymbolWatchWorker::default(),
             punctuation_watcher: Default::default(),
             shortcode_scope,
             shortcode_stamp,
@@ -136,6 +142,8 @@ impl Router {
             applied_predict: config.predict.clone(),
             applied_dictionaries: config.dictionaries.clone(),
             applied_aux_code: config.aux_code.clone(),
+            applied_static_lm: config.model.normalized_static_lm().to_owned(),
+            applied_octagram_dir: config.model.octagram_dir.trim().to_owned(),
             dictionary_files,
             glossary_files,
             applied_language: assembly::learning_language(config),
@@ -147,6 +155,7 @@ impl Router {
             scheme_dicts_active: config.general.custom_shuangpin().is_some(),
             scheme_sources: SchemeSources::default(),
             applied_scheme_config: config.clone(),
+            tips_stamp,
         });
     }
 
@@ -160,6 +169,10 @@ impl Router {
             return;
         }
         reload.last_check = Instant::now();
+        // 组句过程中不做目录遍历、主题扫描或配置重装，避免输入中断卡顿；仅允许后台已完成探针等退回空闲后处理
+        if !self.engine.composition().is_empty() {
+            return;
+        }
         // Only apply a symbol swap outside composition. Reading and hashing
         // a large, unchanged table never blocks the input dispatch thread.
         if self.engine.composition().is_empty() && reload.dirs.user.is_some() {
@@ -168,12 +181,21 @@ impl Router {
                     Ok(probe) => {
                         reload.symbol_probe = None;
                         reload.symbol_files = probe.files;
+                        reload.semicolon_files = probe.semicolon_files;
                         reload.punctuation_watcher = probe.punctuation_watcher;
                         if let Some(punctuation) = probe.punctuation {
                             self.engine.apply_rime_punctuation_file(punctuation);
                         }
                         if let Some(prepared) = probe.guide {
                             self.engine.apply_prepared_symbol_guide(prepared);
+                        }
+                        if probe.semicolon_changed
+                            && let Some(user) = &reload.dirs.user
+                        {
+                            self.engine.reload_semicolon_phrases_dir(
+                                &user.root().join("schemes"),
+                                &reload.shortcode_scope,
+                            );
                         }
                     }
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -183,60 +205,17 @@ impl Router {
                 }
             }
             if reload.symbol_probe.is_none() {
-                let dirs = reload.dirs.clone();
-                let previous = reload.symbol_files.clone();
-                let scope = reload.shortcode_scope.clone();
-                let recompiler = Arc::clone(&reload.symbol_recompiler);
-                let mut punctuation_watcher = reload.punctuation_watcher.clone();
-                let (sender, receiver) = std::sync::mpsc::channel();
-                if std::thread::Builder::new()
-                    .name("yima-symbol-files".into())
-                    .spawn(move || {
-                        let Some(user) = &dirs.user else { return };
-                        let schemes = user.root().join("schemes");
-                        let punctuation = punctuation_watcher.refresh(&schemes).unwrap_or_else(|error| {
-                            tracing::debug!(%error, "Punctuation file refresh failed; keeping the current rules");
-                            None
-                        });
-                        let (global, scoped) = {
-                            let mut pair = recompiler.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                            (pair.0.refresh(&schemes), pair.1.refresh_for_scheme(&schemes, &scope))
-                        };
-                        let refresh = [global, scoped].into_iter().try_fold(false, |any, result| {
-                            result.map(|rebuilt| any || rebuilt)
-                        });
-                        if refresh.as_ref().is_err_and(|error| {
-                            error.kind() == std::io::ErrorKind::WouldBlock
-                        }) {
-                            // 正在保存 YAML 与二进制，不观察半次写入，也不记作已处理。
-                            let _ = sender.send(state::SymbolProbe {
-                                files: previous,
-                                guide: None,
-                                punctuation,
-                                punctuation_watcher,
-                            });
-                            return;
-                        }
-                        let current = dirs.symbol_snapshot(&scope);
-                        let prepared = match refresh {
-                            Ok(rebuilt) if rebuilt || current != previous => {
-                                Some(yima_core::PreparedSymbolGuide::load_for_scheme(&schemes, &scope))
-                            }
-                            Ok(_) => None,
-                            Err(error) => {
-                                tracing::debug!(%error, "Shared symbol refresh failed; keeping the current table");
-                                None
-                            }
-                        };
-                        let _ = sender.send(state::SymbolProbe {
-                            files: current,
-                            guide: prepared,
-                            punctuation,
-                            punctuation_watcher,
-                        });
-                    })
-                    .is_ok()
-                {
+                let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+                let job = state::SymbolWatchJob {
+                    dirs: reload.dirs.clone(),
+                    previous: reload.symbol_files.clone(),
+                    previous_semicolon: reload.semicolon_files.clone(),
+                    scope: reload.shortcode_scope.clone(),
+                    recompiler: Arc::clone(&reload.symbol_recompiler),
+                    punctuation_watcher: reload.punctuation_watcher.clone(),
+                    reply: sender,
+                };
+                if reload.symbol_worker.submit(job) {
                     reload.symbol_probe = Some(receiver);
                 }
             }
@@ -363,10 +342,15 @@ impl Router {
                     let scope = config.shortcode_scope();
                     if reload.shortcode_scope != scope {
                         reload.symbol_files = None;
+                        reload.semicolon_files = None;
                         reload.symbol_probe = None;
                         // 不让仍在后台准备的旧方案表串到新方案。
                         self.engine
                             .apply_prepared_symbol_guide(yima_core::PreparedSymbolGuide::builtin());
+                        if let Some(user) = &reload.dirs.user {
+                            self.engine
+                                .reload_semicolon_phrases_dir(&user.root().join("schemes"), &scope);
+                        }
                     }
                     reload.shortcode_scope = scope;
                     reload.shortcode_stamp = reload.dirs.user.as_ref().and_then(|user| {
@@ -492,10 +476,15 @@ impl Router {
             .set_user_word_code_rule(config.general.user_word_code_rule_value());
         self.engine
             .set_user_word_priority_top(config.super_comment.priority_top());
-        if let Some(reload) = &self.reload
+        if let Some(reload) = &mut self.reload
             && let Some(user) = &reload.dirs.user
         {
-            self.engine.reload_tips_dir(&user.root().join("schemes"));
+            let schemes_dir = user.root().join("schemes");
+            let stamp = yima_core::TipsTable::dir_stamp(&schemes_dir);
+            if stamp != reload.tips_stamp {
+                reload.tips_stamp = stamp;
+                self.engine.reload_tips_dir(&schemes_dir);
+            }
         }
         self.engine.set_tips_enabled(config.super_tips.enabled);
         self.engine.set_pair_punctuation(
@@ -568,11 +557,34 @@ impl Router {
                 .set_extra_dictionaries(reload.load_dictionaries());
             reload.scheme_dicts_active = false;
         }
+        let mut aux_changed = false;
         if config.aux_code != reload.applied_aux_code {
             reload.applied_aux_code = config.aux_code.clone();
+            aux_changed = true;
         }
-        // 配置改动时按常规 `[aux_code]` 重装，防止从 Rime 辅码方案切回常规方案或无辅码双拼时残留旧表
-        self.reload_aux_codes();
+        let next_static_lm = config.model.normalized_static_lm();
+        let next_octagram_dir = config.model.octagram_dir.trim();
+        if next_static_lm != reload.applied_static_lm
+            || next_octagram_dir != reload.applied_octagram_dir
+        {
+            reload.applied_static_lm = next_static_lm.to_owned();
+            reload.applied_octagram_dir = next_octagram_dir.to_owned();
+            let lm_files = assembly::LanguageModelFiles::find(&reload.root.join("data/generated"));
+            let user_models = reload.dirs.user.as_ref().map(|u| u.models());
+            let oct_dir =
+                assembly::resolve_octagram_dir(next_octagram_dir, user_models.as_deref());
+            assembly::install_language_models(
+                &mut self.engine,
+                lm_files.as_ref(),
+                next_static_lm,
+                oct_dir.as_deref(),
+                user_models.as_deref(),
+            );
+        }
+        if aux_changed {
+            // 配置改动时按常规 `[aux_code]` 重装，防止从 Rime 辅码方案切回常规方案或无辅码双拼时残留旧表
+            self.reload_aux_codes();
+        }
         // 若当前方案选了 `user/schemes/<id>` 下的 Rime `;` 辅码方案（如 `pinyin_simp`），
         // 在常规 aux_code 应用之后挂载，防止被 `[aux_code] enabled = false` 覆盖。
         self.apply_custom_rime_aux(config);

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use yima_platform::{CandidateRenderer, LayoutMode};
 use yima_render::{
@@ -39,13 +39,28 @@ pub(super) struct Painter {
     pub(super) glass_opacity: u8,
 }
 
+pub(super) fn shared_system_fonts() -> Result<Arc<FontLibrary>, yima_render::RenderError> {
+    use std::cell::RefCell;
+    thread_local! {
+        static SYSTEM_FONTS: RefCell<Option<Arc<FontLibrary>>> = const { RefCell::new(None) };
+    }
+    SYSTEM_FONTS.with(|cell| {
+        if let Some(lib) = cell.borrow().as_ref() {
+            return Ok(Arc::clone(lib));
+        }
+        let lib = Arc::new(FontLibrary::system("zh-CN")?);
+        *cell.borrow_mut() = Some(Arc::clone(&lib));
+        Ok(lib)
+    })
+}
+
 impl Painter {
     /// `font` 是用户选的字族名，空为系统字体；没装就回到系统字体。字体库加载失败返回 `None`，调用方退回 GDI。
     fn new(font: &str) -> Option<Self> {
         let started = std::time::Instant::now();
         let portable_fonts = register_and_list_portable_fonts();
         let library = if font.is_empty() {
-            FontLibrary::system("zh-CN")
+            shared_system_fonts()
         } else {
             let mut files = resolve_family_files(font);
             if files.is_empty() {
@@ -55,7 +70,7 @@ impl Painter {
                 family: font.to_owned(),
                 files,
             };
-            FontLibrary::with_ui_font("zh-CN", &ui_font)
+            FontLibrary::with_ui_font("zh-CN", &ui_font).map(Arc::new)
         };
         let library = match library {
             Ok(library) => library,
@@ -91,12 +106,14 @@ impl Painter {
                 if painter.as_ref().map(|p| p.font.as_str()) != Some(settings.font.as_str()) {
                     *painter = Self::new(&settings.font);
                 }
-                // 设置变了才会走到这里（含主题文件的戳），每次都从主题目录重读
+                // 设置变了才会走到这里（含主题文件的戳），仅解析当前选中的主题，避免加载 148 套外部皮肤
                 if let Some(painter) = painter.as_mut() {
-                    let themes = ThemeLibrary::load(yima_platform::dirs::themes_dir().as_deref());
                     let (candidate, annotation) = settings.font_sizes;
-                    painter.theme = themes
-                        .resolve(&settings.theme, false)
+                    painter.theme = ThemeLibrary::resolve_one(
+                        yima_platform::dirs::themes_dir().as_deref(),
+                        &settings.theme,
+                        false,
+                    )
                         .with_text_sizes(TextSizes {
                             candidate: candidate.get(),
                             annotation: annotation.get(),

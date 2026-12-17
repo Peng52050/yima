@@ -17,6 +17,8 @@ pub enum FieldId {
     PhraseText,
     /// 生词本页的搜索框，不存进配置。
     VocabularySearch,
+    /// 外观页主题卡片搜索框，不存进配置。
+    ThemeSearch,
 
     /// 词库页「加一条屏蔽词」的输入框：回车加进去、顺手清空，不直接对应某个配置键。
     BlockedWord,
@@ -55,11 +57,15 @@ pub enum FieldId {
     /// `[download]` 自定义镜像基址与代理地址。
     DownloadCustomMirror,
     DownloadProxy,
+
+    /// `[general]` 单独禁用的成对符号与自定义配对。
+    PairDisabled,
+    PairCustom,
 }
 
 impl FieldId {
     /// 存进配置的那几个（短语的几个随卡片一起存）。
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 29] = [
         Self::BaseUrl,
         Self::Model,
         Self::ApiKey,
@@ -87,6 +93,8 @@ impl FieldId {
         Self::ReversePinyinPrefix,
         Self::DownloadCustomMirror,
         Self::DownloadProxy,
+        Self::PairDisabled,
+        Self::PairCustom,
     ];
 
     /// 配置文件里的键（[`Self::HalfWidthSymbols`] 在 `[general]`，[`Self::FuzzyCustom`] 在 `[fuzzy]`，其余在 `[predict]`）。
@@ -101,6 +109,7 @@ impl FieldId {
             Self::PhraseWeight => "weight",
             Self::PhraseText => "text",
             Self::VocabularySearch => "vocabulary-search",
+            Self::ThemeSearch => "theme-search",
             // 屏蔽词输入框不直接对应某个键（提交时整张表一起写）
             Self::BlockedWord => "blocked",
             Self::WebDavUrl => "url",
@@ -124,6 +133,8 @@ impl FieldId {
             Self::ReversePinyinPrefix => "pinyin_prefix",
             Self::DownloadCustomMirror => "custom_mirror_url",
             Self::DownloadProxy => "proxy",
+            Self::PairDisabled => "pair_disabled",
+            Self::PairCustom => "pair_custom",
         }
     }
 }

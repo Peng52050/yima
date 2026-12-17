@@ -268,7 +268,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "bamboo-slip"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "arboard",
  "cosmic-text",
@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "bamboo-slip-i18n"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "sys-locale",
  "toml",
@@ -6851,7 +6851,7 @@ checksum = "e01738255b5a16e78bbb83e7fbba0a1e7dd506905cfc53f4622d89015a03fbb5"
 
 [[package]]
 name = "yima-android"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "bamboo-slip-i18n",
  "jiff",
@@ -6878,7 +6878,7 @@ dependencies = [
 
 [[package]]
 name = "yima-cli"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "clap",
  "dotenvy",
@@ -6901,7 +6901,7 @@ dependencies = [
 
 [[package]]
 name = "yima-clipboard"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6915,7 +6915,7 @@ dependencies = [
 
 [[package]]
 name = "yima-clipboard-app"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "arboard",
  "bamboo-slip",
@@ -6939,7 +6939,7 @@ dependencies = [
 
 [[package]]
 name = "yima-clipboard-sync"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "if-addrs",
  "mdns-sd",
@@ -6954,20 +6954,21 @@ dependencies = [
 
 [[package]]
 name = "yima-code"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "yima-core"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "bamboo-slip-i18n",
  "csscolorparser",
  "ferrous-opencc",
  "foldhash 0.2.0",
  "jiff",
+ "memmap2",
  "palette",
  "regex",
  "serde",
@@ -6985,7 +6986,7 @@ dependencies = [
 
 [[package]]
 name = "yima-dict-convert"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "clap",
  "jiff",
@@ -7006,7 +7007,7 @@ dependencies = [
 
 [[package]]
 name = "yima-dictionary"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "thiserror 2.0.21",
  "tracing",
@@ -7016,7 +7017,7 @@ dependencies = [
 
 [[package]]
 name = "yima-download"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "base64 0.23.1",
  "ed25519-dalek",
@@ -7041,7 +7042,7 @@ dependencies = [
 
 [[package]]
 name = "yima-format"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "flate2",
  "memmap2",
@@ -7054,7 +7055,7 @@ dependencies = [
 
 [[package]]
 name = "yima-gloss-gen"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "async-openai",
  "clap",
@@ -7070,7 +7071,7 @@ dependencies = [
 
 [[package]]
 name = "yima-ipc"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "libc",
  "serde",
@@ -7082,7 +7083,7 @@ dependencies = [
 
 [[package]]
 name = "yima-learning"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "foldhash 0.2.0",
  "jiff",
@@ -7097,7 +7098,7 @@ dependencies = [
 
 [[package]]
 name = "yima-linux-ibus"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "futures-util",
  "libc",
@@ -7114,7 +7115,7 @@ dependencies = [
 
 [[package]]
 name = "yima-linux-server"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "libc",
  "serde",
@@ -7135,7 +7136,7 @@ dependencies = [
 
 [[package]]
 name = "yima-lm"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "memmap2",
  "thiserror 2.0.21",
@@ -7146,7 +7147,7 @@ dependencies = [
 
 [[package]]
 name = "yima-macos"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "block2 0.6.2",
  "dotenvy",
@@ -7177,7 +7178,7 @@ dependencies = [
 
 [[package]]
 name = "yima-neural"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -7195,9 +7196,10 @@ dependencies = [
 
 [[package]]
 name = "yima-platform"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "bamboo-slip-i18n",
+ "jiff",
  "libc",
  "serde",
  "serde_json",
@@ -7215,7 +7217,7 @@ dependencies = [
 
 [[package]]
 name = "yima-predict"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "async-openai",
  "jiff",
@@ -7233,7 +7235,7 @@ dependencies = [
 
 [[package]]
 name = "yima-release-sign"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "base64 0.23.1",
  "clap",
@@ -7244,7 +7246,7 @@ dependencies = [
 
 [[package]]
 name = "yima-render"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "bamboo-slip",
  "clap",
@@ -7263,7 +7265,7 @@ dependencies = [
 
 [[package]]
 name = "yima-settings"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "bamboo-slip",
  "bamboo-slip-i18n",
@@ -7297,7 +7299,7 @@ dependencies = [
 
 [[package]]
 name = "yima-translate"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "thiserror 2.0.21",
  "tracing",
@@ -7308,7 +7310,7 @@ dependencies = [
 
 [[package]]
 name = "yima-update"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "base64 0.23.1",
  "ed25519-dalek",
@@ -7323,7 +7325,7 @@ dependencies = [
 
 [[package]]
 name = "yima-voice"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "flate2",
  "rustls",
@@ -7339,7 +7341,7 @@ dependencies = [
 
 [[package]]
 name = "yima-windows-launcher"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "embed-manifest",
  "windows",
@@ -7348,7 +7350,7 @@ dependencies = [
 
 [[package]]
 name = "yima-windows-server"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "arboard",
  "bamboo-slip-i18n",
@@ -7367,6 +7369,7 @@ dependencies = [
  "yima-core",
  "yima-dictionary",
  "yima-download",
+ "yima-format",
  "yima-learning",
  "yima-lm",
  "yima-neural",
@@ -7379,7 +7382,7 @@ dependencies = [
 
 [[package]]
 name = "yima-windows-settings"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "jiff",
  "rfd",
@@ -7400,7 +7403,7 @@ dependencies = [
 
 [[package]]
 name = "yima-windows-tsf"
-version = "0.2.4"
+version = "0.2.6"
 dependencies = [
  "png",
  "thiserror 2.0.21",

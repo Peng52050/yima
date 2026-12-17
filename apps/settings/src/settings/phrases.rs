@@ -100,6 +100,7 @@ impl Settings {
             text,
             weight: parse_weight(&field(FieldId::PhraseWeight))?,
             enabled: editor.enabled,
+            scheme: editor.scheme.clone(),
         })
     }
 

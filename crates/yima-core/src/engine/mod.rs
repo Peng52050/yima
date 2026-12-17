@@ -50,10 +50,13 @@ mod slash_symbols;
 mod symbol_files;
 pub use slash_symbols::SYMBOLS_BIN_FILE;
 pub use symbol_files::{
-    PreparedSymbolGuide, SYMBOLS_SHARED_DIR, SharedPunctuationWatcher, SharedSymbolRecompiler,
-    SymbolFileIssue, SymbolFileIssueKind, SymbolFileSnapshot, compile_symbols_to_bin,
-    import_scheme_symbols, import_shared_symbols, restore_symbols_backup, scheme_symbol_directory,
-    symbol_file_issues, symbol_file_snapshot, symbol_files_for_scheme, symbol_shortcut_conflicts,
+    PreparedSymbolGuide, SEMICOLON_PHRASE_FILE, SYMBOLS_SHARED_DIR, SemicolonSplitPreview,
+    SemicolonStatus, SharedPunctuationWatcher, SharedSymbolRecompiler, SymbolFileIssue,
+    SymbolFileIssueKind, SymbolFileSnapshot, SymbolGuideStatus, clear_semicolon_phrases,
+    compile_symbols_to_bin, import_scheme_symbols, import_semicolon_phrases, import_shared_symbols,
+    restore_semicolon_phrases, restore_symbols_backup, scheme_symbol_directory,
+    semicolon_file_snapshot, semicolon_status, split_semicolon_and_shortcodes, symbol_file_issues,
+    symbol_file_snapshot, symbol_files_for_scheme, symbol_guide_status, symbol_shortcut_conflicts,
 };
 mod spacing;
 mod statistics;
@@ -95,7 +98,11 @@ pub use shortcodes::{
     ImportPreview, ShortcodeColumns, ShortcodeStamp, ShortcodeTable, ShortcodeUndoGeneration,
 };
 pub use user_code_edit::CodeWordUndo;
-pub use user_words_yaml::{MadeWord, UserWordCodeRule, export_words_with_codes};
+pub use user_words_yaml::{
+    MadeWord, UserWordCodeRule, append_user_word_yaml, export_words_with_codes,
+    is_user_words_yaml_name, load_user_code_words_yaml, remove_user_code_word_yaml,
+    remove_user_word_yaml, scheme_from_user_words_yaml_name, user_words_yaml_path,
+};
 
 pub use query::Query;
 pub use raw::RawPreedit;
@@ -191,6 +198,8 @@ pub struct Engine {
 
     /// 用户定义的短语，按输入码精确匹配、按权重排在最前。
     custom_phrases: Vec<crate::CustomPhrase>,
+    /// 当前活跃方案作用域 ID（供短语作用域筛选）。
+    scheme_scope: String,
 
     /// 屏蔽词：候选文本里含有其中任何一个就整条丢掉。自定义短语不过这一关。
     blocked: Vec<String>,
@@ -413,9 +422,10 @@ pub struct Engine {
     /// 五笔连续组词窗口最多容纳的汉字数，范围为 2～10。
     auto_phrase_max_chars: usize,
 
-    /// 模糊音开关，缺省全关。
+    /// 模糊音与超级简拼规则，缺省全关。
     /// 全拼的长简拼歧义、u/v 键盘别名和非规范韵母分别控制。
     super_abbreviation: bool,
+    super_abbrev: crate::correction::SuperAbbrevProfile,
     uv_equivalence: bool,
     tolerant_spelling: bool,
     tolerant_spelling_aliases: HashMap<String, String>,
@@ -524,8 +534,8 @@ pub struct Engine {
     aux_mode: AuxCodeMode,
 
     /// 双拼直接辅码下将前 4 码锁定为「2 码双拼 + 2 码辅码」单字的聚拢键
-    /// （配置项 `[general] aux_code_gather_key`，缺省 [`DEFAULT_AUX_GATHER_KEY`]）。
-    aux_gather_key: char,
+    /// （配置项 `[general] aux_code_gather_key`，缺省 `Some(DEFAULT_AUX_GATHER_KEY)`，`None` 关闭）。
+    aux_gather_key: Option<char>,
 
     /// 最近一次直接辅码查询里每个候选对应的作用域字节消费量，供上屏精确消耗缓冲区。
     direct_aux_consumptions: std::cell::RefCell<query::DirectAuxSnapshot>,
@@ -582,6 +592,7 @@ pub struct Engine {
     shortcode_priority: bool,
 
     /// 显式造词持久化 YAML 词库文件路径（`user/learning/user_words.dict.yaml`）。
+    user_words_yaml_dir: Option<std::path::PathBuf>,
     user_words_yaml: Option<std::path::PathBuf>,
 
     /// 超级 Tips 表与开关。
@@ -761,6 +772,7 @@ impl Engine {
             rime_punctuation_file: crate::punctuation::RimePunctuation::default(),
             active_rime_choices: None,
             custom_phrases: Vec::new(),
+            scheme_scope: String::new(),
             blocked: Vec::new(),
             contacts: None,
             english_in_chinese: true,
@@ -834,6 +846,7 @@ impl Engine {
             auto_phrase: true,
             auto_phrase_max_chars: 4,
             super_abbreviation: true,
+            super_abbrev: crate::correction::SuperAbbrevProfile::default(),
             uv_equivalence: true,
             tolerant_spelling: false,
             tolerant_spelling_aliases: HashMap::new(),
@@ -871,7 +884,7 @@ impl Engine {
             show_tones: false,
             aux_code_key: DEFAULT_AUX_CODE_KEY,
             aux_mode: AuxCodeMode::default(),
-            aux_gather_key: DEFAULT_AUX_GATHER_KEY,
+            aux_gather_key: Some(DEFAULT_AUX_GATHER_KEY),
             direct_aux_consumptions: std::cell::RefCell::default(),
             aux_keep_empty: true,
             aux_alphabet: String::new(),
@@ -891,6 +904,7 @@ impl Engine {
             user_word_priority_top: false,
             shortcodes: ShortcodeTable::default(),
             shortcode_priority: true,
+            user_words_yaml_dir: None,
             user_words_yaml: None,
             tips: tips::TipsTable::default(),
             tips_enabled: true,

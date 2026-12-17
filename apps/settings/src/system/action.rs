@@ -7,6 +7,7 @@ use crate::i18n::{tr, tr_args};
 use crate::system::{paths, system_info};
 
 pub const REPOSITORY_URL: &str = "https://github.com/Peng52050/yima";
+pub const QINGJIAN_URL: &str = "https://gitee.com/qingjian-team/qingjian";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -21,6 +22,8 @@ pub enum Action {
     /// 清空剪贴板历史，同样点两下。
     ClearClipboard,
     OpenRepository,
+    /// 引用上游：青简输入法仓库主页。
+    OpenQingjian,
     /// 官网的下载页。
     OpenDownload,
     /// 便携模式：启动服务 / UAC 注册启用 / 停用注销。
@@ -37,7 +40,7 @@ impl Action {
             Self::ClearInputLog => "input-log",
             Self::ClearClipboard => "clipboard-clear",
             Self::OpenConfig | Self::OpenDataDir => "config",
-            Self::OpenRepository => "links",
+            Self::OpenRepository | Self::OpenQingjian => "links",
             Self::OpenDownload => "update",
             Self::StartPortableServer | Self::RegisterPortable | Self::UnregisterPortable => {
                 "portable"
@@ -62,6 +65,7 @@ impl Action {
                 clear_clipboard().map(|()| tr("action.clipboard_cleared").to_owned())
             }
             Self::OpenRepository => open(REPOSITORY_URL).map(|()| String::new()),
+            Self::OpenQingjian => open(QINGJIAN_URL).map(|()| String::new()),
             Self::OpenDownload => open(yima_update::DOWNLOAD_URL).map(|()| String::new()),
             Self::StartPortableServer => launch_portable_server(&[])
                 .map(|()| tr("action.portable_server_started").to_owned()),

@@ -41,16 +41,20 @@ impl Container {
         Self::open_impl(path, expected, false)
     }
 
-    fn open_impl(path: &Path, expected: Kind, _prefetch: bool) -> Result<Self, FormatError> {
+    fn open_impl(path: &Path, expected: Kind, prefetch: bool) -> Result<Self, FormatError> {
         let file = File::open(path)?;
         // SAFETY: 数据文件只整体替换（写临时文件再改名），从不就地修改；映射期间内容不变。
-        let map = unsafe { Mmap::map(&file)? };
-        // `advise` 是 unix 专有（memmap2 里 `Advice` gated 在 cfg(unix)）：Windows 上跳过，只少一个预读提示。
+        let map = Arc::new(unsafe { Mmap::map(&file)? });
+        // `advise` 是 unix 专有；Windows 对 >= 1 MiB 的映射后台异步调 `PrefetchVirtualMemory` 预热冷页。
         #[cfg(unix)]
-        if _prefetch {
+        if prefetch {
             let _ = map.advise(memmap2::Advice::WillNeed);
         }
-        Self::from_map(Arc::new(map), expected)
+        #[cfg(windows)]
+        if prefetch && map.len() >= 1024 * 1024 {
+            prefetch_mmap_async(Arc::clone(&map));
+        }
+        Self::from_map(map, expected)
     }
 
     /// 文件开头是不是 `.qj` 魔数（调用方据此在 TSV 与 `.qj` 之间选加载路径）。
@@ -213,6 +217,60 @@ impl Container {
             reason: "text is not valid UTF-8",
         })
     }
+
+    /// UTF-8 文本分节：当容器头带 [`crate::FLAG_UTF8_VALIDATED`] 时跳过启动全库 O(N) 扫描。
+    pub fn text_trusted(&self, tag: [u8; 4]) -> Result<Text, FormatError> {
+        let &(offset, length) = self
+            .sections
+            .get(&tag)
+            .ok_or(FormatError::MissingSection(tag))?;
+        if self.flags & crate::FLAG_UTF8_VALIDATED != 0 {
+            Text::mapped_trusted(Arc::clone(&self.map), offset, length).ok_or(FormatError::Truncated)
+        } else {
+            Text::mapped(Arc::clone(&self.map), offset, length).ok_or(FormatError::Malformed {
+                tag,
+                reason: "text is not valid UTF-8",
+            })
+        }
+    }
+}
+
+#[cfg(windows)]
+fn prefetch_mmap_async(map: Arc<Mmap>) {
+    use core::ffi::{c_char, c_void};
+
+    #[repr(C)]
+    struct MemoryRangeEntry {
+        virtual_address: *const c_void,
+        number_of_bytes: usize,
+    }
+    type PrefetchFn = unsafe extern "system" fn(*mut c_void, usize, *const MemoryRangeEntry, u32) -> i32;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetModuleHandleA(lpModuleName: *const c_char) -> *mut c_void;
+        fn GetProcAddress(hModule: *mut c_void, lpProcName: *const c_char) -> *const c_void;
+        fn GetCurrentProcess() -> *mut c_void;
+    }
+
+    let _ = std::thread::Builder::new()
+        .name("yima-mmap-prefetch".into())
+        .spawn(move || unsafe {
+            let k32 = GetModuleHandleA(c"kernel32.dll".as_ptr());
+            if k32.is_null() {
+                return;
+            }
+            let sym = GetProcAddress(k32, c"PrefetchVirtualMemory".as_ptr());
+            if sym.is_null() {
+                return;
+            }
+            let prefetch: PrefetchFn = std::mem::transmute(sym);
+            let entry = MemoryRangeEntry {
+                virtual_address: map.as_ptr().cast(),
+                number_of_bytes: map.len(),
+            };
+            let _ = prefetch(GetCurrentProcess(), 1, &entry, 0);
+        });
 }
 
 #[cfg(test)]

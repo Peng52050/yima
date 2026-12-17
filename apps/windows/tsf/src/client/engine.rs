@@ -54,6 +54,10 @@ impl<S: Read + Write> EngineClient<S> {
         self.session
     }
 
+    pub(crate) fn stream(&self) -> &S {
+        &self.stream
+    }
+
     /// 在一条临时流上通知 Server「本线程切成了别的输入法」（状态条收起）。不开会话、不回话。
     pub fn notify_ime_switched(mut stream: S, session: SessionId) -> Result<(), ClientError> {
         write_message(&mut stream, &ClientMessage::ImeSwitched { session })?;

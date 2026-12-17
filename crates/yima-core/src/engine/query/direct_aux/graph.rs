@@ -23,25 +23,27 @@ impl Engine {
     ) -> Vec<Vec<DirectEdge>> {
         let bytes = trimmed.as_bytes();
         let n = bytes.len();
-        let gather = self.aux_gather_key as u8;
         let mut graph: Vec<Vec<DirectEdge>> = vec![Vec::new(); n];
 
         // 预先标出所有「4 码 + 聚拢键」原子锁字区间 `[start .. start + 5)`：
         // 区间内只走锁字边，未锁定边既不能从区间内出发，也不能落入区间内部（只允许恰好停在区间起点）。
+        let gather = self.aux_gather_key.map(|ch| ch as u8);
         let mut locked_spans: Vec<(usize, usize)> = Vec::new();
-        for pos in 0..n {
-            if bytes[pos] == gather
-                && pos >= 4
-                && bytes[pos - 4..pos]
-                    .iter()
-                    .all(|&b| b != b'\'' && b != gather)
-                && bytes[pos - 2].is_ascii_lowercase()
-                && bytes[pos - 1].is_ascii_lowercase()
-                && layout
-                    .pair(bytes[pos - 4] as char, bytes[pos - 3] as char, &self.fuzzy)
-                    .is_some()
-            {
-                locked_spans.push((pos - 4, pos + 1));
+        if let Some(gather) = gather {
+            for pos in 0..n {
+                if bytes[pos] == gather
+                    && pos >= 4
+                    && bytes[pos - 4..pos]
+                        .iter()
+                        .all(|&b| b != b'\'' && b != gather)
+                    && bytes[pos - 2].is_ascii_lowercase()
+                    && bytes[pos - 1].is_ascii_lowercase()
+                    && layout
+                        .pair(bytes[pos - 4] as char, bytes[pos - 3] as char, &self.fuzzy)
+                        .is_some()
+                {
+                    locked_spans.push((pos - 4, pos + 1));
+                }
             }
         }
         let inside_locked = |pos: usize| locked_spans.iter().any(|&(s, e)| pos >= s && pos < e);
@@ -52,7 +54,7 @@ impl Engine {
         };
 
         for i in 0..n {
-            if bytes[i] == b'\'' || bytes[i] == gather {
+            if bytes[i] == b'\'' || Some(bytes[i]) == gather {
                 continue;
             }
             // 1. 聚拢锁字边：4 键（2 码双拼 + 2 码辅码）紧跟聚拢键
@@ -79,7 +81,7 @@ impl Engine {
             if i + 2 <= n
                 && !enters_locked(i, i + 2)
                 && bytes[i + 1] != b'\''
-                && bytes[i + 1] != gather
+                && Some(bytes[i + 1]) != gather
                 && let Some(pinyin) =
                     layout.pair(bytes[i] as char, bytes[i + 1] as char, &self.fuzzy)
             {
@@ -97,9 +99,9 @@ impl Engine {
             if i + 3 <= n
                 && !enters_locked(i, i + 3)
                 && bytes[i + 1] != b'\''
-                && bytes[i + 1] != gather
+                && Some(bytes[i + 1]) != gather
                 && self.aux_accepts_key(bytes[i + 2] as char)
-                && bytes.get(i + 3).copied() != Some(gather)
+                && gather.is_none_or(|g| bytes.get(i + 3).copied() != Some(g))
                 && let Some(pinyin) =
                     layout.pair(bytes[i] as char, bytes[i + 1] as char, &self.fuzzy)
             {
@@ -119,7 +121,7 @@ impl Engine {
                 && (i + 4 == n || bytes[i + 4] == b'\'')
                 && !enters_locked(i, i + 4)
                 && bytes[i + 1] != b'\''
-                && bytes[i + 1] != gather
+                && Some(bytes[i + 1]) != gather
                 && self.aux_accepts_key(bytes[i + 2] as char)
                 && self.aux_accepts_key(bytes[i + 3] as char)
                 && let Some(pinyin) =

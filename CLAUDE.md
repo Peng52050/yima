@@ -45,6 +45,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 常用命令
 
+> **过程文件与编译产物强制规范**：本项目编译、测试日志及验证所产生的全部过程文件（包括 `CARGO_TARGET_DIR`、`TEMP`/`TMP`、测试日志、基准与打包临时/staging 目录）必须统一固定保存至 `D:\ProgramData\.Temp`，**严禁**保存在项目文件夹内（如 `yima\target\` 或仓库内临时/打包 staging 目录），确保项目开发文档与源码目录的纯洁度；除定稿发布或特别申明外，日常验证打包默认走最小体积（增量 / `--minimal-qa`）。
+
 ```bash
 cargo build                                   # 整个 workspace
 cargo test                                    # 全部测试；-p <crate> 单个，加测试名过滤

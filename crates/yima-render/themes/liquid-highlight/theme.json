@@ -11,13 +11,13 @@
   // 现代玻璃态 + 静态镜面高光变体：保底不透明度 >= 78%，不做 CPU 实时折射，兼顾清透质感与锐利读字。
   "variables": {
     "text": { "light": "#0f172a", "dark": "#f8fafc" },
-    "gloss": { "light": "#334155c8", "dark": "#e2e8f0bd" },
-    "faint": { "light": "#4755699e", "dark": "#cbd5e18f" },
+    "gloss": { "light": "#334155e6", "dark": "#e2e8f0e0" },
+    "faint": { "light": "#334155bf", "dark": "#cbd5e1c2" },
     "dim": { "light": "#47556938", "dark": "#cbd5e133" },
     "surface": { "light": "#f8fafcd6", "dark": "#1e222cd1" },
     "edge": { "light": "#ffffffa6", "dark": "#ffffff45" },
     "divider": { "light": "#0f172a1c", "dark": "#ffffff24" },
-    "accent": { "light": "#2563eb", "dark": "#3b82f6" },
+    "accent": { "light": "#2563eb", "dark": "#2563eb" },
     "status_accent": { "light": "#2563eb", "dark": "#60a5fa" },
     "hl_text": "#ffffff",
     "hl_gloss": "#ffffffe0",

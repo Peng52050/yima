@@ -13,17 +13,28 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import sys
 import tarfile
 from pathlib import Path
 
-from mirror import download, fetch_bytes, release_hosts, sha256
+from mirror import download, fetch_bytes, release_hosts, sha256, windows_temp_base
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 LOCK = ROOT / "tools/release/models.lock"
-CACHE = ROOT / "target/release-data/models"
+
+
+def default_cache() -> Path:
+    if env := os.environ.get("YIMA_RELEASE_DATA_DIR"):
+        return Path(env) / "models"
+    if (ROOT / "Cargo.toml").is_file() and os.name == "nt":
+        return windows_temp_base() / "yima-release-data/models"
+    return ROOT / "target/release-data/models"
+
+
+CACHE = default_cache()
 RELEASE_HOSTS = (
     "https://gitee.com/yima/yima-models/releases/download",
     "https://github.com/Peng52050/yima-models/releases/download",

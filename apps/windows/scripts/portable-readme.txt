@@ -19,3 +19,6 @@ yima 输入法 Windows 便携版 (Portable)
 
 解压到新目录。不要覆盖正在运行的旧版；测试新版本后再单独备份、迁移 user 目录。
 SHA-256 核对文件完整性，不能代替代码签名或实机验收。
+
+4. 引用说明与致谢：
+   - 逸码输入法（Yima）基于青简输入法（https://gitee.com/qingjian-team/qingjian）开发与优化，谨向青简输入法团队致以诚挚感谢。

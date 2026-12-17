@@ -2,6 +2,7 @@
 //! 文件（`custom/dicts/` 与 `downloads/dicts/`，按 `[dictionaries] disabled` 过滤），加载后一起接到 Engine 上。
 //! 通用大词库（[`GENERAL_DICTIONARY`]）不管在哪都标成补充词库（排序低主词库一档，见 `Dictionary::set_secondary`）；随包的那本缺省打开、列进 `disabled` 才关。
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -67,7 +68,7 @@ pub fn load(
     config: &DictionariesConfig,
 ) -> Vec<Dictionary> {
     let mut loaded = Vec::new();
-    let mut bundled_general = false;
+    let mut seen_stems: HashSet<String> = HashSet::new();
     if let Some(dir) = bundled_dir {
         for candidates in variants(dir).chunk_by(|a, b| a.0 == b.0) {
             let stem = &candidates[0].0;
@@ -75,7 +76,7 @@ pub fn load(
                 if config.is_enabled(stem)
                     && let Some(dictionary) = open_first(candidates, false)
                 {
-                    bundled_general = true;
+                    seen_stems.insert(stem.clone());
                     loaded.push(dictionary);
                 }
                 continue;
@@ -84,7 +85,10 @@ pub fn load(
                 tracing::debug!(name = %stem, "bundled domain dictionary off, skipped");
                 continue;
             }
-            loaded.extend(open_first(candidates, false));
+            if let Some(dictionary) = open_first(candidates, false) {
+                seen_stems.insert(stem.clone());
+                loaded.push(dictionary);
+            }
         }
     }
     for dir in user_dirs {
@@ -94,11 +98,14 @@ pub fn load(
                 tracing::debug!(name = %stem, "extra dictionary disabled, skipped");
                 continue;
             }
-            if bundled_general && stem == GENERAL_DICTIONARY {
-                tracing::debug!(file = %path.display(), "general dictionary is bundled, user copy skipped");
+            if seen_stems.contains(stem.as_str()) {
+                tracing::debug!(file = %path.display(), stem = %stem, "duplicate dictionary stem skipped");
                 continue;
             }
-            loaded.extend(open_first(candidates, stem != GENERAL_DICTIONARY));
+            if let Some(dictionary) = open_first(candidates, stem != GENERAL_DICTIONARY) {
+                seen_stems.insert(stem.clone());
+                loaded.push(dictionary);
+            }
         }
     }
     loaded
@@ -111,10 +118,19 @@ fn open_first(candidates: &[(String, usize, PathBuf)], is_user: bool) -> Option<
 }
 
 fn open(stem: &str, path: &Path, packed: bool, is_user: bool) -> Option<Dictionary> {
-    let result = if packed {
-        Dictionary::open_qj(path)
+    let migrated;
+    let load_path = if packed {
+        migrated = yima_format::upgrade_legacy_on_read(path, yima_format::Kind::Dictionary, |p| {
+            Dictionary::open_qj(p).map(|_| ())
+        });
+        migrated.as_path()
     } else {
-        Dictionary::from_path(path)
+        path
+    };
+    let result = if packed {
+        Dictionary::open_qj(load_path)
+    } else {
+        Dictionary::from_path(load_path)
     };
     match result {
         Ok(mut dictionary) => {
@@ -122,7 +138,7 @@ fn open(stem: &str, path: &Path, packed: bool, is_user: bool) -> Option<Dictiona
             dictionary.set_user(is_user);
             tracing::info!(
                 name = %dictionary.metadata().map_or(stem, |m| m.name.as_str()),
-                file = %path.display(),
+                file = %load_path.display(),
                 entries = dictionary.len(),
                 license = %dictionary.metadata().map_or("", |m| m.license.as_str()),
                 "extra dictionary loaded"
@@ -130,7 +146,7 @@ fn open(stem: &str, path: &Path, packed: bool, is_user: bool) -> Option<Dictiona
             Some(dictionary)
         }
         Err(error) => {
-            tracing::warn!(file = %path.display(), %error, "extra dictionary could not be loaded");
+            tracing::warn!(file = %load_path.display(), %error, "extra dictionary could not be loaded");
             None
         }
     }

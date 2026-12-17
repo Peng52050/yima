@@ -14,7 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, Result, w};
 
-use yima_render::{FontLibrary, HitTarget, MenuStyle, Rendered, Renderer, Theme};
+use yima_render::{HitTarget, MenuStyle, Rendered, Renderer, Theme};
 
 use super::click::{self, CandidateMouse};
 use crate::dispatch::CandidateMenu;
@@ -165,7 +165,7 @@ impl Menu {
         let style = self.style;
         let renderer = self
             .renderer
-            .get_or_insert_with(|| match FontLibrary::system("zh-CN") {
+            .get_or_insert_with(|| match crate::ui::painter::shared_system_fonts() {
                 Ok(library) => Some(Renderer::new(library)),
                 Err(error) => {
                     tracing::warn!(%error, "candidate menu font library failed to load");

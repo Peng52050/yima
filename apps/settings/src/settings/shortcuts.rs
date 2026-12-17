@@ -160,6 +160,13 @@ impl Settings {
                     .map_or_else(String::new, |combo| combo.key_string()),
             );
         }
+        self.write(
+            "shortcut",
+            "toggle_ding_mode",
+            defaults
+                .toggle_ding_mode
+                .map_or_else(String::new, |combo| combo.key_string()),
+        );
         let super_tips_defaults = SuperTipsConfig::default();
         self.write(
             "super_tips",

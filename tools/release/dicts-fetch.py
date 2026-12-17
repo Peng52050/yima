@@ -14,15 +14,26 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
 
-from mirror import download, fetch_bytes, release_hosts, sha256
+from mirror import download, fetch_bytes, release_hosts, sha256, windows_temp_base
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 LOCK = ROOT / "tools/release/dicts.lock"
-CACHE = ROOT / "target/release-data/dicts"
+
+
+def default_cache() -> Path:
+    if env := os.environ.get("YIMA_RELEASE_DATA_DIR"):
+        return Path(env) / "dicts"
+    if (ROOT / "Cargo.toml").is_file() and os.name == "nt":
+        return windows_temp_base() / "yima-release-data/dicts"
+    return ROOT / "target/release-data/dicts"
+
+
+CACHE = default_cache()
 GENERATED = ROOT / "data/generated"
 RELEASE_HOSTS = (
     "https://gitee.com/yima/yima-dicts/releases/download",
@@ -69,9 +80,11 @@ def unpacked_matches(packed: Path, installed: Path) -> bool:
                 return True
 
 
-def fetch(verify_only: bool) -> None:
+def fetch(verify_only: bool, base_only: bool = False) -> None:
     CACHE.mkdir(parents=True, exist_ok=True)
-    for tag, sha, installed in read_lock():
+    all_entries = read_lock()
+    entries = [e for e in all_entries if not base_only or e[2] == "dict.qj"]
+    for tag, sha, installed in entries:
         name = f"{dict_id(tag)}.qjz"
         packed = CACHE / f"{tag}.qjz"
         target = GENERATED / installed
@@ -91,8 +104,8 @@ def fetch(verify_only: bool) -> None:
             shutil.copyfileobj(source, file, 1 << 20)
         partial.replace(target)
         print(f"{installed}  {tag} (unpacked)")
-    if not verify_only:
-        locked = {f"{tag}.qjz" for tag, _, _ in read_lock()}
+    if not verify_only and not base_only:
+        locked = {f"{tag}.qjz" for tag, _, _ in all_entries}
         for stale in CACHE.glob("*.qjz"):
             if stale.name not in locked:
                 stale.unlink()
@@ -123,8 +136,8 @@ def update() -> None:
 def main(args: list[str]) -> int:
     if args == ["--update"]:
         update()
-    elif args in ([], ["--verify"]):
-        fetch(verify_only=bool(args))
+    elif all(a in ("--verify", "--base-only") for a in args):
+        fetch(verify_only="--verify" in args, base_only="--base-only" in args)
     else:
         sys.exit(__doc__)
     return 0

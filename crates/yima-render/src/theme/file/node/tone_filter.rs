@@ -27,6 +27,7 @@ impl ToneFilter {
             (Self::Gloss, Tone::Gloss)
                 | (Self::Fresh, Tone::Fresh)
                 | (Self::Faint, Tone::Faint)
+                | (Self::Faint, Tone::Marker(_))
                 | (Self::Pos, Tone::Pos)
                 | (Self::Separator, Tone::Separator)
                 | (Self::Code, Tone::Code)

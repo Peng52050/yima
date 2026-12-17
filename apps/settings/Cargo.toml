@@ -8,6 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+default = []
+yima-micro = ["yima-platform/yima-micro"]
+
 [[bin]]
 name = "YimaConfig"
 path = "src/main.rs"

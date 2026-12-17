@@ -9,6 +9,7 @@ import importlib.util
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import tomllib
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile, ZipInfo
@@ -71,7 +72,10 @@ def delta(baseline: Path, baseline_sha256: str, release_dir: Path, dictionary: P
     if output.exists() or output.is_symlink():
         raise FileExistsError(f"不覆盖已有验收包：{output}")
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output.parent, prefix=".yima-delta-") as td:
+    work_temp = os.environ.get("YIMA_WORK_TEMP")
+    temp_parent = Path(work_temp) if work_temp else output.parent
+    temp_parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=temp_parent, prefix=".yima-delta-") as td:
         partial = Path(td) / output.name
         with ZipFile(partial, "x", compression=ZIP_DEFLATED, compresslevel=9) as archive:
             for name in sorted(DIRS):
@@ -101,9 +105,15 @@ def delta(baseline: Path, baseline_sha256: str, release_dir: Path, dictionary: P
                         raise ValueError(f"验收 ZIP 摘要不符：{name}")
         # Move within the same filesystem. POSIX hard-links avoid overwriting a racing output.
         if os.name == "nt":
-            partial.rename(output)
+            if partial.drive.lower() == output.drive.lower():
+                partial.rename(output)
+            else:
+                shutil.move(str(partial), str(output))
         else:
-            os.link(partial, output)
+            try:
+                os.link(partial, output)
+            except OSError:
+                shutil.move(str(partial), str(output))
     return changed
 
 

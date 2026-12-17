@@ -110,6 +110,12 @@ impl Engine {
             .learner
             .inner_mut()
             .remove_user_code_word_exact(&scheme, &text, &code)?;
+        if record.is_some()
+            && let Some(dir) = &self.user_words_yaml_dir
+        {
+            let yaml_path = super::user_words_yaml::user_words_yaml_path(dir, Some(&scheme));
+            let _ = super::user_words_yaml::remove_user_code_word_yaml(&yaml_path, &text, &code);
+        }
         Ok(record.map(|record| CodeWordUndo {
             text,
             code,
@@ -131,8 +137,21 @@ impl Engine {
         if !self.can_restore_exact_user_code_word(undo) {
             return Ok(false);
         }
-        self.learner
+        let restored = self
+            .learner
             .inner_mut()
-            .restore_user_code_word_exact(undo.record.as_ref())
+            .restore_user_code_word_exact(undo.record.as_ref())?;
+        if restored
+            && let Some(dir) = &self.user_words_yaml_dir
+        {
+            let yaml_path =
+                super::user_words_yaml::user_words_yaml_path(dir, Some(&undo.scheme));
+            let _ = super::user_words_yaml::append_user_word_yaml(
+                &yaml_path,
+                &undo.text,
+                &undo.code,
+            );
+        }
+        Ok(restored)
     }
 }

@@ -342,7 +342,14 @@ fn main() -> ExitCode {
     engine.set_user_word_code_rule(config.general.user_word_code_rule_value());
     engine.set_user_word_priority_top(config.super_comment.priority_top());
     if let Some(user_dirs) = &user {
+        let schemes_dir = user_dirs.root().join("schemes");
+        let scope = config.shortcode_scope();
         config.apply_shortcodes(&mut engine, user_dirs.root());
+        engine.apply_prepared_symbol_guide(yima_core::PreparedSymbolGuide::load_for_scheme(
+            &schemes_dir,
+            &scope,
+        ));
+        engine.reload_semicolon_phrases_dir(&schemes_dir, &scope);
     }
     engine.set_tips_enabled(config.super_tips.enabled);
     engine.set_reverse_settings(config.reverse_lookup.to_core_settings());
@@ -551,15 +558,19 @@ fn serve(mut router: Router, hook_mode: bool) -> ExitCode {
         }
     };
     let legacy = Some(LEGACY_PIPE_NAME);
-    let mut announced = false;
-    let mut hook_installed = false;
-    let lifecycle = || {
-        if stop.signaled() {
+    let stop_tx = work_tx.clone();
+    let _stop_waiter = std::thread::Builder::new()
+        .name("yima-stop-wait".into())
+        .spawn(move || {
+            stop.wait();
             if hook_mode {
                 yima_windows_server::hook::begin_shutdown();
             }
-            return Ok(true);
-        }
+            let _ = stop_tx.send(Work::Stop);
+        });
+    let mut announced = false;
+    let mut hook_installed = false;
+    let lifecycle = || {
         if let Some(rx) = &hook_ready {
             match rx.try_recv() {
                 Ok(()) => hook_installed = true,
@@ -574,7 +585,7 @@ fn serve(mut router: Router, hook_mode: bool) -> ExitCode {
             ready.signal()?;
             announced = true;
         }
-        Ok(false)
+        Ok(true)
     };
     if let Err(error) = pipe::serve_pipe(&name, legacy, &mut router, work_tx, work_rx, lifecycle) {
         tracing::error!(%error, "Named pipe service stopped");

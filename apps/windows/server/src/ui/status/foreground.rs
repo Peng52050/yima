@@ -27,8 +27,13 @@ pub(super) const GRACE_TIMER_ID: usize = 2;
 /// 第一阶段（静置）：吸收旧窗口退出 / 失焦瞬间在管道里排队的最后一条滞后 `SyncMode`。
 const SETTLE_MS: u32 = 300;
 
-/// 第二阶段（确认）：超过两倍 TSF `PollTimer` 模式同步间隔（320 ms），保证正常切到逸码窗口零误杀、零闪烁。
-const VERIFY_MS: u32 = 650;
+/// 第二阶段（确认）：宽限至 1000 ms，兼顾慢速切换的多进程/Electron 窗口与 TSF `PollTimer` 模式同步。
+const VERIFY_MS: u32 = 1000;
+
+fn is_hook_mode() -> bool {
+    static HOOK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HOOK.get_or_init(|| std::env::args().any(|a| a == "--hook-mode"))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GracePhase {
@@ -113,9 +118,9 @@ impl ForegroundWatch {
         !matches!(self.phase.get(), GracePhase::Idle)
     }
 
-    /// 前台窗口变了：忽略本 Server 进程窗口，对外部窗口重启两阶段宽限确认。
+    /// 前台窗口变了：忽略本 Server 进程窗口与 `--hook-mode`，对外部窗口重启两阶段宽限确认。
     pub(super) fn on_foreground_changed(&self, new_fg: HWND) {
-        if !self.active.get() {
+        if !self.active.get() || is_hook_mode() {
             return;
         }
         if !new_fg.is_invalid() && is_own_process(new_fg) {

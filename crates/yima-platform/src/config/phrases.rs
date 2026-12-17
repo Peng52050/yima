@@ -97,6 +97,11 @@ impl Config {
                 }
                 t[key] = toml_edit::Item::Value(value);
             }
+            if let Some(scope) = p.scheme.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                t["scheme"] = toml_edit::Item::Value(toml_edit::Value::from(scope));
+            } else {
+                t.remove("scheme");
+            }
             // 序列化按文档位置排序；统一锚点后，同组条目使用本次列表顺序。
             t.set_position(old.iter().filter_map(toml_edit::Table::position).min());
             tables.push(t);

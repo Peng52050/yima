@@ -368,7 +368,7 @@ impl ManagedCache {
     fn available_backup(&self, record: &Record) -> io::Result<PathBuf> {
         let root = self.build_directory();
         let date = record
-            .utc_hour()
+            .local_hour()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid cache clock"))?;
         let mut stems = [
             record.heading.clone(),
@@ -639,60 +639,71 @@ struct Record {
 }
 
 impl Record {
+    fn local_hour(&self) -> Option<String> {
+        self.hour_in(&jiff::tz::TimeZone::system())
+    }
+
     fn utc_hour(&self) -> Option<String> {
+        self.hour_in(&jiff::tz::TimeZone::UTC)
+    }
+
+    fn hour_in(&self, tz: &jiff::tz::TimeZone) -> Option<String> {
         let nanos = u64::from_str_radix(self.generation.get(..16)?, 16).ok()?;
-        let hours = nanos / 3_600_000_000_000;
-        let mut days = hours / 24;
-        let leap = |year: u64| {
-            year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400))
-        };
-        let mut year = 1970;
-        while days >= 365 + u64::from(leap(year)) {
-            days -= 365 + u64::from(leap(year));
-            year += 1;
-        }
-        let months = [
-            31,
-            28 + u64::from(leap(year)),
-            31,
-            30,
-            31,
-            30,
-            31,
-            31,
-            30,
-            31,
-            30,
-            31,
-        ];
-        for (month, length) in months.into_iter().enumerate() {
-            if days < length {
-                return Some(format!(
-                    "{year:04}{:02}{:02}{:02}",
-                    month + 1,
-                    days + 1,
-                    hours % 24
-                ));
-            }
-            days -= length;
-        }
-        None
+        let ts = jiff::Timestamp::from_nanosecond(i128::from(nanos)).ok()?;
+        Some(
+            ts.to_zoned_datetime(tz.clone())
+                .strftime("%Y%m%d%H")
+                .to_string(),
+        )
     }
 
     fn is_backup(&self, path: &Path, suffix: &str) -> bool {
         let Some(name) = path.file_stem().and_then(|v| v.to_str()) else {
             return false;
         };
-        let Some(date) = self.utc_hour() else {
+        let mut dates = Vec::new();
+        if let Some(local) = self.local_hour() {
+            dates.push(local);
+        }
+        if let Some(utc) = self.utc_hour()
+            && !dates.contains(&utc)
+        {
+            dates.push(utc);
+        }
+        if dates.is_empty() {
             return false;
-        };
-        for stem in [&self.heading, &format!("{}{}", self.heading, suffix)] {
-            let prefix = format!("{stem}-{date}");
-            if name == prefix || name == format!("{prefix}-{}", self.generation) {
-                return true;
+        }
+        for date in &dates {
+            for stem in [&self.heading, &format!("{}{}", self.heading, suffix)] {
+                let prefix = format!("{stem}-{date}");
+                if name == prefix || name == format!("{prefix}-{}", self.generation) {
+                    return true;
+                }
             }
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Record;
+
+    #[test]
+    fn hour_in_formats_local_timezone_and_utc_consistently() {
+        // 2026-12-16 14:30:00 UTC == 2026-12-16 22:30:00 UTC+8 (epoch nanos = 1797431400 * 1e9)
+        let nanos: u64 = 1_797_431_400_000_000_000;
+        let record = Record {
+            generation: format!("{nanos:016x}00000000"),
+            heading: "pinyin_simp".to_owned(),
+            content: 1,
+        };
+        assert_eq!(
+            record.hour_in(&jiff::tz::TimeZone::UTC).as_deref(),
+            Some("2026121614")
+        );
+        let east8 = jiff::tz::TimeZone::fixed(jiff::tz::offset(8));
+        assert_eq!(record.hour_in(&east8).as_deref(), Some("2026121622"));
     }
 }
 

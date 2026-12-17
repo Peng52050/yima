@@ -41,18 +41,18 @@ pub fn stats(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
     let enabled_row = toggle_info(
         ui,
         page,
-        "记录输入统计",
-        Some("关闭后停止记录新的打字字数与输入速度统计"),
+        tr("stats.enabled"),
+        Some(tr("stats.enabled_info")),
         ("general", "stats_enabled"),
         page.settings.config.general.stats_enabled,
         false,
     )?;
-    let clear_btn = Button::new("清除").build(ui, theme, "clear-stats", Message::ClearStats)?;
+    let clear_btn = Button::new(tr("common.clear")).build(ui, theme, "clear-stats", Message::ClearStats)?;
     let clear_row = with_notice(
         ui,
         page,
-        SettingRow::new("清除统计数据")
-            .info("清除本地保存的输入与云服务统计记录")
+        SettingRow::new(tr("stats.clear_title"))
+            .info(tr("stats.clear_info"))
             .control(clear_btn),
         "stats",
     )?;

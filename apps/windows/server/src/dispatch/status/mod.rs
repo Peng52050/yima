@@ -121,8 +121,14 @@ impl Router {
             }
             StatusEvent::Moved(x, y) => {
                 self.config.status_pos = Some((x, y));
-                self.persist("status_bar", "x", i64::from(x));
-                self.persist("status_bar", "y", i64::from(y));
+                self.persist_many([
+                    ("status_bar", "x", i64::from(x).into()),
+                    ("status_bar", "y", i64::from(y).into()),
+                ]);
+            }
+            StatusEvent::RefreshDisplay => {
+                self.reconcile_status();
+                return;
             }
             StatusEvent::ForegroundInactive { observed_activity } => {
                 if self.ime_active && self.ime_activity_seq == observed_activity {
@@ -191,31 +197,49 @@ impl Router {
     /// 切到简体时把切走前那一档记进 `last_traditional`，下次切回去还是它。
     pub(super) fn toggle_traditional(&mut self) {
         let current = self.engine.traditional();
+        let mut edits: Vec<(&'static str, &'static str, toml_edit::Value)> =
+            Vec::with_capacity(2);
         let next = if current == TraditionalVariant::Off {
             self.config.last_traditional
         } else {
             self.config.last_traditional = current;
-            self.persist("general", "last_traditional", current.key());
+            edits.push(("general", "last_traditional", current.key().into()));
             TraditionalVariant::Off
         };
         self.config.traditional = next != TraditionalVariant::Off;
         self.engine.set_traditional(next);
-        self.persist("general", "traditional_variant", next.key());
+        edits.push(("general", "traditional_variant", next.key().into()));
+        self.persist_many(edits);
         tracing::debug!(traditional = next.key(), "切换简繁输出");
     }
 
-    /// 写回配置文件一个键；没有配置路径（测试）就只改内存。
+    /// 写回配置文件一个键并同步更新热加载 `last_mtime`，避免下一秒把自己写的文件当外部改动重载；没有配置路径（测试）就只改内存。
     pub(in crate::dispatch) fn persist(
-        &self,
+        &mut self,
         section: &str,
         key: &str,
         value: impl Into<toml_edit::Value>,
     ) {
+        self.persist_many([(section, key, value.into())]);
+    }
+
+    /// 单次原子写入多个配置键并刷新热加载时间戳。
+    pub(in crate::dispatch) fn persist_many<'a>(
+        &mut self,
+        edits: impl IntoIterator<Item = (&'a str, &'a str, toml_edit::Value)>,
+    ) {
         let Some(path) = self.config_path() else {
             return;
         };
-        if let Err(error) = Config::set_value(path, section, key, value) {
-            tracing::warn!(%error, section, key, "写回配置失败");
+        if let Err(error) = Config::edit_and_load(path, edits) {
+            tracing::warn!(%error, "批量写回配置失败");
+            return;
+        }
+        if let Some(reload) = &mut self.reload
+            && let Ok(meta) = std::fs::metadata(&reload.config_path)
+            && let Ok(modified) = meta.modified()
+        {
+            reload.last_mtime = Some(modified);
         }
     }
 

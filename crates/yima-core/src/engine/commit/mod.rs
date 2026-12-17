@@ -4,7 +4,10 @@ use std::path::Path;
 
 use super::input_log::InputSource;
 use super::learning::Learner;
-use super::user_words_yaml::{USER_WORDS_YAML_FILE, UserWordCodeRule, load_user_words_yaml};
+use super::user_words_yaml::{
+    USER_WORDS_YAML_FILE, UserWordCodeRule, load_user_code_words_yaml, load_user_words_yaml,
+    user_words_yaml_path,
+};
 use super::{BUFFER_PHRASE_MAX_CHARS, EXPLICIT_TRANSITION_WEIGHT, Engine, SENTENCE_WORD_MAX_CHARS};
 use crate::candidate::{Candidate, CandidateKind, Language};
 use crate::engine::keys::reading_key;
@@ -99,15 +102,44 @@ impl Engine {
         self.user_word_priority_top = top;
     }
 
-    /// 绑定 `user/learning/user_words.dict.yaml` 持久化路径，并在启动时加载其中尚未入库的词条。
+    /// 绑定 `user/learning/user_words*.dict.yaml` 持久化目录，并在启动/切换方案时加载对应自造词。
     pub fn with_user_words_yaml(&mut self, learning_dir: impl AsRef<Path>) {
-        let path = learning_dir.as_ref().join(USER_WORDS_YAML_FILE);
-        for (text, syllables) in load_user_words_yaml(&path) {
+        let dir = learning_dir.as_ref().to_path_buf();
+        let phonetic_path = dir.join(USER_WORDS_YAML_FILE);
+        for (text, syllables) in load_user_words_yaml(&phonetic_path) {
             if text.chars().count() < 2 || syllables.len() != text.chars().count() {
                 continue;
             }
             if !self.is_user_word_text(&text, &syllables) {
                 self.learner.learn_word(&text, &syllables);
+            }
+        }
+        self.user_words_yaml_dir = Some(dir);
+        self.sync_user_words_yaml_target();
+    }
+
+    pub(super) fn sync_user_words_yaml_target(&mut self) {
+        let Some(dir) = &self.user_words_yaml_dir else {
+            return;
+        };
+        let scheme_key = (!self.phonetic)
+            .then(|| self.code.as_ref().map(|scheme| scheme.key.clone()))
+            .flatten();
+        let path = user_words_yaml_path(dir, scheme_key.as_deref());
+        if let Some(scheme_key) = scheme_key.as_deref() {
+            for (word, code) in load_user_code_words_yaml(&path) {
+                let already_known = self
+                    .learner
+                    .user_code_words(scheme_key)
+                    .is_some_and(|table| {
+                        table
+                            .lookup(&code, usize::MAX)
+                            .iter()
+                            .any(|hit| hit.exact && hit.text == word)
+                    });
+                if !already_known {
+                    self.learner.learn_code_word(scheme_key, &word, &code);
+                }
             }
         }
         self.user_words_yaml = Some(path);
@@ -265,10 +297,27 @@ impl Engine {
                 typos = self.accepted_typos(candidate);
                 (consumed, input)
             }
-            // 形码的候选没有音节，对不上拼音；编码是整段一起敲的，上屏吃掉整个作用域
+            // 形码默认整段一起消耗；启用分段暂存/引导造词且命中前缀码长短于作用域时，只吃该段前缀以留出余串继续选词。
             CandidateKind::Code => {
                 self.learner.record(candidate);
-                let (consumed, input) = self.whole_scope();
+                let scope = self.composition.scope();
+                let prefix_consumed = (self.hold_selections
+                    || self.making_word
+                    || self
+                        .code
+                        .as_ref()
+                        .is_some_and(crate::CodeScheme::no_pattern_active))
+                    .then(|| {
+                        candidate
+                            .aux_code
+                            .as_deref()
+                            .filter(|c| {
+                                !c.is_empty() && c.len() < scope.len() && scope.starts_with(c)
+                            })
+                            .map(|c| (c.len(), c.to_owned()))
+                    })
+                    .flatten();
+                let (consumed, input) = prefix_consumed.unwrap_or_else(|| self.whole_scope());
                 self.learner
                     .record_choice(&input, &reading, &candidate.text);
                 (consumed, input)

@@ -18,9 +18,39 @@ mod punctuation;
 mod watch;
 pub use punctuation::SharedPunctuationWatcher;
 pub use watch::SharedSymbolRecompiler;
+pub const SEMICOLON_PHRASE_FILE: &str = "pinyin_phrase.txt";
+const SEMICOLON_BACKUP_FILE: &str = "pinyin_phrase.txt.previous";
 /// 方案共用的本地符号目录，不是网络共享。
 pub const SYMBOLS_SHARED_DIR: &str = "public";
 const BACKUP_EXT: &str = "ymsym.previous";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SymbolGuideStatus {
+    pub active_path: Option<PathBuf>,
+    pub entry_count: usize,
+    pub is_builtin: bool,
+    pub scheme_path: Option<PathBuf>,
+    pub scheme_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SemicolonStatus {
+    pub global_path: Option<PathBuf>,
+    pub global_count: usize,
+    pub scheme_path: Option<PathBuf>,
+    pub scheme_count: usize,
+    pub merged_count: usize,
+    pub has_global_backup: bool,
+    pub has_scheme_backup: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SemicolonSplitPreview {
+    pub semicolon_count: usize,
+    pub semicolon_source: String,
+    pub shortcode_count: usize,
+    pub shortcode_source: String,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SymbolFileIssueKind {
@@ -325,14 +355,296 @@ pub fn symbol_shortcut_conflicts(
     symbol_key: Option<char>,
     word_making_key: Option<char>,
 ) -> (bool, bool) {
+    let has_semi = semicolon_global_read_path(dir)
+        .and_then(|p| read(&p).ok())
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .is_some_and(|text| !SemicolonPhrases::parse(&text).is_empty());
     (
         symbol_key.is_some() && symbol_key == word_making_key,
-        symbol_key == Some(';')
-            && read(&dir.join("pinyin_phrase.txt"))
-                .ok()
-                .and_then(|bytes| String::from_utf8(bytes).ok())
-                .is_some_and(|text| !SemicolonPhrases::parse(&text).is_empty()),
+        symbol_key == Some(';') && has_semi,
     )
+}
+
+pub(super) fn semicolon_global_read_path(dir: &Path) -> Option<PathBuf> {
+    let shared = dir.join(SYMBOLS_SHARED_DIR).join(SEMICOLON_PHRASE_FILE);
+    if shared.is_file() {
+        return Some(shared);
+    }
+    let legacy = dir.join(SEMICOLON_PHRASE_FILE);
+    legacy.is_file().then_some(legacy)
+}
+
+fn semicolon_target_dir(schemes: &Path, scope: Option<&str>) -> io::Result<PathBuf> {
+    match scope {
+        Some(id) if !id.eq_ignore_ascii_case(SYMBOLS_SHARED_DIR) => {
+            scheme_symbol_directory(schemes, id)
+        }
+        _ => Ok(schemes.join(SYMBOLS_SHARED_DIR)),
+    }
+}
+
+pub fn semicolon_file_snapshot(schemes: &Path, scope: &str) -> SymbolFileSnapshot {
+    let mut paths_to_watch = vec![
+        schemes.join(SYMBOLS_SHARED_DIR).join(SEMICOLON_PHRASE_FILE),
+        schemes.join(SEMICOLON_PHRASE_FILE),
+    ];
+    if let Ok(dir) = scheme_symbol_directory(schemes, scope) {
+        paths_to_watch.push(dir.join(SEMICOLON_PHRASE_FILE));
+    }
+    SymbolFileSnapshot(paths_to_watch.iter().map(|p| stamp(p)).collect())
+}
+
+pub fn symbol_guide_status(schemes: &Path, scope: &str) -> SymbolGuideStatus {
+    let active_path = readable_paths(schemes)
+        .into_iter()
+        .find_map(|(path, binary)| load_file(&path, binary).ok().flatten().map(|_| path));
+    let global = load_dir(schemes);
+    let mut scheme_path = None;
+    let mut scheme_count = 0usize;
+    let entry_count = if let Ok(dir) = scheme_symbol_directory(schemes, scope) {
+        if let Some(scoped) = load_scoped_table(&dir) {
+            scheme_count = scoped.len();
+            scheme_path = paths(&dir).into_iter().find(|p| p.is_file());
+            global.with_overrides(scoped).len()
+        } else {
+            global.len()
+        }
+    } else {
+        global.len()
+    };
+    SymbolGuideStatus {
+        is_builtin: active_path.is_none(),
+        active_path,
+        entry_count,
+        scheme_path,
+        scheme_count,
+    }
+}
+
+pub fn semicolon_status(schemes: &Path, scope: &str) -> SemicolonStatus {
+    let global_path = semicolon_global_read_path(schemes);
+    let global_count = global_path
+        .as_deref()
+        .map(SemicolonPhrases::load)
+        .map_or(0, |t| t.len());
+    let has_global_backup = schemes
+        .join(SYMBOLS_SHARED_DIR)
+        .join(SEMICOLON_BACKUP_FILE)
+        .is_file()
+        || schemes.join(SEMICOLON_BACKUP_FILE).is_file();
+    let (scheme_path, scheme_count, has_scheme_backup) =
+        if let Ok(dir) = scheme_symbol_directory(schemes, scope) {
+            let sp = dir.join(SEMICOLON_PHRASE_FILE);
+            let backup = dir.join(SEMICOLON_BACKUP_FILE).is_file();
+            if sp.is_file() {
+                let count = SemicolonPhrases::load(&sp).len();
+                (Some(sp), count, backup)
+            } else {
+                (None, 0, backup)
+            }
+        } else {
+            (None, 0, false)
+        };
+    let merged_count = SemicolonPhrases::load_for_scheme(schemes, Some(scope)).len();
+    SemicolonStatus {
+        global_path,
+        global_count,
+        scheme_path,
+        scheme_count,
+        merged_count,
+        has_global_backup,
+        has_scheme_backup,
+    }
+}
+
+/// 智能识别混合词库（如 `pinyin_phrase.txt`）：`;` 开头编码分流到分号引导表，纯字母编码分流到常规简码。
+pub fn split_semicolon_and_shortcodes(raw: &str) -> SemicolonSplitPreview {
+    let text = raw.trim_start_matches('\u{feff}');
+    let mut in_body = !text.lines().any(|l| l.trim() == "...");
+    let mut semi_lines = Vec::new();
+    let mut short_lines = Vec::new();
+    let mut semi_entries = SemicolonPhrases::default();
+
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if !in_body {
+            if line == "..." {
+                in_body = true;
+            }
+            continue;
+        }
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let cols: Vec<&str> = if line.contains('\t') {
+            line.split('\t')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect()
+        } else {
+            line.split_whitespace().collect()
+        };
+        if cols.len() < 2 {
+            continue;
+        }
+        let (a, b) = (cols[0], cols[1]);
+        if (b.starts_with(';') && b.len() >= 2 && !a.is_empty())
+            || (a.starts_with(';') && a.len() >= 2 && !b.is_empty())
+        {
+            let (word, code) = if b.starts_with(';') { (a, b) } else { (b, a) };
+            let parsed = SemicolonPhrases::parse(&format!("{word}\t{code}\n"));
+            if !parsed.is_empty() {
+                semi_entries.merge(parsed);
+                if let Some(weight) = cols.get(2) {
+                    semi_lines.push(format!("{word}\t{code}\t{weight}"));
+                } else {
+                    semi_lines.push(format!("{word}\t{code}"));
+                }
+            }
+            continue;
+        }
+        // 非 `;` 行且含 ASCII 字母的视作常规简码候选项
+        if a.bytes().any(|c| c.is_ascii_alphabetic()) || b.bytes().any(|c| c.is_ascii_alphabetic())
+        {
+            if let Some(weight) = cols.get(2) {
+                short_lines.push(format!("{a}\t{b}\t{weight}"));
+            } else {
+                short_lines.push(format!("{a}\t{b}"));
+            }
+        }
+    }
+
+    SemicolonSplitPreview {
+        semicolon_count: semi_entries.len(),
+        semicolon_source: semi_lines.join("\n"),
+        shortcode_count: short_lines.len(),
+        shortcode_source: short_lines.join("\n"),
+    }
+}
+
+/// 从混合文本智能提取 `;` 分号引导条目并原子写入指定作用域（全局 `public` 或方案目录 `<scope>`）。
+/// 返回 `(写入总条数, 同文件含有的常规简码行数)`。
+pub fn import_semicolon_phrases(
+    raw: &str,
+    schemes: &Path,
+    scope: Option<&str>,
+    merge: bool,
+) -> io::Result<(usize, usize)> {
+    let split = split_semicolon_and_shortcodes(raw);
+    if split.semicolon_count == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "no semicolon symbol entries",
+        ));
+    }
+    let dir = semicolon_target_dir(schemes, scope)?;
+    std::fs::create_dir_all(&dir)?;
+    check_type(&dir, true)?;
+    let dst = dir.join(SEMICOLON_PHRASE_FILE);
+    let backup = dir.join(SEMICOLON_BACKUP_FILE);
+    check_type(&dst, false)?;
+    check_type(&backup, false)?;
+
+    let incoming = SemicolonPhrases::parse(&split.semicolon_source);
+    let next = if merge {
+        let existing_path = if scope.is_none() || scope == Some(SYMBOLS_SHARED_DIR) {
+            semicolon_global_read_path(schemes)
+        } else {
+            dst.is_file().then(|| dst.clone())
+        };
+        let mut combined = existing_path
+            .as_deref()
+            .map(SemicolonPhrases::load)
+            .unwrap_or_default();
+        combined.merge(incoming);
+        combined
+    } else {
+        incoming
+    };
+    let payload = next.canonical_tsv();
+    if let Some(old_path) = if dst.is_file() {
+        Some(dst.clone())
+    } else if scope.is_none() || scope == Some(SYMBOLS_SHARED_DIR) {
+        semicolon_global_read_path(schemes)
+    } else {
+        None
+    } && let Some(old) = read_optional(&old_path)?
+        && old != payload.as_bytes()
+    {
+        write_atomic(&backup, &old)?;
+    }
+    write_atomic(&dst, payload.as_bytes())?;
+    Ok((next.len(), split.shortcode_count))
+}
+
+pub fn restore_semicolon_phrases(schemes: &Path, scope: Option<&str>) -> io::Result<usize> {
+    let dir = semicolon_target_dir(schemes, scope)?;
+    let dst = dir.join(SEMICOLON_PHRASE_FILE);
+    let backup = dir.join(SEMICOLON_BACKUP_FILE);
+    let raw = match read_optional(&backup)? {
+        Some(bytes) => bytes,
+        None if scope.is_none() || scope == Some(SYMBOLS_SHARED_DIR) => {
+            read(&schemes.join(SEMICOLON_BACKUP_FILE))?
+        }
+        None => {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "no semicolon phrase backup",
+            ));
+        }
+    };
+    let text =
+        std::str::from_utf8(&raw).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let parsed = SemicolonPhrases::parse(text);
+    if parsed.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid semicolon phrase backup",
+        ));
+    }
+    std::fs::create_dir_all(&dir)?;
+    if let Some(current) = read_optional(&dst)?
+        && current != raw
+    {
+        write_atomic(&backup, &current)?;
+    }
+    write_atomic(&dst, &raw)?;
+    Ok(parsed.len())
+}
+
+pub fn clear_semicolon_phrases(schemes: &Path, scope: Option<&str>) -> io::Result<usize> {
+    let is_global = scope.is_none() || scope == Some(SYMBOLS_SHARED_DIR);
+    let dir = semicolon_target_dir(schemes, scope)?;
+    let dst = dir.join(SEMICOLON_PHRASE_FILE);
+    let backup = dir.join(SEMICOLON_BACKUP_FILE);
+    let mut removed = 0usize;
+    if dst.is_file() {
+        if let Some(current) = read_optional(&dst)?
+            && !current.is_empty()
+        {
+            std::fs::create_dir_all(&dir)?;
+            let _ = write_atomic(&backup, &current);
+        }
+        if std::fs::remove_file(&dst).is_ok() {
+            removed += 1;
+        }
+    }
+    if is_global {
+        let legacy = schemes.join(SEMICOLON_PHRASE_FILE);
+        if legacy.is_file() {
+            if let Some(current) = read_optional(&legacy)?
+                && !current.is_empty()
+                && !backup.is_file()
+            {
+                std::fs::create_dir_all(&dir)?;
+                let _ = write_atomic(&backup, &current);
+            }
+            if std::fs::remove_file(&legacy).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    Ok(removed)
 }
 
 fn check_size(bytes: &[u8]) -> io::Result<()> {
@@ -544,4 +856,45 @@ pub fn restore_symbols_backup(dir: &Path) -> io::Result<()> {
         }
     }
     replace_shared_table(&shared, &bytes, restored_yaml.as_deref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn semicolon_dual_scope_smart_split_and_restore_round_trip() {
+        let dir = std::env::temp_dir().join(format!("yima-semi-dual-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mixed = "---\nname: pinyin_phrase\n...\n；\t;;\t100\n@\t;a\t100\n按道理\tadl\t100\n";
+        let split = split_semicolon_and_shortcodes(mixed);
+        assert_eq!(split.semicolon_count, 2);
+        assert_eq!(split.shortcode_count, 1);
+
+        let (g_count, sc_count) = import_semicolon_phrases(mixed, &dir, None, false).unwrap();
+        assert_eq!((g_count, sc_count), (2, 1));
+        assert_eq!(
+            import_semicolon_phrases("→\t;a\t100\n", &dir, Some("pinyin_simp"), false).unwrap(),
+            (1, 0)
+        );
+
+        let merged = SemicolonPhrases::load_for_scheme(&dir, Some("pinyin_simp"));
+        assert_eq!(merged.exact_unique(";;"), Some("；"));
+        assert_eq!(merged.exact_unique(";a"), Some("→"));
+
+        assert_eq!(clear_semicolon_phrases(&dir, Some("pinyin_simp")).unwrap(), 1);
+        assert_eq!(
+            SemicolonPhrases::load_for_scheme(&dir, Some("pinyin_simp")).exact_unique(";a"),
+            Some("@")
+        );
+        assert_eq!(restore_semicolon_phrases(&dir, Some("pinyin_simp")).unwrap(), 1);
+        assert_eq!(
+            SemicolonPhrases::load_for_scheme(&dir, Some("pinyin_simp")).exact_unique(";a"),
+            Some("→")
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

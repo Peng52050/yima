@@ -100,6 +100,11 @@ impl<M> Interaction<M> {
         self.scroll_generation
     }
 
+    /// 这一帧已构建的可交互元素中是否包含 `key`。
+    pub fn has_key(&self, key: Key) -> bool {
+        self.index.contains_key(&key)
+    }
+
     /// 把 `key` 那个元素滚进它所在滚动区的视野（四周留 `margin` 像素）；已经看得见就不动。返回滚动位置是否变了。
     pub fn reveal(&mut self, key: Key, margin: f32) -> bool {
         let Some(&start) = self.index.get(&key) else {

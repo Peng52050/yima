@@ -132,6 +132,9 @@ impl<'a> P2c<'a> {
                 let mut step_tops = vec![first_top];
 
                 for step in 0..(max_chars + usize::from(strict)) {
+                    if yima_core::sentence::inference_cancelled() {
+                        return (Vec::new(), Vec::new());
+                    }
                     if strict && step == max_chars {
                         for (i, (item, (score, text))) in step_tops.iter().zip(&beams).enumerate() {
                             let can_end = active_constraint
@@ -217,6 +220,9 @@ impl<'a> P2c<'a> {
             let (mut log_probs, mut grown) = self.model.prefill_step(&prefix)?;
 
             for step in 0..(max_chars + usize::from(strict)) {
+                if yima_core::sentence::inference_cancelled() {
+                    return Ok(Vec::new());
+                }
                 let mut rows = log_probs.to_vec2::<f32>()?;
                 if strict && step == max_chars {
                     for (row, (score, text)) in rows.iter().zip(&beams) {

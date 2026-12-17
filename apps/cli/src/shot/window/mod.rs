@@ -77,7 +77,7 @@ fn tone_name(tone: Tone) -> &'static str {
     match tone {
         Tone::Gloss => "gloss",
         Tone::Fresh => "fresh",
-        Tone::Faint => "faint",
+        Tone::Faint | Tone::Marker(_) => "faint",
         Tone::Pos => "pos",
         Tone::Separator => "separator",
         Tone::Code => "code",

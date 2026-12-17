@@ -21,6 +21,9 @@ pub enum Work {
     /// 本地模型的后台线程交了结果：马上推进一次重排，不等下一次轮询。
     Wake,
 
+    /// 同实例启停事件触发：立即有序退出服务循环。
+    Stop,
+
     /// Hook 使用不可信输入范围；必须在同一件活内打开会话并设置私密。
     #[cfg(windows)]
     HookOpen(crate::hook::Binding, Option<String>),

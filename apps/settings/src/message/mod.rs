@@ -23,6 +23,10 @@ pub enum Message {
     Page(PageId),
     /// 打开设置页，并定位指定文案的可见设置行。
     PageAtRow(PageId, &'static str),
+    ThemeFilter(ThemeFilter),
+    ThemeViewMode(ThemeViewMode),
+    ThemePreview(String),
+    ThemePage(usize),
     /// 复制一个标记到剪贴板，配置保持不变。
     CopyMarker(&'static str),
     /// 辅码试打只更新预览，不保存配置。
@@ -107,6 +111,9 @@ pub enum Message {
     ClosePhrase,
     /// 列表里直接开关第 i 条。
     TogglePhrase(usize),
+    TogglePhraseScope,
+    ShortcodeScope(bool),
+    DictImportScope(bool),
     /// 选文件导入短语，与已有的合并。
     ImportPhrases,
     /// 选文件导入符号引导表（`.yaml` / `.yml` / `.txt`），编译为二进制文件存入 `user/schemes/public/symbols.ymsym`。
@@ -119,6 +126,13 @@ pub enum Message {
     ImportSchemeSymbols,
     CheckSymbols,
     RestoreSymbols,
+    /// 导入/恢复分号 `;` 引导表（全局通用或当前方案专用；混合文件自动分流）。
+    ImportSemicolon { global: bool },
+    RestoreSemicolon { global: bool },
+    ImportSemicolonShortcodesSplit,
+    /// 单文件读取 Rime `.yaml` 配置，自动备份并分流写入模糊音/容错/纠错/标点/符号/翻页与候选数。
+    ImportRimeConfig,
+    RestoreRimeBackup,
     /// 仅向当前方案导入，切换方案后重新核对目标。
     ImportShortcodes,
     ShortcodeImportChoice(ShortcodeImportChoice),
@@ -235,7 +249,62 @@ pub enum Message {
     VocabularyExport(Format),
     /// 点了 ⓘ、「了解更多」或页面的帮助：打开这个网址（官网文档的一段）。
     OpenDoc(String),
+    Clear(ClearTarget),
+    UndoClear,
     Quit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ClearTarget {
+    FuzzyCustom,
+    TolerantSpelling,
+    SpellingCorrection,
+    RimePunctuation,
+    RimeImported,
+    DownloadMirror,
+    DownloadProxy,
+    WebDav,
+    SymbolGuide,
+    SemicolonGlobal,
+    SemicolonScheme,
+    Shortcodes,
+    CustomPhrases,
+    ImportedDictionaries,
+    CustomCodeTables,
+}
+
+impl ClearTarget {
+    pub const fn needs_confirm(self) -> bool {
+        matches!(
+            self,
+            Self::RimeImported
+                | Self::SymbolGuide
+                | Self::SemicolonGlobal
+                | Self::SemicolonScheme
+                | Self::Shortcodes
+                | Self::CustomPhrases
+                | Self::ImportedDictionaries
+                | Self::CustomCodeTables
+        )
+    }
+
+    pub const fn slot(self) -> &'static str {
+        match self {
+            Self::FuzzyCustom => "fuzzy-custom",
+            Self::TolerantSpelling => "tolerant-spelling-rules",
+            Self::SpellingCorrection => "spelling-rules",
+            Self::RimePunctuation => "rime-punctuation",
+            Self::RimeImported => "rime-import",
+            Self::DownloadMirror | Self::DownloadProxy => "download-source",
+            Self::WebDav => "webdav",
+            Self::SymbolGuide => "symbol_guide",
+            Self::SemicolonGlobal | Self::SemicolonScheme => "semicolon-guide",
+            Self::Shortcodes => "shortcodes",
+            Self::CustomPhrases => "phrases-transfer",
+            Self::ImportedDictionaries => "dictionaries",
+            Self::CustomCodeTables => "code_tables",
+        }
+    }
 }
 
 impl Message {
@@ -256,4 +325,42 @@ pub enum ShortcodeImportChoice {
     Merge,
     Replace,
     Cancel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ThemeViewMode {
+    #[default]
+    Cards,
+    List,
+}
+
+impl ThemeViewMode {
+    pub const ALL: [Self; 2] = [Self::Cards, Self::List];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Cards => crate::i18n::tr("appearance.view_cards"),
+            Self::List => crate::i18n::tr("appearance.view_list"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ThemeFilter {
+    #[default]
+    All,
+    Light,
+    Dark,
+}
+
+impl ThemeFilter {
+    pub const ALL: [Self; 3] = [Self::All, Self::Light, Self::Dark];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => crate::i18n::tr("appearance.filter_all"),
+            Self::Light => crate::i18n::tr("appearance.filter_light"),
+            Self::Dark => crate::i18n::tr("appearance.filter_dark"),
+        }
+    }
 }

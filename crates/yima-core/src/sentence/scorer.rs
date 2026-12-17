@@ -1,3 +1,53 @@
+use std::cell::RefCell;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// 后台推理线程的逐层/逐束取消令牌：序号被新请求顶掉后立即返回，避免在过期计算上空耗 CPU。
+#[derive(Clone)]
+pub struct InferenceCancelToken {
+    expected: u64,
+    latest: Arc<AtomicU64>,
+}
+
+impl InferenceCancelToken {
+    pub fn is_cancelled(&self) -> bool {
+        self.latest.load(Ordering::Relaxed) != self.expected
+    }
+}
+
+thread_local! {
+    static INFERENCE_CANCEL: RefCell<Option<InferenceCancelToken>> = const { RefCell::new(None) };
+}
+
+pub struct InferenceCancelGuard(Option<InferenceCancelToken>);
+
+impl Drop for InferenceCancelGuard {
+    fn drop(&mut self) {
+        let prev = self.0.take();
+        INFERENCE_CANCEL.with(|slot| *slot.borrow_mut() = prev);
+    }
+}
+
+pub fn install_cancel_token(token: Option<InferenceCancelToken>) -> InferenceCancelGuard {
+    let prev = INFERENCE_CANCEL.with(|slot| std::mem::replace(&mut *slot.borrow_mut(), token));
+    InferenceCancelGuard(prev)
+}
+
+pub fn guard_inference_serial(expected: u64, latest: &Arc<AtomicU64>) -> InferenceCancelGuard {
+    install_cancel_token(Some(InferenceCancelToken {
+        expected,
+        latest: Arc::clone(latest),
+    }))
+}
+
+pub fn current_cancel_token() -> Option<InferenceCancelToken> {
+    INFERENCE_CANCEL.with(|slot| slot.borrow().clone())
+}
+
+pub fn inference_cancelled() -> bool {
+    INFERENCE_CANCEL.with(|slot| slot.borrow().as_ref().is_some_and(InferenceCancelToken::is_cancelled))
+}
+
 /// 整句生成时的输入任务模式，对应新版通变的 `<input:*>` 条件 token。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GenerationMode {

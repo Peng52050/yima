@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use yima_format::{
-    Container, FLAG_KEYS_CANONICAL, FormatError, Kind, Metadata, Table, Text, Writer,
+    Container, FLAG_KEYS_CANONICAL, FLAG_UTF8_VALIDATED, FormatError, Kind, Metadata, Table, Text,
+    Writer,
 };
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
@@ -347,12 +348,12 @@ impl Dictionary {
     /// 才按原样扫全库，行为和以前一致。
     pub fn open_qj(path: &Path) -> Result<Self, DictionaryError> {
         let container = Container::open(path, Kind::Dictionary)?;
-        let texts = container.text(TEXT_TAG)?;
-        let keys = container.text(KEYS_TAG)?;
+        let texts = container.text_trusted(TEXT_TAG)?;
+        let keys = container.text_trusted(KEYS_TAG)?;
         let index: Table<KeyIndex> = container.table(INDEX_TAG)?;
         let slots: Table<Slot> = container.table(SLOTS_TAG)?;
         let (spills, spilled) = match container.table::<Spill>(SPILL_TAG) {
-            Ok(spills) => (spills, container.text(TONES_TAG)?),
+            Ok(spills) => (spills, container.text_trusted(TONES_TAG)?),
             Err(FormatError::MissingSection(_)) => (Table::default(), Text::default()),
             Err(error) => return Err(error.into()),
         };
@@ -492,6 +493,7 @@ impl Dictionary {
         if !self.has_legacy_keys() {
             writer = writer.flag(FLAG_KEYS_CANONICAL);
         }
+        writer = writer.flag(FLAG_UTF8_VALIDATED);
         if !self.spills.is_empty() {
             writer = writer
                 .section(SPILL_TAG, self.spills.as_bytes())

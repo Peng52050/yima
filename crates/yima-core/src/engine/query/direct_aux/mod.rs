@@ -80,9 +80,10 @@ impl Engine {
         }
 
         let direct_edges = self.build_direct_aux_edges(trimmed, layout);
-        let has_gather_lock = trimmed.contains(self.aux_gather_key);
-        let last_gather_end = trimmed
-            .rfind(self.aux_gather_key)
+        let has_gather_lock = self.aux_gather_key.is_some_and(|g| trimmed.contains(g));
+        let last_gather_end = self
+            .aux_gather_key
+            .and_then(|g| trimmed.rfind(g))
             .map(|pos| skip_apostrophes(trimmed.as_bytes(), pos + 1));
 
         let want = if self.has_choice_model() {
@@ -99,9 +100,11 @@ impl Engine {
         if lock_missed && self.aux_weighting {
             paths = self.direct_aux_lattice_paths(trimmed, &direct_edges, want, true);
             relaxed_locked = true;
-        } else if lock_missed && paths.is_empty() {
-            let (seg, syl_aux, tail) =
-                locked_miss_display(trimmed, layout, &self.fuzzy, self.aux_gather_key);
+        } else if lock_missed
+            && paths.is_empty()
+            && let Some(gather) = self.aux_gather_key
+        {
+            let (seg, syl_aux, tail) = locked_miss_display(trimmed, layout, &self.fuzzy, gather);
             return Ok(Query {
                 segmentations: seg.into_iter().collect(),
                 spelled: 0,
@@ -480,7 +483,7 @@ impl Engine {
             .find(|path| path.conversion.text == text)
             .map(|path| path.conversion.words)
             .or_else(|| {
-                if self.aux_weighting && trimmed.contains(self.aux_gather_key) {
+                if self.aux_weighting && self.aux_gather_key.is_some_and(|g| trimmed.contains(g)) {
                     self.direct_aux_lattice_paths(trimmed, &direct_edges, want, true)
                         .into_iter()
                         .find(|path| path.conversion.text == text)

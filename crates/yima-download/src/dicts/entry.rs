@@ -82,10 +82,10 @@ impl DictEntry {
     pub fn target(&self) -> Target {
         let (dest, kind) = match self.glossary_language() {
             Some(_) => (
-                format!("{DOWNLOADED_DIR}/{}.qj", self.stem()),
+                format!("{DOWNLOADED_DIR}/{}.ym", self.stem()),
                 Kind::Glossary,
             ),
-            None => (format!("dicts/{}.qj", self.id), Kind::Dictionary),
+            None => (format!("dicts/{}.ym", self.id), Kind::Dictionary),
         };
         Target {
             item: Item::Dict(self.id.clone()),

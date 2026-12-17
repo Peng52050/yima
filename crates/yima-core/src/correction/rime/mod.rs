@@ -23,6 +23,61 @@ const MAX_REGEX_SIZE: usize = 256 * 1024;
 const MAX_REGEX_NESTING: u32 = 32;
 const MAX_GENERATED: usize = 8192;
 
+const INTERJECTION_SYLLABLES: &[&str] = &["hm", "m", "n", "ng", "hng"];
+
+/// 默认 Rime 超级简拼规则集（`erase/` 释放叹词、`abbrev/` 声明声母/整体 `zh/ch/sh`/零声母简码）。
+pub const DEFAULT_RIME_SUPER_ABBREV_RULES: &str = "\
+erase/^hm$/
+erase/^m$/
+erase/^n$/
+erase/^ng$/
+abbrev/^([a-z]).+$/$1/
+abbrev/^([zcs]h).+$/$1/
+abbrev/^([qwrtypsdfghjklzxcbnm]).+$/$1/
+abbrev/^([aoe])([ioun])$/$1/";
+
+/// 预展开后的 Rime 超级简拼规则画像：无需运行时执行通用正则。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SuperAbbrevProfile {
+    /// 被 `erase/` 擦除独占权的音节/叹词（如 `hm` / `m` / `n` / `ng`）。
+    pub erased: BTreeSet<String>,
+
+    /// `abbrev/^([zcs]h).+$/$1/`：将 `zh` / `ch` / `sh` 优先视为整体双字母声母。
+    pub digraph_whole_priority: bool,
+
+    /// 由 `abbrev/` 规则派生的零声母 `a` / `e` / `o` 首字母可代表的音节集合。
+    pub zero_initial_a: BTreeSet<&'static str>,
+    pub zero_initial_e: BTreeSet<&'static str>,
+    pub zero_initial_o: BTreeSet<&'static str>,
+
+    /// 识别到的有效 `erase/` / `abbrev/` 规则条目数。
+    pub matched_rules: usize,
+}
+
+impl SuperAbbrevProfile {
+    pub fn builtin_default() -> Self {
+        let lines: Vec<&str> = DEFAULT_RIME_SUPER_ABBREV_RULES.lines().collect();
+        compile_rime_super_abbrev(&lines).unwrap_or_default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.erased.is_empty()
+            && !self.digraph_whole_priority
+            && self.zero_initial_a.is_empty()
+            && self.zero_initial_e.is_empty()
+            && self.zero_initial_o.is_empty()
+    }
+
+    pub fn zero_initial_targets(&self, ch: char) -> Option<&BTreeSet<&'static str>> {
+        match ch {
+            'a' if !self.zero_initial_a.is_empty() => Some(&self.zero_initial_a),
+            'e' if !self.zero_initial_e.is_empty() => Some(&self.zero_initial_e),
+            'o' if !self.zero_initial_o.is_empty() => Some(&self.zero_initial_o),
+            _ => None,
+        }
+    }
+}
+
 type Targets = BTreeMap<&'static str, usize>;
 
 /// 输入切片的第一个元素对应行号 1。只解析 slash 形式的 derive，其他指令不参与映射。
@@ -201,6 +256,156 @@ fn compile(lines: &[&str], tolerant: bool) -> Result<RimeDerivations, RimeRuleEr
         skipped,
         warnings,
     })
+}
+
+/// 解析 Rime `erase/.../` 与 `abbrev/.../.../` 超级简拼规则并预展开为 [`SuperAbbrevProfile`]。
+pub fn compile_rime_super_abbrev(lines: &[&str]) -> Result<SuperAbbrevProfile, RimeRuleError> {
+    let mut profile = SuperAbbrevProfile::default();
+    let mut patterns = 0usize;
+    let mut source_size = 0usize;
+
+    for (index, raw) in lines.iter().enumerate() {
+        let line = index + 1;
+        let error = |kind| RimeRuleError { line, kind };
+        source_size = source_size.saturating_add(raw.len() + 1);
+        if line > MAX_LINES || source_size > MAX_SOURCE_BYTES {
+            return Err(error(RimeRuleIssue::Budget));
+        }
+        let Some(body) = unwrap_directive_line(raw, line)? else {
+            continue;
+        };
+        if let Some(rest) = body.strip_prefix("erase/") {
+            let (pattern, tail) = match slash_field(rest) {
+                Some((pat, rem)) => (pat, terminal_template(rem)),
+                None => (terminal_template(rest), ""),
+            };
+            if !tail.is_empty() || pattern.is_empty() {
+                return Err(error(RimeRuleIssue::Malformed));
+            }
+            if pattern.len() > MAX_PATTERN_BYTES {
+                return Err(error(RimeRuleIssue::RegexTooLong));
+            }
+            patterns += 1;
+            if patterns > MAX_PATTERNS {
+                return Err(error(RimeRuleIssue::Budget));
+            }
+            let regex = build_bounded_regex(pattern, line)?;
+            for &syl in crate::parser::SYLLABLES
+                .iter()
+                .chain(INTERJECTION_SYLLABLES.iter())
+            {
+                if regex.is_match(syl) {
+                    profile.erased.insert(syl.to_owned());
+                }
+            }
+            profile.matched_rules += 1;
+        } else if let Some(rest) = body.strip_prefix("abbrev/") {
+            let (pattern, remaining) =
+                slash_field(rest).ok_or_else(|| error(RimeRuleIssue::Malformed))?;
+            let replacement = terminal_template(remaining);
+            let template = match slash_field(replacement) {
+                Some((t, "")) => t,
+                Some(_) => return Err(error(RimeRuleIssue::Malformed)),
+                None => replacement,
+            };
+            if pattern.is_empty() {
+                return Err(error(RimeRuleIssue::Malformed));
+            }
+            if pattern.len() > MAX_PATTERN_BYTES {
+                return Err(error(RimeRuleIssue::RegexTooLong));
+            }
+            if template.len() > MAX_REPLACEMENT_BYTES {
+                return Err(error(RimeRuleIssue::InvalidReplacement));
+            }
+            patterns += 1;
+            if patterns > MAX_PATTERNS {
+                return Err(error(RimeRuleIssue::Budget));
+            }
+            let regex = build_bounded_regex(pattern, line)?;
+            let pieces = replacement::parse(template, &regex)
+                .ok_or_else(|| error(RimeRuleIssue::InvalidReplacement))?;
+            let (mut has_zh, mut has_ch, mut has_sh, mut any_hit) = (false, false, false, false);
+            for &syllable in crate::parser::SYLLABLES {
+                if profile.erased.contains(syllable) {
+                    continue;
+                }
+                let Some(alias) = replacement::expand(&regex, &pieces, syllable, MAX_KEYS) else {
+                    continue;
+                };
+                if alias.is_empty()
+                    || alias == syllable
+                    || !alias.bytes().all(|b| b.is_ascii_lowercase())
+                {
+                    continue;
+                }
+                any_hit = true;
+                match alias.as_str() {
+                    "zh" if syllable.starts_with("zh") => has_zh = true,
+                    "ch" if syllable.starts_with("ch") => has_ch = true,
+                    "sh" if syllable.starts_with("sh") => has_sh = true,
+                    "a" if syllable.starts_with('a') && syllable.len() > 1 => {
+                        profile.zero_initial_a.insert(syllable);
+                    }
+                    "e" if syllable.starts_with('e') && syllable.len() > 1 => {
+                        profile.zero_initial_e.insert(syllable);
+                    }
+                    "o" if syllable.starts_with('o') && syllable.len() > 1 => {
+                        profile.zero_initial_o.insert(syllable);
+                    }
+                    _ => {}
+                }
+            }
+            if has_zh && has_ch && has_sh {
+                profile.digraph_whole_priority = true;
+            }
+            if any_hit {
+                profile.matched_rules += 1;
+            }
+        }
+    }
+    Ok(profile)
+}
+
+fn unwrap_directive_line(raw: &str, line: usize) -> Result<Option<&str>, RimeRuleError> {
+    let error = |kind| RimeRuleError { line, kind };
+    let raw = raw.trim().trim_start_matches('\u{feff}').trim_start();
+    if raw.is_empty() || raw.starts_with('#') {
+        return Ok(None);
+    }
+    let body = raw
+        .strip_prefix('-')
+        .filter(|rest| rest.starts_with(char::is_whitespace))
+        .unwrap_or(raw)
+        .trim_start();
+    let quoted = body.chars().next().filter(|quote| matches!(quote, '\'' | '"'));
+    let body = if let Some(quote) = quoted {
+        let inner = &body[1..];
+        let Some(close) = closing_quote(inner, quote) else {
+            return Err(error(RimeRuleIssue::Malformed));
+        };
+        if !comment_or_empty(&inner[close + 1..]) {
+            return Err(error(RimeRuleIssue::Malformed));
+        }
+        &inner[..close]
+    } else {
+        body
+    };
+    Ok(Some(body))
+}
+
+fn build_bounded_regex(pattern: &str, line: usize) -> Result<regex::Regex, RimeRuleError> {
+    let error = |kind| RimeRuleError { line, kind };
+    let pattern = pattern.replace("\\/", "/");
+    let regex = RegexBuilder::new(&pattern)
+        .nest_limit(MAX_REGEX_NESTING)
+        .size_limit(MAX_REGEX_SIZE)
+        .dfa_size_limit(MAX_REGEX_SIZE)
+        .build()
+        .map_err(|_| error(RimeRuleIssue::InvalidRegex))?;
+    if regex.captures_len() > MAX_CAPTURE_GROUPS {
+        return Err(error(RimeRuleIssue::InvalidRegex));
+    }
+    Ok(regex)
 }
 
 fn warn(map: &mut BTreeMap<(usize, RimeRuleIssue), usize>, line: usize, kind: RimeRuleIssue) {
@@ -409,5 +614,21 @@ mod tests {
             compile_rime_derivations(&empty_source).unwrap_err().kind,
             RimeRuleIssue::Budget
         );
+    }
+
+    #[test]
+    fn compiles_rime_erase_and_abbrev_super_abbreviation_rules() {
+        let lines: Vec<&str> = super::DEFAULT_RIME_SUPER_ABBREV_RULES.lines().collect();
+        let profile = super::compile_rime_super_abbrev(&lines).unwrap();
+        assert_eq!(profile.matched_rules, 8);
+        assert!(profile.erased.contains("hm"));
+        assert!(profile.erased.contains("m"));
+        assert!(profile.erased.contains("n"));
+        assert!(profile.erased.contains("ng"));
+        assert!(profile.digraph_whole_priority);
+        assert!(profile.zero_initial_a.contains("ai"));
+        assert!(profile.zero_initial_a.contains("ang"));
+        assert!(profile.zero_initial_e.contains("er"));
+        assert!(profile.zero_initial_o.contains("ou"));
     }
 }

@@ -28,6 +28,9 @@ pub enum StatusEvent {
     /// 拖动结束，内容左上角的新位置（物理像素）。
     Moved(i32, i32),
 
+    /// 显示器分辨率或 DPI 变化：按当前 DPI 与工作区重画并夹回状态条。
+    RefreshDisplay,
+
     /// 前台窗口切换后宽限期内未收到任何逸码 DLL 活跃信号，携带观察到的活跃序号防竞态。
     ForegroundInactive { observed_activity: u64 },
 

@@ -26,8 +26,18 @@ struct ComposingKeysPlan {
 }
 
 impl TextService_Impl {
+    pub(super) fn sync_poll_timer(&self) {
+        let active = self.shared.composing()
+            || self.shared.translating()
+            || self.key_tap.has_pending_shift();
+        if let Some(timer) = self.poll_timer.borrow().as_ref() {
+            timer.sync_active(active);
+        }
+    }
+
     /// 按当前组句状态、配置与常驻保留键差量同步组句期保留键。
     pub(super) fn sync_composing_preserved_keys(&self) {
+        self.sync_poll_timer();
         let input = self.input_settings.get().unwrap_or_default();
         let active = self.shared.composing()
             && !self.shared.translating()
@@ -165,17 +175,21 @@ impl TextService_Impl {
         }
     }
 
-    fn always_on_preserved_combos(&self, input: &InputSettings) -> [Option<KeyCombo>; 8] {
-        [
+    fn always_on_preserved_combos(&self, input: &InputSettings) -> Vec<Option<KeyCombo>> {
+        let mut combos = vec![
             self.translate_combo.get(),
             self.translate_panel_combo.get(),
             self.traditional_combo.get(),
+            self.switch_scheme_combo.get(),
+            self.ding_mode_combo.get(),
             self.punctuation_combo.get(),
             self.predict_combo.get(),
             self.pronounce_combo.get(),
             input.predict,
             input.pronounce,
-        ]
+        ];
+        combos.extend(self.alt_composing_combos.borrow().iter().copied().map(Some));
+        combos
     }
 }
 
@@ -204,7 +218,23 @@ fn desired_composing_keys(
         for combo in reserved
             .iter()
             .copied()
-            .chain([single_chars, next_word, input.delete_user_code_word])
+            .chain([
+                single_chars,
+                next_word,
+                input.sequence_forward,
+                input.sequence_backward,
+                input.sequence_reset,
+                input.sequence_pin,
+                input.charset_filter,
+                input.commit_make_word,
+                input.delete_user_code_word,
+                input.toggle_tips,
+                input.pick_char,
+                input.switch_scheme,
+                input.toggle_ding_mode,
+                input.toggle_traditional,
+                input.toggle_punctuation,
+            ])
             .flatten()
         {
             if let Some(bit) = ctrl_only_letter_bit(combo) {
@@ -305,5 +335,23 @@ mod tests {
         assert_eq!(plan.single_chars, Some(KeyCombo::SINGLE_CHARS_DEFAULT));
         assert_eq!(plan.next_word, Some(KeyCombo::NEXT_WORD_DEFAULT));
         assert_eq!(plan.syllable_jump_mask, 0);
+    }
+
+    #[test]
+    fn sequence_filter_tips_and_pick_char_mask_out_syllable_jump() {
+        let input = InputSettings {
+            syllable_jump: true,
+            sequence_forward: Some("ctrl+j".parse().unwrap()),
+            sequence_backward: Some("ctrl+k".parse().unwrap()),
+            sequence_reset: Some("ctrl+l".parse().unwrap()),
+            sequence_pin: Some("ctrl+p".parse().unwrap()),
+            charset_filter: Some("ctrl+g".parse().unwrap()),
+            toggle_tips: Some("ctrl+t".parse().unwrap()),
+            pick_char: Some("ctrl+u".parse().unwrap()),
+            ..InputSettings::default()
+        };
+        let mask = bit('j') | bit('k') | bit('l') | bit('p') | bit('g') | bit('t') | bit('u') | bit('w');
+        let plan = desired_composing_keys(true, &input, mask, &[]);
+        assert_eq!(plan.syllable_jump_mask, bit('w'));
     }
 }

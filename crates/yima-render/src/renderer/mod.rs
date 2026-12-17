@@ -14,6 +14,7 @@ mod rendered;
 mod status;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use bamboo_slip::taffy::NodeId;
@@ -62,7 +63,7 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(library: FontLibrary) -> Self {
+    pub fn new(library: impl Into<Arc<FontLibrary>>) -> Self {
         let mut stage = Stage::new(library);
         stage.text().set_optical_size(Some(OPTICAL_SIZE));
         Self {

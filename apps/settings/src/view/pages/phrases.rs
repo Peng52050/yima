@@ -57,6 +57,11 @@ pub fn phrases(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderE
         "export-phrases",
         Message::ExportPhrases,
     )?;
+    let clear = crate::view::parts::actions::clear_button(
+        ui,
+        page,
+        crate::message::ClearTarget::CustomPhrases,
+    )?;
     let buttons = ui.scene().node(
         Style {
             flex_direction: FlexDirection::Row,
@@ -64,7 +69,7 @@ pub fn phrases(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderE
             ..Style::default()
         },
         Visual::Group,
-        &[import, export],
+        &[import, export, clear],
     )?;
     actions.push(with_notice(
         ui,
@@ -148,6 +153,14 @@ fn phrase_row(
         page,
         &tr_args("phrases.weight_value", &[("weight", &phrase.weight)]),
     )?;
+    let scope_note = phrase
+        .scheme
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .map(|s| small(ui, page, &format!("[{s}]")))
+        .transpose()?;
+    let mut lead_items = vec![toggle, weight];
+    lead_items.extend(scope_note);
     let leading = ui.scene().node(
         Style {
             flex_direction: FlexDirection::Row,
@@ -157,7 +170,7 @@ fn phrase_row(
             ..Style::default()
         },
         Visual::Group,
-        &[toggle, weight],
+        &lead_items,
     )?;
     let preview = small(ui, page, &preview(&phrase.text))?;
     let edit = Button::new(tr("phrases.edit")).build(
@@ -269,7 +282,19 @@ fn editor(ui: &mut Ui<Message>, page: &Page) -> Result<(), RenderError> {
             None,
             Some(Message::ClosePhrase),
         )?;
-    let mut children = vec![title, code, weight, content];
+    let current_scope = page.settings.config.shortcode_scope();
+    let scope_label = if let Some(s) = editor.scheme.as_deref().filter(|s| !s.is_empty()) {
+        tr_args("common.scope_scheme", &[("name", &s)])
+    } else {
+        tr_args("common.scope_scheme", &[("name", &current_scope)])
+    };
+    let scope_check = Checkbox::new(editor.scheme.is_some(), &scope_label).build(
+        ui,
+        theme,
+        "phrase-scope-scheme",
+        Message::TogglePhraseScope,
+    )?;
+    let mut children = vec![title, code, weight, content, scope_check];
     if let Some(error) = &editor.error {
         children.push(paragraph(ui, theme, error, None)?);
     }

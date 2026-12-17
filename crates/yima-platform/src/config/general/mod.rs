@@ -108,7 +108,7 @@ pub struct GeneralConfig {
     /// 玻璃态系统模糊材质（Windows 11 亚克力 / macOS 液态玻璃）。开启时玻璃类主题的候选窗、状态条、符号面板启用系统实时模糊底。
     pub glass_backdrop: bool,
 
-    /// 玻璃态底色不透明度百分比（20–95，缺省 72）。数值越低越通透。
+    /// 玻璃态底色不透明度百分比（20–95，缺省 82）。数值越低越通透。
     pub glass_opacity: u8,
 
     /// 高占比紧凑候选面板：收紧窗口内边距、行高与页码留白，尽量提升候选词在面板中的显示占比。
@@ -686,12 +686,23 @@ impl GeneralConfig {
         }
     }
 
-    /// 双拼直接辅码聚拢键；写得不对时退回缺省 `/`。
-    pub fn aux_code_gather_key(&self) -> char {
-        let mut chars = self.aux_code_gather_key.chars();
+    /// 双拼直接辅码聚拢键；留空 / `off` / `none` 时关闭（`None`），写得不对时退回缺省 `/`。
+    pub fn aux_code_gather_key(&self) -> Option<char> {
+        let trimmed = self.aux_code_gather_key.trim();
+        if trimmed.is_empty()
+            || matches!(
+                trimmed.to_ascii_lowercase().as_str(),
+                "off" | "false" | "none"
+            )
+        {
+            return None;
+        }
+        let mut chars = trimmed.chars();
         match (chars.next(), chars.next()) {
-            (Some(key), None) if yima_core::is_valid_aux_code_key(key, self.page_keys()) => key,
-            _ => yima_core::DEFAULT_AUX_GATHER_KEY,
+            (Some(key), None) if yima_core::is_valid_aux_code_key(key, self.page_keys()) => {
+                Some(key)
+            }
+            _ => Some(yima_core::DEFAULT_AUX_GATHER_KEY),
         }
     }
 

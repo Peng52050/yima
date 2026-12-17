@@ -97,27 +97,43 @@ pub fn dictionaries(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Re
         theme,
         tr("dictionaries.section_imported"),
     )?);
-    let global = import_row(
-        ui,
-        page,
-        Kind::Dictionary,
-        tr("dictionaries.import"),
-        tr("dictionaries.import_info"),
-    )?;
-    let shape_detail = match page.settings.code_target() {
-        Some(target) => tr_args(
-            "dictionaries.shape_import_info",
-            &[("scheme", &target.label)],
-        ),
-        None => tr("dictionaries.shape_import_unavailable").to_owned(),
+    let shape_target = page.settings.code_target();
+    let import_shape = page.settings.dict_import_shape && shape_target.is_some();
+    let mut actions = Vec::new();
+    if let Some(target) = &shape_target {
+        let scope_labels = [
+            tr("common.scope_global").to_owned(),
+            tr_args("common.scope_scheme", &[("name", &target.label)]),
+        ];
+        let scope_refs: Vec<&str> = scope_labels.iter().map(String::as_str).collect();
+        let scope_selector = Segmented::new(&scope_refs, usize::from(import_shape)).build(
+            ui,
+            theme,
+            "dict-import-scope",
+            |idx| Message::DictImportScope(idx == 1),
+        )?;
+        actions.push(
+            SettingRow::new(tr("common.import_scope"))
+                .control(scope_selector)
+                .build(ui, theme)?,
+        );
+    }
+    let (dict_kind, dict_detail) = if let (true, Some(target)) = (import_shape, &shape_target) {
+        (
+            Kind::CodeWords,
+            tr_args("dictionaries.shape_import_info", &[("scheme", &target.label)]),
+        )
+    } else {
+        (Kind::Dictionary, tr("dictionaries.import_info").to_owned())
     };
-    let shape = import_row(
+    let unified_import = import_row(
         ui,
         page,
-        Kind::CodeWords,
-        tr("dictionaries.shape_import"),
-        &shape_detail,
+        dict_kind,
+        tr("dictionaries.import"),
+        &dict_detail,
     )?;
+    actions.push(unified_import);
     let phrases = import_link(
         ui,
         page,
@@ -125,7 +141,7 @@ pub fn dictionaries(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Re
         "dictionaries.phrase_link",
         "dictionaries.phrase_link_info",
     )?;
-    let mut actions = vec![global, shape, phrases];
+    actions.push(phrases);
     if Feature::SchemeShortcodes.here() {
         actions.push(import_link(
             ui,
@@ -142,6 +158,19 @@ pub fn dictionaries(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Re
             (PageId::Input, "input.import_code_table"),
             "dictionaries.aux_link",
             "dictionaries.aux_link_info",
+        )?);
+    }
+    if !library.dictionaries.is_empty() || !library.code_words.is_empty() {
+        let clear_dicts = crate::view::parts::actions::clear_button(
+            ui,
+            page,
+            crate::message::ClearTarget::ImportedDictionaries,
+        )?;
+        actions.push(crate::view::parts::actions::with_notice(
+            ui,
+            page,
+            SettingRow::new(tr("dictionaries.clear_imported")).control(clear_dicts),
+            "dictionaries",
         )?);
     }
     let rows = with_actions(rows, actions);
@@ -427,10 +456,17 @@ fn shelf_groups(
 /// 竹青：分组标题下先一行「词库 ｜ 释义表」与「刷新」，再一行小字写列表是什么时候取的、这次取得怎么样；
 /// 再是选着那一类的卡片，一本一行。
 fn downloads(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderError> {
+    downloads_for_shelf(ui, page, page.settings.dict_shelf)
+}
+
+pub(crate) fn downloads_for_shelf(
+    ui: &mut Ui<Message>,
+    page: &Page,
+    shelf: Shelf,
+) -> Result<Vec<NodeId>, RenderError> {
     let theme = &page.theme;
     let settings = page.settings;
     let index = settings.dict_index.state();
-    let shelf = settings.dict_shelf;
     let shown = shelf_entries(&index, shelf);
     let empty = match shelf {
         Shelf::Dictionaries => tr("dictionaries.no_downloads"),
@@ -451,10 +487,21 @@ fn downloads(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
     let refresh = Button::new(tr("dictionaries.refresh"))
         .disabled(index.status == Status::Loading)
         .build(ui, theme, "dict-index", Message::FetchDictIndex)?;
-    let mut out = vec![toolbar(ui, theme, &[tabs, refresh])?];
+    let network = Button::new(tr("cloud.network_btn")).build(
+        ui,
+        theme,
+        "dicts-open-download-source",
+        Message::Page(PageId::Cloud),
+    )?;
+    let mut out = vec![toolbar(ui, theme, &[tabs, refresh, network])?];
     let note = paragraph(ui, theme, &text, None)?;
     out.push(toolbar(ui, theme, &[note])?);
-    out.extend(shelf_groups(ui, page, shelf, shown)?);
+    let region_key = ui.key(match shelf {
+        Shelf::Dictionaries => "shelf-dicts",
+        Shelf::Glossaries => "shelf-glossaries",
+    });
+    let groups = ui.region(region_key, |ui| shelf_groups(ui, page, shelf, shown))?;
+    out.extend(groups);
     Ok(out)
 }
 

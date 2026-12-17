@@ -3,7 +3,7 @@ use std::io::{self, Read, Write};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-const MAX_FRAME: u32 = 16 * 1024 * 1024;
+const MAX_FRAME: u32 = 512 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CodecError {

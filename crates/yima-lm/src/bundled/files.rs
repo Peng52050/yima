@@ -24,7 +24,10 @@ impl LanguageModelFiles {
     fn find_with_order(dir: &Path, names: &[&str]) -> Option<Self> {
         names
             .iter()
-            .find_map(|name| yima_format::find_compatible_file(&dir.join(name)))
+            .find_map(|name| {
+                yima_format::find_compatible_file(&dir.join(name))
+                    .map(|p| yima_format::upgrade_legacy_auto(&p))
+            })
             .map(Self)
     }
 

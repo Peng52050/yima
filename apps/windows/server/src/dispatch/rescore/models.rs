@@ -30,6 +30,7 @@ impl ModelDirs {
     pub(super) fn resolve(&self, wanted: &LocalModelConfig) -> Option<ModelFiles> {
         match wanted.name {
             LocalModel::Zhiyi => self.resolve_zhiyi(wanted),
+            #[cfg(feature = "yima-micro")]
             LocalModel::YimaMicro => {
                 let fallback = find_model(self.downloaded.as_deref(), &self.bundled_root);
                 tracing::warn!(
@@ -84,7 +85,14 @@ impl ModelDirs {
                 .as_deref()
                 .map(|downloaded| model_dir_stamp(&wanted.zhiyi_dir(downloaded)))
                 .unwrap_or_default(),
+            #[cfg(feature = "yima-micro")]
             LocalModel::YimaMicro | LocalModel::Tongbian => {
+                find_model(self.downloaded.as_deref(), &self.bundled_root)
+                    .map(|path| model_dir_stamp(&path))
+                    .unwrap_or_default()
+            }
+            #[cfg(not(feature = "yima-micro"))]
+            LocalModel::Tongbian => {
                 find_model(self.downloaded.as_deref(), &self.bundled_root)
                     .map(|path| model_dir_stamp(&path))
                     .unwrap_or_default()

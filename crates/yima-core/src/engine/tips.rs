@@ -68,6 +68,22 @@ impl TipsTable {
             .flatten()
     }
 
+    /// 返回 `schemes_dir` 下 Tips 相关源文件的轻量元数据摘要，供热加载判重。
+    pub fn dir_stamp(schemes_dir: &Path) -> u64 {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+
+        let mut hasher = DefaultHasher::new();
+        for name in [TIPS_BIN_FILE, "tips_show.txt", "tips.yaml", "tips.yml", "tips.txt"] {
+            if let Ok(meta) = std::fs::metadata(schemes_dir.join(name)) {
+                name.hash(&mut hasher);
+                meta.len().hash(&mut hasher);
+                meta.modified().ok().hash(&mut hasher);
+            }
+        }
+        hasher.finish()
+    }
+
     pub fn load_dir(schemes_dir: &Path) -> Self {
         let bin = schemes_dir.join(TIPS_BIN_FILE);
         if let Some(table) = Self::load_bin(&bin) {

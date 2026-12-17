@@ -165,7 +165,11 @@ impl KeyCombo {
     };
 
     pub fn is_supported_key(key: char) -> bool {
-        key.is_ascii_alphanumeric() || key == '.' || key == ' '
+        key.is_ascii_alphanumeric()
+            || matches!(
+                key,
+                ' ' | '.' | ',' | ';' | '/' | '`' | '[' | '\\' | ']' | '\'' | '-' | '='
+            )
     }
 
     pub fn key_string(&self) -> String {
@@ -255,7 +259,10 @@ mod tests {
         assert_eq!(combo.key_string(), "control+option+t");
         assert!("t".parse::<KeyCombo>().is_err());
         assert!("option+tt".parse::<KeyCombo>().is_err());
-        assert!("option+-".parse::<KeyCombo>().is_err());
+        assert!("option+?".parse::<KeyCombo>().is_err());
+        let slash: KeyCombo = "ctrl+[".parse().unwrap();
+        assert_eq!(slash.virtual_key(), 0xDB);
+        assert_eq!("option+-".parse::<KeyCombo>().unwrap().virtual_key(), 0xBD);
     }
 
     #[test]

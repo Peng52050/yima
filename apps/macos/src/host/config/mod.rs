@@ -449,7 +449,14 @@ fn active_model_stamp(model: &yima_platform::LocalModelConfig) -> yima_platform:
         yima_platform::LocalModel::Zhiyi => paths::zhiyi_model_dir(model)
             .map(|dir| yima_platform::model_dir_stamp(&dir))
             .unwrap_or_default(),
+        #[cfg(feature = "yima-micro")]
         yima_platform::LocalModel::YimaMicro | yima_platform::LocalModel::Tongbian => {
+            paths::p2c_model_path()
+                .map(|path| yima_platform::model_dir_stamp(&path))
+                .unwrap_or_default()
+        }
+        #[cfg(not(feature = "yima-micro"))]
+        yima_platform::LocalModel::Tongbian => {
             paths::p2c_model_path()
                 .map(|path| yima_platform::model_dir_stamp(&path))
                 .unwrap_or_default()

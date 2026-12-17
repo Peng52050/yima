@@ -11,7 +11,7 @@ use zip::ZipArchive;
 use super::error::ImportError;
 
 /// 归档里允许的最多条目数。
-const MAX_ENTRIES: usize = 128;
+const MAX_ENTRIES: usize = 2048;
 
 pub(super) type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 

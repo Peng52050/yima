@@ -243,6 +243,7 @@ class PortablePackageChecks(unittest.TestCase):
                     self.assertIn(f"data/generated/schemes/{scheme}/{name}", archive.namelist())
             self.assertIn("data/generated/schemes/yima_yi/table-fixed3.tsv", archive.namelist())
             self.assertNotIn("QA-ONLY.txt", archive.namelist())
+            self.assertNotIn("user/schemes/public/symbols.ymsym", archive.namelist())
             self.assertNotIn(b"check = false", archive.read("user/config.toml"))
 
     def test_configuration_summary_uses_the_packaged_settings(self):

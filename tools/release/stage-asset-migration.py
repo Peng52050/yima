@@ -8,6 +8,7 @@ import contextlib
 import gzip
 import hashlib
 import json
+import os
 import re
 import struct
 import sys
@@ -210,14 +211,29 @@ def run(root, cache, platform, output, create):
     return len(selected)
 
 
+def default_cache() -> Path:
+    if env := os.environ.get("YIMA_RELEASE_DATA_DIR"):
+        return Path(env)
+    if (ROOT / "Cargo.toml").is_file() and os.name == "nt":
+        import shutil
+        primary = Path(r"D:\ProgramData\.Temp")
+        try:
+            if shutil.disk_usage(primary.anchor).free >= (2 << 30):
+                return primary / "yima-release-data"
+        except OSError:
+            pass
+        return Path(r"E:\ProgramData\.Temp\yima-release-data")
+    return ROOT / "target/release-data"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("stage", "verify"))
     parser.add_argument("--platform", required=True, choices=PLATFORMS)
     parser.add_argument("--output", required=True, type=Path,
                         help="absolute or relative path outside the checkout; stage refuses existing paths")
-    parser.add_argument("--cache", type=Path, default=ROOT / "target/release-data",
-                        help="read-only cache containing dicts/ and models/ (default: checkout target/release-data)")
+    parser.add_argument("--cache", type=Path, default=default_cache(),
+                        help="read-only cache containing dicts/ and models/")
     options = parser.parse_args()
     try:
         count = run(ROOT, options.cache.resolve(), options.platform, options.output, options.action == "stage")

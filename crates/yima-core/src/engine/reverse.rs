@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 /// 二进制魔数：`YMREV001`。
@@ -30,6 +31,7 @@ pub enum ReverseCategory {
 }
 
 impl ReverseCategory {
+    #[allow(dead_code)]
     fn from_u8(v: u8) -> Option<Self> {
         match v {
             0 => Some(Self::Chaizi),
@@ -76,57 +78,146 @@ struct RevEntry {
     rank: u8,
 }
 
-/// 紧凑内存布局的反查索引表（按 `(cat, key, rank)` 排序，二分前缀查询 < 1ms）。
-#[derive(Debug, Clone, Default)]
+#[derive(Clone)]
+enum RevStorage {
+    Owned {
+        entries: Vec<RevEntry>,
+        blob: Vec<u8>,
+    },
+    Mmap {
+        map: Arc<memmap2::Mmap>,
+        count: usize,
+        blob_start: usize,
+        blob_end: usize,
+    },
+}
+
+impl Default for RevStorage {
+    fn default() -> Self {
+        Self::Owned {
+            entries: Vec::new(),
+            blob: Vec::new(),
+        }
+    }
+}
+
+/// 紧凑内存布局的反查索引表（`.ymrev` 直接 `mmap` 零拷贝访问，二分前缀查询 < 1ms）。
+#[derive(Clone, Default)]
 pub struct ReverseTable {
-    entries: Vec<RevEntry>,
-    blob: Vec<u8>,
+    storage: RevStorage,
     pub source_size: u64,
     pub source_mtime_secs: u64,
 }
 
+impl std::fmt::Debug for ReverseTable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReverseTable")
+            .field("len", &self.len())
+            .field("source_size", &self.source_size)
+            .field("source_mtime_secs", &self.source_mtime_secs)
+            .finish()
+    }
+}
+
 impl ReverseTable {
     pub fn len(&self) -> usize {
-        self.entries.len()
+        match &self.storage {
+            RevStorage::Owned { entries, .. } => entries.len(),
+            RevStorage::Mmap { count, .. } => *count,
+        }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.len() == 0
+    }
+
+    fn entry_at(&self, index: usize) -> RevEntry {
+        match &self.storage {
+            RevStorage::Owned { entries, .. } => entries[index],
+            RevStorage::Mmap { map, .. } => {
+                let pos = HEADER_SIZE + index * ENTRY_SIZE;
+                RevEntry {
+                    key_off: u32::from_le_bytes([map[pos], map[pos + 1], map[pos + 2], map[pos + 3]]),
+                    text_off: u32::from_le_bytes([map[pos + 4], map[pos + 5], map[pos + 6], map[pos + 7]]),
+                    key_len: u16::from_le_bytes([map[pos + 8], map[pos + 9]]),
+                    text_len: u16::from_le_bytes([map[pos + 10], map[pos + 11]]),
+                    cat: map[pos + 12],
+                    rank: map[pos + 13],
+                }
+            }
+        }
+    }
+
+    fn blob_slice(&self) -> &[u8] {
+        match &self.storage {
+            RevStorage::Owned { blob, .. } => blob,
+            RevStorage::Mmap {
+                map,
+                blob_start,
+                blob_end,
+                ..
+            } => &map[*blob_start..*blob_end],
+        }
     }
 
     fn key_of(&self, e: &RevEntry) -> &str {
+        let blob = self.blob_slice();
         let s = e.key_off as usize;
-        let end = s + e.key_len as usize;
-        std::str::from_utf8(&self.blob[s..end]).unwrap_or("")
+        let Some(end) = s.checked_add(e.key_len as usize) else {
+            return "";
+        };
+        blob.get(s..end)
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .unwrap_or("")
     }
 
     fn text_of(&self, e: &RevEntry) -> &str {
+        let blob = self.blob_slice();
         let s = e.text_off as usize;
-        let end = s + e.text_len as usize;
-        std::str::from_utf8(&self.blob[s..end]).unwrap_or("")
+        let Some(end) = s.checked_add(e.text_len as usize) else {
+            return "";
+        };
+        blob.get(s..end)
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .unwrap_or("")
+    }
+
+    fn partition_point_cat_key(&self, cat: u8, query: &str) -> usize {
+        let mut lo = 0usize;
+        let mut hi = self.len();
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let e = self.entry_at(mid);
+            if e.cat < cat || (e.cat == cat && self.key_of(&e) < query) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
     }
 
     /// 按分类与前缀查找候选，精确匹配优先、其次按短前缀与字集优先级（`0..9 < 常见 < ~`）去重返回。
     pub fn lookup(&self, category: ReverseCategory, raw_query: &str, limit: usize) -> Vec<String> {
         let query = normalize_query(category, raw_query);
-        if query.is_empty() || self.entries.is_empty() || limit == 0 {
+        if query.is_empty() || self.is_empty() || limit == 0 {
             return Vec::new();
         }
         let cat = category as u8;
-        let start = self
-            .entries
-            .partition_point(|e| e.cat < cat || (e.cat == cat && self.key_of(e) < query.as_str()));
+        let start = self.partition_point_cat_key(cat, query.as_str());
         let mut exact_hits: Vec<(u8, &str)> = Vec::new();
         let mut prefix_hits: Vec<(u8, usize, &str)> = Vec::new();
-        for e in &self.entries[start..] {
+        let total = self.len();
+        for idx in start..total {
+            let e = self.entry_at(idx);
             if e.cat != cat {
                 break;
             }
-            let key = self.key_of(e);
+            let key = self.key_of(&e);
             if !key.starts_with(&query) {
                 break;
             }
-            let text = self.text_of(e);
+            let text = self.text_of(&e);
             if key.len() == query.len() {
                 exact_hits.push((e.rank, text));
             } else if prefix_hits.len() < limit * 8 {
@@ -231,26 +322,26 @@ impl ReverseTable {
             });
         }
         Self {
-            entries,
-            blob,
+            storage: RevStorage::Owned { entries, blob },
             source_size,
             source_mtime_secs,
         }
     }
 
     pub fn save_bin(&self, dst: &Path) -> Result<(), String> {
-        let count =
-            u32::try_from(self.entries.len()).map_err(|_| "反查词条数超出 u32 上限".to_owned())?;
-        let blob_len =
-            u32::try_from(self.blob.len()).map_err(|_| "反查文本池超出 u32 上限".to_owned())?;
-        let total = HEADER_SIZE + self.entries.len() * ENTRY_SIZE + self.blob.len();
+        let len = self.len();
+        let blob = self.blob_slice();
+        let count = u32::try_from(len).map_err(|_| "反查词条数超出 u32 上限".to_owned())?;
+        let blob_len = u32::try_from(blob.len()).map_err(|_| "反查文本池超出 u32 上限".to_owned())?;
+        let total = HEADER_SIZE + len * ENTRY_SIZE + blob.len();
         let mut buf = Vec::with_capacity(total);
         buf.extend_from_slice(REV_BIN_MAGIC);
         buf.extend_from_slice(&self.source_size.to_le_bytes());
         buf.extend_from_slice(&self.source_mtime_secs.to_le_bytes());
         buf.extend_from_slice(&count.to_le_bytes());
         buf.extend_from_slice(&blob_len.to_le_bytes());
-        for e in &self.entries {
+        for i in 0..len {
+            let e = self.entry_at(i);
             buf.extend_from_slice(&e.key_off.to_le_bytes());
             buf.extend_from_slice(&e.text_off.to_le_bytes());
             buf.extend_from_slice(&e.key_len.to_le_bytes());
@@ -258,7 +349,7 @@ impl ReverseTable {
             buf.push(e.cat);
             buf.push(e.rank);
         }
-        buf.extend_from_slice(&self.blob);
+        buf.extend_from_slice(blob);
         if let Some(parent) = dst.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
@@ -271,58 +362,33 @@ impl ReverseTable {
     }
 
     pub fn load_bin(path: &Path) -> Option<Self> {
-        let meta = std::fs::metadata(path).ok()?;
+        let file = std::fs::File::open(path).ok()?;
+        let meta = file.metadata().ok()?;
         if meta.len() < HEADER_SIZE as u64 || meta.len() > MAX_REV_BIN_BYTES {
             return None;
         }
-        let bytes = std::fs::read(path).ok()?;
-        if bytes.len() < HEADER_SIZE || &bytes[..8] != REV_BIN_MAGIC {
+        // SAFETY: 文件由原子换名写入且只读映射，头尾与偏移均在下方显式校验。
+        let map = unsafe { memmap2::Mmap::map(&file).ok()? };
+        if map.len() < HEADER_SIZE || &map[..8] != REV_BIN_MAGIC {
             return None;
         }
-        let source_size = u64::from_le_bytes(bytes[8..16].try_into().ok()?);
-        let source_mtime_secs = u64::from_le_bytes(bytes[16..24].try_into().ok()?);
-        let count = u32::from_le_bytes(bytes[24..28].try_into().ok()?) as usize;
-        let blob_len = u32::from_le_bytes(bytes[28..32].try_into().ok()?) as usize;
+        let source_size = u64::from_le_bytes(map[8..16].try_into().ok()?);
+        let source_mtime_secs = u64::from_le_bytes(map[16..24].try_into().ok()?);
+        let count = u32::from_le_bytes(map[24..28].try_into().ok()?) as usize;
+        let blob_len = u32::from_le_bytes(map[28..32].try_into().ok()?) as usize;
         let table_bytes = count.checked_mul(ENTRY_SIZE)?;
         let blob_start = HEADER_SIZE.checked_add(table_bytes)?;
         let blob_end = blob_start.checked_add(blob_len)?;
-        if blob_end > bytes.len() {
+        if blob_end > map.len() {
             return None;
         }
-        let blob = bytes[blob_start..blob_end].to_vec();
-        let mut entries = Vec::with_capacity(count);
-        let mut pos = HEADER_SIZE;
-        for _ in 0..count {
-            let key_off = u32::from_le_bytes(bytes[pos..pos + 4].try_into().ok()?);
-            let text_off = u32::from_le_bytes(bytes[pos + 4..pos + 8].try_into().ok()?);
-            let key_len = u16::from_le_bytes(bytes[pos + 8..pos + 10].try_into().ok()?);
-            let text_len = u16::from_le_bytes(bytes[pos + 10..pos + 12].try_into().ok()?);
-            let cat = bytes[pos + 12];
-            let rank = bytes[pos + 13];
-            pos += ENTRY_SIZE;
-            ReverseCategory::from_u8(cat)?;
-            let k_end = (key_off as usize).checked_add(key_len as usize)?;
-            let t_end = (text_off as usize).checked_add(text_len as usize)?;
-            if k_end > blob.len() || t_end > blob.len() {
-                return None;
-            }
-            if std::str::from_utf8(&blob[key_off as usize..k_end]).is_err()
-                || std::str::from_utf8(&blob[text_off as usize..t_end]).is_err()
-            {
-                return None;
-            }
-            entries.push(RevEntry {
-                key_off,
-                text_off,
-                key_len,
-                text_len,
-                cat,
-                rank,
-            });
-        }
         Some(Self {
-            entries,
-            blob,
+            storage: RevStorage::Mmap {
+                map: Arc::new(map),
+                count,
+                blob_start,
+                blob_end,
+            },
             source_size,
             source_mtime_secs,
         })

@@ -57,6 +57,13 @@
           { "type": "frame", "width": 20, "height": 20, "margin": [1, 6, 0, 0], "fill": { "image": "images/cat.png" } },
           { "type": "text", "text": "与你，输入更可爱的世界", "font": "slogan", "color": "@ui", "margin": [4, 0, 0, 0] },
           { "type": "frame", "width": 9, "height": 9, "margin": [7, 0, 0, 8], "fill": { "image": "images/heart.svg" } }
+        ] },
+        { "type": "frame", "when": "page", "gap": 3, "align_self": "center", "margin": [2, 0, 0, 10], "children": [
+          { "type": "use", "component": "sakura-page-previous", "when": "page.previous" },
+          { "type": "use", "component": "sakura-page-previous", "when": "!page.previous", "opacity": 0.4 },
+          { "type": "text", "bind": "page", "font": "annotation", "color": "@gloss" },
+          { "type": "use", "component": "sakura-page-next", "when": "page.next" },
+          { "type": "use", "component": "sakura-page-next", "when": "!page.next", "opacity": 0.4 }
         ] }
       ]
     },
@@ -210,8 +217,7 @@
         { "type": "use", "component": "sakura-top" },
         { "type": "frame", "when": "candidates", "align_self": "stretch", "height": 1, "fill": "#ffffffe6" },
         { "type": "frame", "when": "candidates", "align_self": "stretch", "margin": [4, 0, 0, 0], "children": [
-          { "type": "repeat", "bind": "candidates", "component": "sakura-item" },
-          { "type": "use", "component": "sakura-pager" }
+          { "type": "repeat", "bind": "candidates", "component": "sakura-item" }
         ] },
         { "type": "use", "component": "sakura-ribbon", "margin": [8, -8, 0, -52] },
 
@@ -247,21 +253,21 @@
             "typed": "@ink", "rest": "#9c84a6", "struck": "@faint", "caret": { "width": 1.5, "color": "@ink" } },
           { "type": "use", "component": "sakura-mode", "margin": [4, 0, 0, "auto"] }
         ] },
-        { "type": "frame", "when": "trailing", "padding": [0, 0, 6, 0], "children": [
+        { "type": "frame", "when": "trailing", "padding": [0, 0, 6, 0], "align_self": "stretch", "children": [
           { "type": "icon", "icon": "cloud", "when": "trailing.cloud", "size": 13, "height": 16, "color": "@cloud", "margin": [0, 4, 0, 0] },
           { "type": "text", "bind": "trailing.text", "when": "trailing.cloud", "font": "ui", "color": "@cloud" },
           { "type": "text", "bind": "trailing.text", "when": "!trailing.cloud", "font": "ui", "color": "@ui" }
         ] },
-        { "type": "frame", "when": "candidates", "align_self": "stretch", "height": 1, "fill": "#ffffffe6", "margin": [0, 0, 4, 0] },
-        { "type": "frame", "when": "candidates", "table": { "row_height": 30 }, "align_self": "stretch", "children": [
-          { "type": "repeat", "bind": "candidates", "component": "sakura-row" }
-        ] },
-        { "type": "frame", "when": "page", "gap": 3, "align_self": "end", "margin": [2, 0, 0, 0], "children": [
+        { "type": "frame", "when": "page", "gap": 3, "align_self": "end", "margin": [0, 0, 4, 0], "children": [
           { "type": "use", "component": "sakura-page-previous", "when": "page.previous" },
           { "type": "use", "component": "sakura-page-previous", "when": "!page.previous", "opacity": 0.4 },
           { "type": "text", "bind": "page", "font": "annotation", "color": "@gloss" },
           { "type": "use", "component": "sakura-page-next", "when": "page.next" },
           { "type": "use", "component": "sakura-page-next", "when": "!page.next", "opacity": 0.4 }
+        ] },
+        { "type": "frame", "when": "candidates", "align_self": "stretch", "height": 1, "fill": "#ffffffe6", "margin": [0, 0, 4, 0] },
+        { "type": "frame", "when": "candidates", "table": { "row_height": 30 }, "align_self": "stretch", "children": [
+          { "type": "repeat", "bind": "candidates", "component": "sakura-row" }
         ] },
         { "type": "use", "component": "sakura-ribbon", "margin": [6, -8, 0, -52] },
 

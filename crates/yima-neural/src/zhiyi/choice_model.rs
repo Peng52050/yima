@@ -16,6 +16,7 @@ impl ChoiceModel for ChoiceScorer {
     fn score(&self, context: &str, typed: &[u32], texts: &[&str]) -> Vec<f32> {
         match ChoiceScorer::score(self, context, typed, texts) {
             Ok(scores) => scores,
+            Err(crate::NeuralError::Cancelled) => Vec::new(),
             Err(error) => {
                 tracing::warn!(%error, "知意选词打分失败，本次不重排");
                 Vec::new()
@@ -29,6 +30,7 @@ impl ChoiceModel for ChoiceScorer {
             Ok(rows) => {
                 rows.map(|rows| CharTable::new(self.char_index(), rows).with_profile(profile))
             }
+            Err(crate::NeuralError::Cancelled) => None,
             Err(error) => {
                 tracing::warn!(%error, "知意按音节出字失败，本次整句不用它");
                 None

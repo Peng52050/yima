@@ -165,8 +165,8 @@ pub fn shortcuts(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rende
             false,
             move |index| Message::set("shortcut", "pick_char_keys", pick_values[index]),
         )?;
-        let pick_pair_row = SettingRow::new("以词定字键对")
-            .info("与翻页键内置选项相同（前键取首字、后键取尾字）；若与翻页键冲突将提示")
+        let pick_pair_row = SettingRow::new(tr("shortcuts.pick_char_keys"))
+            .info(tr("shortcuts.pick_char_keys_info"))
             .control(pick_pair_ctrl);
         rows.push(with_notice(ui, page, pick_pair_row, "pick_char_keys")?);
         rows.push(recorder(
@@ -333,8 +333,8 @@ pub fn shortcuts(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rende
         rows.push(Branch::leaf(toggle_info(
             ui,
             page,
-            "左右 Shift 选二三候选",
-            Some("组句时按左 Shift 直接选第 2 候选、右 Shift 选第 3 候选（解放分号给辅码引导）"),
+            tr("shortcuts.shift_quick_select"),
+            Some(tr("shortcuts.shift_quick_select_info")),
             ("shortcut", "shift_quick_select"),
             config.shortcut.shift_quick_select,
             false,
@@ -378,21 +378,21 @@ pub fn shortcuts(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rende
             ui,
             page,
             Shortcut::SwitchScheme,
-            Some("在全拼与 schemes.toml 已登记的可见方案间一键轮切"),
+            Some(tr("shortcuts.switch_scheme_info")),
             false,
         )?));
         rows.push(Branch::leaf(recorder(
             ui,
             page,
             Shortcut::WordMakingKey,
-            Some("先按引导键，再输入拼音逐段选字；选完才收录，再按取消（默认反引号）。私密或未确认安全的输入框不造词"),
+            Some(tr("shortcuts.word_making_info")),
             false,
         )?));
         rows.push(Branch::leaf(recorder(
             ui,
             page,
             Shortcut::CommitMakeWord,
-            Some("已在组字时，一次提交并保存暂存字词和当前候选；选不完整、无法写入或私密输入时保留原输入（默认 Shift + Space）"),
+            Some(tr("shortcuts.commit_make_word_info")),
             false,
         )?));
         if cfg!(windows) {
@@ -408,14 +408,14 @@ pub fn shortcuts(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rende
             ui,
             page,
             Shortcut::ToggleDingMode,
-            Some("仅奕码纯形码空闲时在四二顶（四键顶前二）与三定（最长 3 码）间切换；默认 Ctrl + Shift + D，可清除禁用"),
+            Some(tr("shortcuts.toggle_ding_mode_info")),
             false,
         )?));
         rows.push(Branch::leaf(recorder(
             ui,
             page,
             Shortcut::SuperTipsToggle,
-            Some("组句时快速开启或关闭超级 Tips 提示区（默认 Ctrl + T，可清除禁用）"),
+            Some(tr("shortcuts.super_tips_toggle_info")),
             false,
         )?));
     }
@@ -539,6 +539,15 @@ fn extra_keys(
                 .control(switch)
                 .build(ui, theme)?,
         );
+        if punctuation {
+            rows.push(recorder(
+                ui,
+                page,
+                Shortcut::TogglePunctuation,
+                None,
+                false,
+            )?);
+        }
     }
     if Feature::ToggleTraditional.here() {
         let traditional = shortcut.toggle_traditional.is_some();
@@ -558,6 +567,15 @@ fn extra_keys(
                 .control(switch)
                 .build(ui, theme)?,
         );
+        if traditional {
+            rows.push(recorder(
+                ui,
+                page,
+                Shortcut::ToggleTraditional,
+                None,
+                false,
+            )?);
+        }
     }
     Ok(rows)
 }
@@ -634,7 +652,7 @@ pub fn recorder(
         )?;
     let control = if !disabled && shortcut.is_optional(&page.settings.config) {
         let (section, key) = shortcut.config_key();
-        let clear = Button::new("清除").build(
+        let clear = Button::new(tr("common.clear")).build(
             ui,
             &page.theme,
             ("recorder-clear", shortcut),

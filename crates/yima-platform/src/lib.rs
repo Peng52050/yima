@@ -20,6 +20,7 @@ pub use yima_ipc::pipe;
 pub mod pronunciations;
 pub use yima_ipc::protocol;
 pub mod resources;
+pub mod rime_config;
 mod scheme;
 pub mod scheme_dict_cache;
 pub mod scheme_manifest;
@@ -49,7 +50,7 @@ pub use config::{
     appearance_label, export_phrases, export_settings, font_size_to_toml, import_phrases,
     import_settings, layout_mode_label, load_webdav_password, model_dir_stamp, preedit_mode_label,
     save_webdav_password, scheme_label, scheme_name, slot_label, switch_key_label,
-    switch_keys_describe, validate_key_bindings,
+    switch_keys_describe, gather_symbol_guide_conflict, validate_key_bindings,
 };
 pub use config::{
     MAX_SPELLING_RULE_BYTES, SpellingInputError, SpellingRulesConfig, SpellingRulesSummary,

@@ -2,12 +2,39 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, ErrorKind, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use zerocopy::FromBytes;
 
 use crate::{
-    Container, DICT_EXTENSION, EXTENSION, Kind, LEGACY_MODEL_EXTENSION, MAGIC, MODEL_EXTENSION,
-    is_valid_magic,
+    Container, DICT_EXTENSION, EXTENSION, Header, Kind, LEGACY_MODEL_EXTENSION, MAGIC,
+    MODEL_EXTENSION, is_valid_magic,
 };
+
+fn rewrite_header_to_stage<E: std::fmt::Display>(
+    legacy: &Path,
+    staged: &Path,
+    kind: Kind,
+    validate: &impl Fn(&Path) -> Result<(), E>,
+) -> io::Result<()> {
+    let mut input = BufReader::new(File::open(legacy)?);
+    read_magic(&mut input)?;
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(staged)?;
+    let result = (|| {
+        output.write_all(&MAGIC)?;
+        io::copy(&mut input, &mut output)?;
+        output.sync_all()?;
+        drop(output);
+        verify(staged, kind, validate)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(staged);
+    }
+    result
+}
 
 /// 将应用自己生成的旧缓存复制到调用方的私有暂存目录，仅修改已识别的魔数。
 /// 校验旧文件和新文件的容器及业务类型。目标必须不存在；失败时保留原文件。
@@ -22,23 +49,83 @@ pub fn copy_owned_cache_to_stage<E: std::fmt::Display>(
         return Err(io::Error::from(ErrorKind::NotFound));
     }
     verify(legacy, kind, &validate)?;
-    let mut input = BufReader::new(File::open(legacy)?);
-    read_magic(&mut input)?;
-    let mut output = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(staged)?;
-    let result = (|| {
-        output.write_all(&MAGIC)?;
-        io::copy(&mut input, &mut output)?;
-        output.sync_all()?;
-        drop(output);
-        verify(staged, kind, &validate)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(staged);
+    rewrite_header_to_stage(legacy, staged, kind, &validate)
+}
+
+/// 读取兼容容器（`.qj` / `.qjm`）时转换为同目录 `.ym` / `.ymm`（`YIMA\0\0\0\0` 魔数），
+/// 校验成功后原子替换并删除旧 `.qj` / `.qjm`；若目标只读或转换失败则安全退回原路径读取。
+pub fn upgrade_legacy_on_read<E: std::fmt::Display>(
+    path: &Path,
+    kind: Kind,
+    validate: impl Fn(&Path) -> Result<(), E>,
+) -> PathBuf {
+    let (old_ext, new_ext) = if matches!(kind, Kind::Model | Kind::TrigramModel) {
+        (LEGACY_MODEL_EXTENSION, MODEL_EXTENSION)
+    } else {
+        (EXTENSION, DICT_EXTENSION)
+    };
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case(old_ext))
+        || !matches!(regular_file(path), Ok(true))
+    {
+        return path.to_path_buf();
     }
-    result
+    let target = path.with_extension(new_ext);
+    if matches!(regular_file(&target), Ok(true)) && verify(&target, kind, &validate).is_ok() {
+        if same_payload(path, &target).unwrap_or(false) {
+            let _ = fs::remove_file(path);
+        }
+        return target;
+    }
+    if target.exists() || verify(path, kind, &validate).is_err() {
+        return path.to_path_buf();
+    }
+    let staged = path.with_extension(format!("{new_ext}.migrating.{}", std::process::id()));
+    let _ = fs::remove_file(&staged);
+    if rewrite_header_to_stage(path, &staged, kind, &validate).is_err() {
+        let _ = fs::remove_file(&staged);
+        return path.to_path_buf();
+    }
+    match fs::rename(&staged, &target) {
+        Ok(()) => {
+            let _ = fs::remove_file(path);
+            target
+        }
+        Err(_) => {
+            let _ = fs::remove_file(&staged);
+            if matches!(regular_file(&target), Ok(true)) && verify(&target, kind, &validate).is_ok() {
+                let _ = fs::remove_file(path);
+                target
+            } else {
+                path.to_path_buf()
+            }
+        }
+    }
+}
+
+/// 用容器层校验并将 `.qj` / `.qjm` 升级为 `.ym` / `.ymm` 并删除旧文件。
+pub fn upgrade_legacy_container(path: &Path, kind: Kind) -> PathBuf {
+    upgrade_legacy_on_read(path, kind, |_| Ok::<(), crate::FormatError>(()))
+}
+
+/// 按文件头自识别 `Kind` 后升级 `.qj` / `.qjm` 到 `.ym` / `.ymm` 并删除旧文件。
+pub fn upgrade_legacy_auto(path: &Path) -> PathBuf {
+    let mut header = [0u8; Header::SIZE];
+    let ok = File::open(path)
+        .and_then(|mut f| f.read_exact(&mut header))
+        .is_ok();
+    if !ok {
+        return path.to_path_buf();
+    }
+    let Some(header) = Header::read_from_bytes(&header).ok() else {
+        return path.to_path_buf();
+    };
+    if !is_valid_magic(&header.magic) {
+        return path.to_path_buf();
+    }
+    let Some(kind) = Kind::from_code(header.kind) else {
+        return path.to_path_buf();
+    };
+    upgrade_legacy_container(path, kind)
 }
 
 /// 只在已原子发布的替代缓存类型合法，而且魔数之外所有字节相同时，才尝试删除同一应用拥有的旧缓存。
@@ -274,5 +361,44 @@ mod tests {
             assert_eq!(fs::read(&external).unwrap(), legacy);
         }
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn upgrade_legacy_on_read_converts_qj_and_qjm_then_removes_legacy() {
+        let dir = std::env::temp_dir().join(format!("yima-upgrade-read-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let qj = dir.join("sample.qj");
+        let mut dict_bytes = Vec::new();
+        Writer::new(Kind::Dictionary, &Metadata::default())
+            .unwrap()
+            .section(*b"TEST", b"hello")
+            .write(&mut dict_bytes)
+            .unwrap();
+        dict_bytes[..8].copy_from_slice(&MAGIC_LEGACY);
+        fs::write(&qj, &dict_bytes).unwrap();
+
+        let upgraded = upgrade_legacy_auto(&qj);
+        assert_eq!(upgraded, dir.join("sample.ym"));
+        assert!(!qj.exists(), "legacy .qj should be deleted");
+        assert_eq!(&fs::read(&upgraded).unwrap()[..8], &MAGIC);
+
+        let qjm = dir.join("model.qjm");
+        let mut lm_bytes = Vec::new();
+        Writer::new(Kind::TrigramModel, &Metadata::default())
+            .unwrap()
+            .section(*b"TEST", b"lm")
+            .write(&mut lm_bytes)
+            .unwrap();
+        lm_bytes[..8].copy_from_slice(&crate::MAGIC_YIM);
+        fs::write(&qjm, &lm_bytes).unwrap();
+
+        let upgraded_lm = upgrade_legacy_auto(&qjm);
+        assert_eq!(upgraded_lm, dir.join("model.ymm"));
+        assert!(!qjm.exists(), "legacy .qjm should be deleted");
+        assert_eq!(&fs::read(&upgraded_lm).unwrap()[..8], &MAGIC);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

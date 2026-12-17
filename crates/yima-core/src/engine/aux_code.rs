@@ -81,8 +81,11 @@ impl Engine {
     /// 双拼直接辅码下，敲下 `key` 是否作为聚拢键收进缓冲区（将前 4 码锁定为「2 码双拼 + 2 码辅码」单字）。
     /// 壳在标点分流之前调这里（与 [`Self::takes_semicolon`] 同路），命中时把 `key` 交给 [`Self::push`]。
     pub fn takes_aux_gather(&self, key: char) -> bool {
+        let Some(gather_key) = self.aux_gather_key else {
+            return false;
+        };
         if !self.direct_aux_active()
-            || key != self.aux_gather_key
+            || key != gather_key
             || self.composition.is_empty()
             || self.expression_mode()
             || self.question_mode()
@@ -95,7 +98,7 @@ impl Engine {
             return false;
         };
         let scope = self.composition.scope();
-        if !can_lock_gather_prefix(scope, layout, &self.fuzzy, self.aux_gather_key) {
+        if !can_lock_gather_prefix(scope, layout, &self.fuzzy, gather_key) {
             return false;
         }
         let Some(tail) = scope.get(scope.len().saturating_sub(4)..) else {

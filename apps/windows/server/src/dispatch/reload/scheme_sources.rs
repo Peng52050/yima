@@ -1,8 +1,9 @@
 //! 在后台验证选中方案的源文件，空闲时才整体应用已经装配好的数据。
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use yima_dictionary::{AuxCodeLookup, Dictionary};
 use yima_platform::scheme_manifest::{MANIFEST_FILE, SchemeManifest, SchemeOverlay};
@@ -19,6 +20,58 @@ pub(in crate::dispatch) struct SchemeSources {
     seen: Option<Snapshot>,
     last: Option<Instant>,
     pending: Option<mpsc::Receiver<Probe>>,
+    worker: Option<mpsc::SyncSender<SchemeWatchJob>>,
+}
+
+struct SchemeWatchJob {
+    config: Config,
+    dirs: DataDirs,
+    bundled: Option<PathBuf>,
+    slot: SchemeSlot,
+    code_loaded: bool,
+    aux_loaded: bool,
+    attached: bool,
+    previous: Option<Snapshot>,
+    reply: mpsc::SyncSender<Probe>,
+}
+
+type HashCache = HashMap<PathBuf, (Option<SystemTime>, u64, Option<u64>)>;
+
+impl SchemeSources {
+    pub(in crate::dispatch) fn clear_state(&mut self) {
+        self.seen = None;
+        self.last = None;
+        self.pending = None;
+    }
+
+    fn ensure_worker(&mut self) -> Option<&mpsc::SyncSender<SchemeWatchJob>> {
+        if self.worker.is_none() {
+            let (tx, rx) = mpsc::sync_channel::<SchemeWatchJob>(2);
+            std::thread::Builder::new()
+                .name("yima-scheme-watch".into())
+                .spawn(move || {
+                    let mut hash_cache = HashCache::new();
+                    while let Ok(job) = rx.recv() {
+                        if let Some(out) = probe_with_cache(
+                            job.config,
+                            &job.dirs,
+                            job.bundled.as_deref(),
+                            &job.slot,
+                            job.code_loaded,
+                            job.aux_loaded,
+                            job.attached,
+                            job.previous.as_ref(),
+                            &mut hash_cache,
+                        ) {
+                            let _ = job.reply.send(out);
+                        }
+                    }
+                })
+                .ok()?;
+            self.worker = Some(tx);
+        }
+        self.worker.as_ref()
+    }
 }
 
 struct Probe {
@@ -66,6 +119,7 @@ impl Router {
         {
             return;
         }
+        let (send, receive) = mpsc::sync_channel(1);
         let config = reload.applied_scheme_config.clone();
         let dirs = reload.dirs.clone();
         let bundled = self.bundled_schemes.clone();
@@ -74,23 +128,21 @@ impl Router {
         let code_loaded = self.engine.code_scheme().is_some();
         let aux_loaded = !self.engine.aux_codes().is_empty();
         let attached = reload.scheme_dicts_active;
-        let (send, receive) = mpsc::channel();
+        let Some(tx) = reload.scheme_sources.ensure_worker().cloned() else {
+            return;
+        };
         reload.scheme_sources.last = Some(Instant::now());
-        if std::thread::Builder::new()
-            .name("yima-scheme-source-reload".into())
-            .spawn(move || {
-                if let Some(probe) = probe(
-                    config,
-                    &dirs,
-                    bundled.as_deref(),
-                    &slot,
-                    code_loaded,
-                    aux_loaded,
-                    attached,
-                    previous.as_ref(),
-                ) {
-                    let _ = send.send(probe);
-                }
+        if tx
+            .try_send(SchemeWatchJob {
+                config,
+                dirs,
+                bundled,
+                slot,
+                code_loaded,
+                aux_loaded,
+                attached,
+                previous,
+                reply: send,
             })
             .is_ok()
         {
@@ -99,6 +151,7 @@ impl Router {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 fn probe(
     config: Config,
@@ -110,17 +163,44 @@ fn probe(
     attached: bool,
     previous: Option<&Snapshot>,
 ) -> Option<Probe> {
+    let mut cache = HashCache::new();
+    probe_with_cache(
+        config,
+        dirs,
+        bundled,
+        slot,
+        code_loaded,
+        aux_loaded,
+        attached,
+        previous,
+        &mut cache,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn probe_with_cache(
+    config: Config,
+    dirs: &DataDirs,
+    bundled: Option<&Path>,
+    slot: &SchemeSlot,
+    code_loaded: bool,
+    aux_loaded: bool,
+    attached: bool,
+    previous: Option<&Snapshot>,
+    hash_cache: &mut HashCache,
+) -> Option<Probe> {
     let custom = dirs.user.as_ref().map(yima_platform::UserDirs::custom);
     let schemes = custom.as_ref().map(|root| root.join("schemes"));
     let manifest = schemes
         .as_deref()
         .map(SchemeManifest::load_checked)
         .transpose();
-    let snapshot = source_snapshot(
+    let snapshot = source_snapshot_cached(
         &config,
         dirs,
         bundled,
         manifest.as_ref().ok().and_then(Option::as_ref),
+        hash_cache,
     );
     if previous == Some(&snapshot) {
         return None;
@@ -148,7 +228,7 @@ fn probe(
         .transpose()
         .ok()
         .flatten();
-    let current = source_snapshot(&config, dirs, bundled, now_manifest.as_ref());
+    let current = source_snapshot_cached(&config, dirs, bundled, now_manifest.as_ref(), hash_cache);
     if current != snapshot {
         // 写入途中读到的不发布，也不把它记为已经尝试。
         return None;
@@ -239,6 +319,12 @@ fn prepare(
     let declaration = manifest
         .find(phonetic, yima_platform::aux_schemes::KIND)
         .or_else(|| manifest.find(phonetic, yima_platform::shuangpin_schemes::KIND))
+        .or_else(|| {
+            manifest.schemes.iter().find(|s| {
+                s.id.trim() == phonetic
+                    && !s.kind.trim().eq_ignore_ascii_case(yima_platform::code_schemes::KIND)
+            })
+        })
         .filter(|entry| config.general.scheme().is_on() && !entry.dicts.is_empty());
     let extras = if let Some(declaration) = declaration {
         let user = dirs.user.as_ref()?;
@@ -293,11 +379,12 @@ fn prepare(
     })
 }
 
-fn source_snapshot(
+fn source_snapshot_cached(
     config: &Config,
     dirs: &DataDirs,
     bundled: Option<&Path>,
     manifest: Option<&SchemeManifest>,
+    hash_cache: &mut HashCache,
 ) -> Snapshot {
     use yima_platform::{code_schemes, code_tables::AuxSource};
     let mut paths = Vec::new();
@@ -367,7 +454,27 @@ fn source_snapshot(
     paths
         .into_iter()
         .map(|path| {
-            let content = scheme_dict_cache::content_fingerprint(&path).ok();
+            let meta = std::fs::metadata(&path)
+                .ok()
+                .map(|m| (m.modified().ok(), m.len()));
+            let content = match meta {
+                Some((mtime, len)) => {
+                    if let Some((cached_mtime, cached_len, cached_hash)) = hash_cache.get(&path)
+                        && *cached_mtime == mtime
+                        && *cached_len == len
+                    {
+                        *cached_hash
+                    } else {
+                        let hash = scheme_dict_cache::content_fingerprint(&path).ok();
+                        hash_cache.insert(path.clone(), (mtime, len, hash));
+                        hash
+                    }
+                }
+                None => {
+                    hash_cache.remove(&path);
+                    None
+                }
+            };
             (path, content)
         })
         .collect()

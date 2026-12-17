@@ -97,6 +97,10 @@ impl KeyTap {
     pub(crate) fn take_pending_shift(&self) -> bool {
         self.pending_shift.take().is_some()
     }
+
+    pub(crate) fn has_pending_shift(&self) -> bool {
+        self.pending_shift.get().is_some()
+    }
 }
 
 /// 这个虚拟键码是不是勾着的单击切换键（左右两个都算）；组合键 Ctrl + Alt + Space 不走单击判定。

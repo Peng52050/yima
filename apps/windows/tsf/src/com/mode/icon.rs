@@ -77,8 +77,10 @@ pub(super) fn make(glyph: Glyph) -> Result<HICON> {
             let channel = ink * alpha / 255;
             *pixel = (alpha << 24) | (channel << 16) | (channel << 8) | channel;
         }
-        // 掩码全 0，透明靠色图的 alpha。
-        let mono = CreateBitmap(side, side, 1, 1, None);
+        // 掩码全 0，透明靠色图的 alpha（传 None 会保留未初始化内存，导致任务栏图标随机缺块）。
+        let stride = size.div_ceil(16) * 2;
+        let zero_mask = vec![0u8; stride * size];
+        let mono = CreateBitmap(side, side, 1, 1, Some(zero_mask.as_ptr().cast()));
         let info = ICONINFO {
             fIcon: true.into(),
             xHotspot: 0,

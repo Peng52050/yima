@@ -271,7 +271,7 @@ fn merge_config(current: &str, remote: &str) -> Result<String, String> {
 fn approved_learning(config: &WebDavConfig) -> Vec<&'static str> {
     let mut paths = Vec::new();
     if config.sync_user_words {
-        paths.extend(["user-words.tsv", "user-code-words.tsv"]);
+        paths.extend(["user-words.tsv", "user-code-words.tsv", "user_words.dict.yaml"]);
     }
     if config.sync_frequency {
         paths.extend(["user.tsv", "user-english.tsv"]);
@@ -284,6 +284,57 @@ fn approved_learning(config: &WebDavConfig) -> Vec<&'static str> {
         ]);
     }
     paths
+}
+
+pub(crate) fn approved_learning_files(config: &WebDavConfig, learning_dir: &Path) -> Vec<String> {
+    let mut files: Vec<String> = approved_learning(config)
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    if config.sync_user_words
+        && let Ok(entries) = std::fs::read_dir(learning_dir)
+    {
+        let mut extra: Vec<String> = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let name = entry.file_name().to_str()?.to_owned();
+                (name != "user_words.dict.yaml" && yima_core::is_user_words_yaml_name(&name))
+                    .then_some(name)
+            })
+            .collect();
+        extra.sort();
+        files.extend(extra);
+    }
+    files
+}
+
+fn split_yaml_header(text: &str) -> (Option<&str>, &str) {
+    let clean = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if let Some(idx) = clean.find("\n...\n") {
+        let end = idx + "\n...\n".len();
+        (Some(&clean[..end]), &clean[end..])
+    } else if let Some(idx) = clean.find("\n...\r\n") {
+        let end = idx + "\n...\r\n".len();
+        (Some(&clean[..end]), &clean[end..])
+    } else {
+        (None, clean)
+    }
+}
+
+pub fn merge_dict_yaml_lines(local: &str, remote: &str) -> String {
+    let (local_hdr, local_body) = split_yaml_header(local);
+    let (remote_hdr, remote_body) = split_yaml_header(remote);
+    let body = merge_tsv_lines(local_body, remote_body);
+    let header = local_hdr.or(remote_hdr).unwrap_or(
+        "---\nname: user_words\nversion: \"1\"\nsort: by_weight\nuse_preset_vocabulary: false\n...\n",
+    );
+    if body.is_empty() {
+        header.to_owned()
+    } else if header.ends_with('\n') {
+        format!("{header}{body}")
+    } else {
+        format!("{header}\n{body}")
+    }
 }
 
 /// 合并两份 TSV（自造词 / 学习词频 / 手动排序）：
@@ -377,7 +428,8 @@ async fn preferences_and_learning(
     let config =
         Config::from_text(&local_text).map_err(|_| "本机配置无效，未开始同步".to_owned())?;
     let clean = sanitize_config_for_sync(&local_text)?;
-    let files = approved_learning(&config.webdav);
+    let learning_dir = user_dir.join("learning");
+    let files = approved_learning_files(&config.webdav, &learning_dir);
     let writable = action != WebDavAction::Pull;
     let mut count = 0;
 
@@ -415,7 +467,7 @@ async fn preferences_and_learning(
     }
 
     for name in files {
-        let path = user_dir.join("learning").join(name);
+        let path = user_dir.join("learning").join(&name);
         if path.is_symlink() {
             return Err("不允许同步指向其他文件的学习表".to_owned());
         }
@@ -438,6 +490,8 @@ async fn preferences_and_learning(
             .unwrap_or_default();
         let merged = if remote.is_empty() {
             local.clone()
+        } else if yima_core::is_user_words_yaml_name(&name) {
+            merge_dict_yaml_lines(&local, remote)
         } else {
             merge_tsv_lines(&local, remote)
         };
@@ -494,7 +548,11 @@ sync_scenes = true
         config.sync_user_words = true;
         assert_eq!(
             approved_learning(&config),
-            ["user-words.tsv", "user-code-words.tsv"]
+            [
+                "user-words.tsv",
+                "user-code-words.tsv",
+                "user_words.dict.yaml"
+            ]
         );
         config.sync_user_words = false;
         config.sync_scenes = true;
@@ -511,5 +569,28 @@ sync_scenes = true
         assert!(
             merged.contains("逸码\tyima\t9") && merged.contains("测试") && merged.contains("同步")
         );
+    }
+
+    #[test]
+    fn sync_user_words_includes_per_scheme_yaml_and_merges_with_header() {
+        let dir = std::env::temp_dir().join(format!("yima-webdav-yaml-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("user_words.yima.dict.yaml"), "---\nname: user_words\n...\n逸码\tdkje\t100\n").unwrap();
+        std::fs::write(dir.join("unrelated.dict.yaml"), "foo\tbar\t1\n").unwrap();
+        let mut cfg = WebDavConfig::default();
+        cfg.sync_user_words = true;
+        let files = approved_learning_files(&cfg, &dir);
+        assert!(files.contains(&"user_words.dict.yaml".to_owned()));
+        assert!(files.contains(&"user_words.yima.dict.yaml".to_owned()));
+        assert!(!files.contains(&"unrelated.dict.yaml".to_owned()));
+        let merged = merge_dict_yaml_lines(
+            "---\nname: user_words\n...\n逸码\tdkje\t100\n",
+            "---\nname: user_words\n...\n新词\txici\t100\n",
+        );
+        assert!(merged.starts_with("---\nname: user_words\n...\n"));
+        assert!(merged.contains("逸码\tdkje\t100"));
+        assert!(merged.contains("新词\txici\t100"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

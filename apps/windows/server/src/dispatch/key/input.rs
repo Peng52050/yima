@@ -72,6 +72,17 @@ impl Router {
             self.toggle_traditional();
             return Effect::Changed(None);
         }
+        if self
+            .config
+            .toggle_punctuation
+            .is_some_and(|combo| combo.matches(event))
+        {
+            if event.repeat {
+                return Effect::Navigated;
+            }
+            self.handle_status_event(crate::dispatch::StatusEvent::TogglePunctuation);
+            return Effect::Changed(None);
+        }
         if let Some(effect) = self.apply_panel_key(event) {
             return effect;
         }
@@ -639,6 +650,24 @@ impl Router {
         {
             return Effect::Changed(None);
         }
+        // 已进入引导符号表 / 分号符号引导态时，字母与符号键直接留在符号检索内，不被形码/顶功劫持
+        if (self.engine.in_symbol_guide() || self.engine.in_semicolon_phrase())
+            && c.is_ascii_graphic()
+            && !c.is_ascii_digit()
+            && self.page_step(event).is_none()
+            && !codes::is_keypad(event.virtual_key)
+        {
+            if self.engine.in_semicolon_phrase() && c == ';' {
+                self.engine.push(';');
+                if let Some(text) = self.engine.semicolon_exact_unique() {
+                    self.engine.clear();
+                    return Effect::Changed(Some(text));
+                }
+                return Effect::Changed(None);
+            }
+            self.engine.push(c);
+            return Effect::Changed(None);
+        }
         // 形码方案声明了超过 26 键的非字母编码符号（如 `` ` ``、`;`、`/`、`\`），优先按编码键进缓冲区
         let is_code_extra_key =
             !codes::is_keypad(event.virtual_key) && self.engine.code_accepts_extra_key(c);
@@ -682,6 +711,7 @@ impl Router {
             if c == ';'
                 && !codes::is_keypad(event.virtual_key)
                 && self.engine.has_semicolon_phrases()
+                && !self.engine.code_accepts_extra_key(';')
             {
                 self.engine.push(';');
                 return Effect::Changed(None);
@@ -753,6 +783,13 @@ impl Router {
     fn push_letter(&mut self, c: char) -> Option<String> {
         if let Some(commit) = self.engine.commit_protected_ding_42(c, self.navigated) {
             return (!commit.is_empty()).then_some(commit);
+        }
+        if let Some(commit) = self.engine.try_no_pattern_top(c) {
+            self.engine.push(c);
+            let committed: String = std::iter::once(commit)
+                .chain(self.engine.commit_unique_code())
+                .collect();
+            return (!committed.is_empty()).then_some(committed);
         }
         let can_top = self.engine.code_tops(c)
             && (!self.engine.requires_exact_ding_top()
@@ -1128,11 +1165,11 @@ fn word_error_notice(reason: yima_core::ExplicitWordError) -> &'static str {
     match reason {
         Error::Private => "未造词：当前输入框为私密或无法确认安全",
         Error::Disabled => "未造词：学习或造词已关闭",
-        Error::UnsupportedInput => "未造词：请使用拼音或注音的中文候选",
+        Error::UnsupportedInput => "未造词：请使用中文或形码候选",
         Error::ProtectedWord => "未造词：当前词组含受保护内容",
         Error::NoCandidate => "未造词：没有可选候选，已保留输入",
         Error::Incomplete => "未造词：请先选到整段末尾，已保留输入",
-        Error::MissingReadings => "未造词：需要至少两个读音齐全的汉字",
+        Error::MissingReadings => "未造词：需要至少两个编码或读音齐全的汉字",
         Error::Storage => "未造词：无法写入用户词库，已保留输入",
     }
 }
