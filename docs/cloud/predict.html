@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>云联想与整句补全 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>需先开启 AI 服务，见 <a href="index.html">AI 服务</a>。在「设置 → 云服务」打开「云联想」后生效。</p>
+<h2 id="ai">AI 候选词</h2>
+<p>打开「自动联想」后，输入拼音时停顿片刻（缺省 300 毫秒），AI 给出的词补入候选第一页<strong>末尾</strong>两格（「云服务」页可调为 0 至 4 格），带云朵标记，数字键正常选择，上屏消耗整段拼音。</p>
+<ul>
+<li>前面的本地候选位置不变，<code>Space</code> 上屏的仍是本地首选。</li>
+<li>没返回、没结果、超时都不改变显示，不预留、不画占位。</li>
+<li>选中的 AI 词会记住（按你敲的读音记），下次不联网也直接给出。</li>
+<li>AI 可以纠错：<code>zhgdoima</code> 同样可得到「这个东西吗」。</li>
+<li>只敲声母（简拼，如 <code>fhyq</code>）时不给词，只有主动请求时才尝试整句补全：按声母凑出来的词大多不是真词。</li>
+<li>移动高亮或翻页之后，晚到的 AI 词不再插进候选，以免挪动正在选的那一格。</li>
+</ul>
+<h2 id="_1">整句补全</h2>
+<p>按下「按需 AI 联想」快捷键后，服务只处理本段输入，尝试返回一条整句：以当前输入开头的完整说法（<code>suoyiwoxiangq</code> → 所以我想去吃饭），带云朵显示在拼音右侧（Linux 显示在候选面板下方的提示行）。
+<code>Tab</code> 接受，继续输入则作废。不读取应用中光标前后的文字。
+接受的整句如果是由几个常用词组成的短句，会和本地整句一样记成你的词：下次打它的全拼或简拼，直接就能选到。</p>
+<h2 id="_2">手动联想</h2>
+<p>可以关掉自动联想，只在需要时手动要：打拼音时按 <code>Ctrl + Alt + J</code>（macOS 为 <code>⌃⌥J</code>），AI 结果排到候选最前面；自动联想的结果仍补在第一页末尾。</p>
+<ul>
+<li>「设置 → 云服务」可以关掉「自动联想」。</li>
+<li>组合键在「设置 → 快捷键」的「按需 AI 联想」里改，改完即生效。</li>
+<li>上一次请求还在路上时按下组合键，AI 结果要等它返回后再发的一次请求回来才出现，前后约两三秒的沉默不是没生效。</li>
+</ul>
+<h2 id="_3">请求节奏</h2>
+<p>「设置 → 云服务」页可调：</p>
+<ul>
+<li><strong>停键等待</strong>：停止敲键多久后发出请求，缺省 300 毫秒。</li>
+<li><strong>最短请求间隔</strong>：两次请求至少相隔多久，缺省 3000 毫秒。间隔内继续输入只保留最新的拼音。</li>
+</ul>
+<p>选词、清空或切到私密输入框会取消还没发出的请求；同样的输入用上次的结果，不重复联网。
+普通失败按最短间隔等待后再试；密钥无效或余额不足时暂停 10 分钟。</p>
+<h2 id="_4">不联想的情况</h2>
+<p>上屏之后不联想；英文模式、<code>v</code> 开头的算式不联想；密码框与应用标为私密的输入框中不联想。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

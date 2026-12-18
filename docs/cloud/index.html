@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 服务（可选） · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>逸码的输入、词库、学习与译词都在本机完成，不联网。AI 服务是可选的补充，<strong>缺省关闭</strong>，需自行填写一家 AI 服务商（如 DeepSeek）。
+数据直接从本机发送到你填写的服务商，不经过逸码：逸码没有自己的服务器。</p>
+<h2 id="_1">能做什么</h2>
+<table>
+<thead>
+<tr>
+<th>功能</th>
+<th>说明</th>
+<th>平台</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="predict.html">云联想与整句补全</a></td>
+<td>打拼音时补几个 AI 候选词，并给出一条完整的句子</td>
+<td>macOS、Windows、Linux</td>
+</tr>
+<tr>
+<td><a href="question-and-translate.html#问字">问字</a></td>
+<td>用拼音提问「三个木是什么字」</td>
+<td>macOS、Windows、Linux</td>
+</tr>
+<tr>
+<td><a href="question-and-translate.html#翻译选中的文字">翻译选中的文字</a></td>
+<td>把应用里选中的文字译成学习语言或译回中文</td>
+<td>macOS、Windows、Linux</td>
+</tr>
+<tr>
+<td><a href="sentence-translation.html#自动补充译词">自动补充译词</a></td>
+<td>释义表里没有译词的词，补一条译词</td>
+<td>macOS、Windows</td>
+</tr>
+<tr>
+<td><a href="sentence-translation.html#生词本整句翻译">生词本整句翻译</a></td>
+<td>把打完的整句翻译后记进生词本</td>
+<td>macOS、Windows</td>
+</tr>
+<tr>
+<td><a href="question-and-translate.html#在符号面板里翻译">符号面板里翻译</a></td>
+<td>在框里打一句，停一下译文出现在光标处</td>
+<td>macOS、Windows</td>
+</tr>
+</tbody>
+</table>
+<p>Android 的 AI 功能见 <a href="../platforms/android-tools.html">Android：工具与 AI</a>。</p>
+<h2 id="_2">开启</h2>
+<ol>
+<li>在 AI 服务商的网站上开通服务，取得 API 密钥。任何兼容 OpenAI 接口的服务均可，缺省填好的是 DeepSeek 的地址。</li>
+<li>打开「设置 → 云服务」，填写「接口地址」「模型」「API 密钥」。输入框按 <code>Enter</code> 或离开时保存，<code>Esc</code> 放弃修改；密钥框不显示已保存的密钥。</li>
+<li>点「测试连接」：用填写的内容发送一条最短的请求，设置窗口只显示耗时或简要失败原因，不显示服务返回的原文。测试期间可以取消；关闭窗口或改动云服务配置也会取消。已经发到服务端的请求无法撤回。</li>
+<li>按需打开「授权云联想」或「授权云翻译」。若接入本机环回服务，还需打开「允许使用本地服务」。修改接口或模型后重新确认授权。</li>
+</ol>
+<p>关着的时候也可以填写与测试，测试通过再开启。macOS 菜单栏的「中 / 英」后面带 ☁︎ 表示已开启，输入法菜单里也有开关（关闭菜单栏状态项时可在系统输入源菜单中查看「云联想」的勾选状态）。
+Linux 上也可以直接编辑配置文件开启，见 <a href="../advanced/config-file.html#AI-服务">直接编辑配置文件</a>。</p>
+<ul>
+<li>密钥只保存在本机，不随配置文件导出，也不会出现在反馈用的日志包里。</li>
+<li>输入法由系统启动，不读取终端里设置的代理；需要通过代理访问服务商时，请设置系统代理，或使用 TUN 模式的代理工具。</li>
+<li>使用会产生服务商的费用；用了多少见 <a href="../learning/statistics.html#AI-服务用量">统计</a>。</li>
+</ul>
+<h2 id="_3">会发送什么</h2>
+<ul>
+<li><strong>云联想</strong>：仅本段拼音、本机给出的切分和候选提示，不读取应用中光标前后文。整句补全只在按快捷键主动请求时发送。</li>
+<li><strong>问字</strong>：你用拼音打出的问题。</li>
+<li><strong>翻译选中的文字</strong>：选中的文字（最多 500 字），只在按了翻译快捷键时读取并发送。</li>
+<li><strong>自动补充译词</strong>：缺译词的那一个词本身。</li>
+<li><strong>生词本整句翻译</strong>：上屏的整句（两个字以上）或分几次打完的一句话（四个汉字以上），攒几句一起发送；同一句只发一次。</li>
+<li><strong>符号面板里翻译</strong>：框里打好的那句话与目标语言，停键后才发；不发送拼音与应用里的文字。</li>
+</ul>
+<p>密码框与应用标为私密的输入框中一律不发送。Linux 的 Fcitx4 只能认出密码框，认不出其他私密输入框，使用时请留意。
+关闭 AI 服务后不再发送任何请求。</p>
+<h2 id="ollama">本地 Ollama</h2>
+<p>管理 Ollama、允许本机环回连接、授权联想和授权翻译分别设置。应用本地预设只填写地址和模型，不自动开启联想。要由逸码启动 Ollama 或下载模型，先授权「启用本地 Ollama 集成」。管理地址只允许系统环回地址，例如 <code>127.0.0.1:11434</code>；连接不到服务时仍可离线选词和上屏。</p>
+<p>「刷新状态」分别检查服务能否响应和模型是否列在本机清单。模型在清单里不代表能推理；只有点击「测试推理」才向本机发送一条固定的测试短句，不发送你的输入和应用内容。启动、刷新、下载及测试在后台进行，可以取消本机请求。「停止或断开」只停止逸码自己启动的进程，不关闭其他应用已经启动的 Ollama。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

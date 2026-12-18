@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>改按键 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>可以改的键都在「设置 → 快捷键」，改完立即生效。页底「恢复默认」把本页的键恢复为缺省值，下方列出打拼音时固定、不能改的键；缺省按键全表见 <a href="../getting-started/keys.html">按键速查</a>。</p>
+<h2 id="_1">翻页键</h2>
+<p>「翻页键」可选 <code>[</code> <code>]</code>（缺省）、<code>,</code> <code>.</code> 或 <code>-</code> <code>=</code>，前一个上一页、后一个下一页。<code>PageUp</code> / <code>PageDown</code> 始终可用。</p>
+<ul>
+<li>选 <code>,</code> <code>.</code> 后，打拼音时逗号、句号用于翻页，不再上屏候选加标点。</li>
+<li>选 <code>-</code> <code>=</code> 后，<strong>翻不动时这两个键照常输入</strong>：打拼音时没有上一页，<code>-</code> 就是 <code>-</code>（进英文直输）；没有下一页，<code>=</code> 就是 <code>=</code>。英文候选里 <code>-</code> 也是这样：第一页上按 <code>-</code> 就是单词里的连字符（<code>well-known</code>）。</li>
+<li>Linux 上 <code>+</code>（<code>Shift + =</code>）也作为下一页；<code>_</code> 仍不翻页。macOS / Windows 的 <code>-</code> <code>=</code> 不包括 <code>+</code>。</li>
+<li>选 <code>[</code> <code>]</code> 或 <code>,</code> <code>.</code> 时，翻不动也照样当作翻页键，不会往文字里插标点。</li>
+</ul>
+<p>macOS 与 Windows 另有「额外翻页键」，三组可多选，与上面的翻页键一起用。这些键打拼音时优先翻页；算式里的运算符、英文直输和辅码的触发键保持原来的作用。</p>
+<h2 id="macos">回车优先上屏译词（macOS）</h2>
+<p>在「候选」一组打开「回车优先上屏译词」后，打拼音时按回车（含小键盘回车）上屏<strong>当前高亮候选的第一条非中文译词</strong>。空格照常选择中文。</p>
+<ul>
+<li>没有候选、没有非中文译词或译词还没准备好时，回退到原来的回车逻辑，不等待联网翻译，也不自动选择别的候选。</li>
+<li>默认关闭；关闭后回车仍原样上屏拼音。没有正在输入的拼音时，回车照常换行或发送，带修饰键的回车也不改变。</li>
+<li>配置文件对应 <code>[shortcut] enter_translation = true</code>；支持英语、日语、德语等学习语言；候选已有非中文译词时才会上屏，中文释义仍走原回车逻辑。</li>
+</ul>
+<h2 id="windowslinux">上屏键（Windows、Linux）</h2>
+<p>打拼音时「上屏高亮候选」缺省是空格，「上屏敲的字母」（把敲的字母原样上屏）缺省是回车，两项都能在「候选」一组里点按钮重录：</p>
+<ul>
+<li>可以是空格、回车（都可加 <code>Shift</code>），或一个符号键，如 <code>;</code> <code>/</code>；不能用 <code>Ctrl</code>、<code>Alt</code>、<code>Win</code> 组合，也不能用字母、数字、单引号。</li>
+<li>两项不能是同一个键，也不能和翻页键、辅码触发键重复，录的时候会说明撞了哪一项。例如想让回车上屏候选，先把「上屏敲的字母」录成 <code>Shift + 回车</code>，再把「上屏高亮候选」录成回车。</li>
+<li>空格或回车改走以后没录给另一项，打拼音时按它什么也不做（不会把空格或换行插进应用）。没在打拼音时它们照常交给应用。</li>
+<li>大千注音的空格是一声，回车与 <code>Shift + 回车</code> 有自己的规则，不受这两项影响。</li>
+</ul>
+<h2 id="macoswindows">高亮移动键（macOS、Windows）</h2>
+<p>缺省 <code>↑</code> / <code>↓</code> 移动高亮、<code>←</code> / <code>→</code> 移动拼音光标。改选 <code>←</code> / <code>→</code> 后，<code>←</code> / <code>→</code> 在候选之间移动：</p>
+<ul>
+<li><strong>横排</strong>：按 <code>↑</code> 移到拼音里（这时候选不显示高亮），<code>←</code> / <code>→</code> 移动拼音光标；按 <code>↓</code> 回到候选，勾了「横排时 ↑ / ↓ 展开成多行」时在候选上再按 <code>↓</code> 展开，展开后 <code>↑</code> / <code>↓</code> 上下换行、第一行再按 <code>↑</code> 回到拼音里。在拼音里再按 <code>↑</code> 打开符号面板。</li>
+<li><strong>竖排</strong>：高亮与拼音光标连成一条，拼音光标到末尾再按 <code>→</code> 才移到下一个候选，候选在第一个时再按 <code>←</code> 才退回拼音；<code>↑</code> / <code>↓</code> 在打拼音时不起作用。</li>
+</ul>
+<p>没在打字时方向键照常交给应用。中英文模式都适用。</p>
+<h2 id="emacs-macos">Emacs 风格候选键（macOS）</h2>
+<p>在「设置 → 快捷键 → 翻页与模式」勾选「Emacs 风格候选键」的 <code>Ctrl + F/B/N/P/A/E</code> 后，可在候选中使用这组键，与已有按键并用。默认关闭。Windows 与 Linux 暂不支持。</p>
+<ul>
+<li><strong>竖排</strong>：<code>⌃ + P</code> / <code>⌃ + N</code> 移动到上一个 / 下一个候选，<code>⌃ + B</code> / <code>⌃ + F</code> 上一页 / 下一页。</li>
+<li><strong>横排</strong>：<code>⌃ + B</code> / <code>⌃ + F</code> 移动到上一个 / 下一个候选，<code>⌃ + P</code> / <code>⌃ + N</code> 上一页 / 下一页。</li>
+<li><strong>横竖排均适用</strong>：<code>⌃ + A</code> / <code>⌃ + E</code> 跳到当前页首个 / 最后一个真实候选，跳过空位。</li>
+</ul>
+<p>这组键仅在候选中使用；未启用时不影响应用原有快捷键。开启后，候选中这些键不再交给应用；如果与按需 AI 联想或标点切换的自定义快捷键相同，这两项优先。横排开启「翻页键展开成多行」时，这组翻页键也会先展开；展开后按屏翻动。</p>
+<h2 id="macoswindows_1">按音节首字母跳光标（macOS、Windows）</h2>
+<p>在「设置 → 快捷键 → 候选」中默认开启「按音节首字母跳光标」。打长句拼音时按 <code>Ctrl + 字母</code>（macOS 为 <code>⌃ + 字母</code>），光标会直接跳到对应首字母音节之前（如 <code>wo'jin'tian|'xiang'qu</code>），候选随之按光标前的拼音重新计算；连按同一组合键在多个同首字母音节之间循环。</p>
+<ul>
+<li>已启用的显式快捷键优先：例如 <code>Ctrl + D</code>（单字模式）、<code>Ctrl + V</code>（按词跳）或 macOS 上开启的 Emacs 风格候选键会先触发，不落入字母跳转。</li>
+<li>当前拼音中没有该字母开头的音节时，按键直接交还应用，不吞键。</li>
+<li>双拼下按拼音首字母定位，未命中时再按敲入的首键兜底（开启「输入框显示按键」时优先按首键）。</li>
+<li>配置文件对应 <code>[shortcut] syllable_jump = true</code>，可在设置里关闭。</li>
+</ul>
+<h2 id="_2">二三候选快捷键</h2>
+<p>在「快捷键」页打开「选第 2 候选快捷键」或「选第 3 候选快捷键」后，打字时按设定的符号键可直接上屏当前页的第 2 个或第 3 个候选（缺省均关闭；打开时默认分别填入 <code>;</code> 与 <code>'</code>，可点按键框改为 <code>,</code> 等其他单符号）。</p>
+<ul>
+<li>仅在中文组句期间生效；没在打字时仍输出正常标点。</li>
+<li>当前页候选不足 2 个或 3 个时自动退回该键原功能（例如 <code>'</code> 仍可作为隔音符）。</li>
+<li>与微软 / 搜狗双拼末尾 <code>;</code> 韵母、辅码（触发键与输入辅码时）、翻页键、英文模式、表达式与问字模式以及大千注音符号键自动避让，不抢占原有输入。</li>
+<li>配置文件对应 <code>[shortcut] select_second = ""</code> 与 <code>select_third = ""</code>。</li>
+</ul>
+<h2 id="macoswindows_2">全半角标点快捷键（macOS、Windows）</h2>
+<p>打开「Ctrl + . 切换全半角标点」后，按 <code>Ctrl + .</code>（macOS 为 <code>⌃ + .</code>）切换当前中英模式的标点全角 / 半角，不改字母与数字，也不切中英。
+缺省关闭，以免占用应用自己的快捷键。macOS 英文模式的标点一律半角，这时按它不切换，键照常交给应用。
+想换成别的组合键，见 <a href="../advanced/config-file.html">直接编辑配置文件</a>。</p>
+<h2 id="windows">简繁切换快捷键（Windows）</h2>
+<p>打开「Ctrl + Shift + F 切换简繁输出」后，按 <code>Ctrl + Shift + F</code> 在简体与繁体之间切换，候选立即换成新的字形，正在打的拼音保留，已经上屏的字不改。
+切到繁体时用上次切走前的那一档；从来没用过繁体时是台湾字形。切换的结果同样记在「候选 → 输出字形」里，档位的差别见 <a href="../input/traditional.html">繁体输出</a>。
+缺省关闭：开着时这个组合在所有应用里都会被逸码拿走，VS Code 等编辑器的「在文件中查找」用的也是它。想换成别的组合键，见 <a href="../advanced/config-file.html">直接编辑配置文件</a>。</p>
+<h2 id="_3">算式与问字的前缀</h2>
+<p>「表达式」「问字」两项是进入算式与问字的前缀字母，只能是 v、u、i；选了另一个正在用的字母，两者对调。见 <a href="../input/shortcuts.html#换前缀字母">日期、算式与特殊字符</a>。</p>
+<p>「? 也进问字」打开后，没在打拼音时敲 <code>?</code> 再接拼音同样进入问字，见 <a href="../cloud/question-and-translate.html#问字">问字</a>。</p>
+<h2 id="_4">译词</h2>
+<p>「上屏第一个译词」「上屏第二个译词」两项各是一个修饰键，与数字键一起用。点一下再按住修饰键按任一数字即录下。</p>
+<p>缺省：</p>
+<table>
+<thead>
+<tr>
+<th>操作</th>
+<th>macOS</th>
+<th>Windows</th>
+<th>Linux</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>上屏第一个译词</td>
+<td><code>⌥</code></td>
+<td><code>Ctrl</code></td>
+<td><code>Alt</code></td>
+</tr>
+<tr>
+<td>上屏第二个译词</td>
+<td><code>⇧⌥</code></td>
+<td><code>Ctrl + Shift</code></td>
+<td><code>Alt + Shift</code></td>
+</tr>
+</tbody>
+</table>
+<p>macOS 上应避开 <code>⌃ + 数字</code>（系统切换桌面）与 <code>⌘ + 数字</code>（应用切换标签页）；Windows 上 <code>Alt + 数字</code> 会被应用当作菜单快捷键截走，所以缺省用 <code>Ctrl</code>。两项不能相同，录到不可用的键时该行下方说明原因。删除候选改在候选的右键菜单里，见 <a href="habits.html#候选右键菜单">输入习惯</a>。</p>
+<h2 id="ai">翻译与 AI 联想</h2>
+<ul>
+<li><strong>翻译选中文字</strong>：点一下再按下组合键即录下。Windows 上改完要切到其他输入法再切回逸码（或重开应用）才生效。</li>
+<li><strong>按需 AI 联想</strong>（macOS、Windows）：打拼音时手动要 AI 候选的组合键，见 <a href="../cloud/predict.html#手动联想">云联想与整句补全</a>。</li>
+</ul>
+<p>录制时按 <code>Esc</code> 或点击别处取消。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

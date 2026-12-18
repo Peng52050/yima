@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>辅码 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>翻页找词很费事。辅码是在拼音之后补几个字母，把候选直接缩小到想要的词。macOS 与 Windows 支持。</p>
+<h2 id="_1">开启</h2>
+<p>在「设置 → 输入 → 辅码」打开「启用」，在「辅码方案」里选一套码表。没选过时用随包的笔画码。同一时间只用一套：几套混用时同一个字母意思不同，反而筛不干净。
+打开但没有可用码表时，触发键不生效，<code>;</code> 仍按原来的方式工作。</p>
+<h2 id="_2">用法</h2>
+<p>先按平常的方式输入拼音，再按触发键（缺省 <code>;</code>）进入辅码：此时候选不变，拼音行末尾多一个 <code>;</code>。
+接着输入码，候选随每多一个字母即时收窄，剩下的词就是码以所输字母开头的词。</p>
+<p>例如用笔画码，全拼 <code>li;p</code> 可找「利」，<code>quanli;p</code> 可找「权利」，<code>quanli;z</code> 可找「权力」或「全力」。单字查自己的码，词组只查末字；末字相同的词不会被拆开。</p>
+<ul>
+<li>码只筛词，不改变拼音的输入方式，也不影响整句。</li>
+<li>默认筛选中，末字未收录或辅码不匹配的词不显示。零命中时按退格撤销最后一键，或按 Esc 恢复原拼音候选。</li>
+<li>码不需要敲满：敲到候选合适即可按空格或数字上屏。</li>
+<li><code>Backspace</code> 删除码的最后一个字母；码删空后仍停在辅码状态、候选全部回来，再按一次才退出（关掉「码删空后留在辅码」则删空即退出）。<code>Esc</code> 直接清掉码。</li>
+<li>在引导键辅码状态下按 <code>←</code> / <code>→</code> / <code>Home</code> 将光标移入拼音中间修改字母时，码段固定留在拼音末尾，候选仍按整段拼音与末尾码段保持稳定；修改完毕或直接选词均可完整上屏。</li>
+<li>「Shift + 字母」设为「进组句」时，在辅码状态里敲大写字母等于先按 <code>Esc</code>：清掉码回到拼音，字母照常参与拼音。</li>
+<li>辅码状态下选过的词同样会被记住，下次纯拼音输入它会更靠前。</li>
+</ul>
+<h2 id="_3">触发键</h2>
+<p>缺省为 <code>;</code>，在「设置 → 输入 → 辅码」中修改，可改为 <code>/</code> 或反引号等单个可见字符。</p>
+<p>微软、搜狗、紫光双拼用 <code>;</code> 表示韵母 ing：拼音末尾有落单的声母时，<code>;</code> 当拼音用（<code>x;</code> 得到 xing），其他情况下才是触发键。</p>
+<h2 id="_4">直接辅码</h2>
+<p>在「设置 → 输入 → 辅码 → 辅码模式」切换到「直接辅码」（万象式直接辅码），双拼下无需先按引导键：</p>
+<ul>
+<li><strong>第 3 码直接作 1 位辅码</strong>：双拼 2 码后紧跟的第 3 个字母可直接作为 1 位辅码，既可用于单字直出（如 <code>nir</code> → <code>ni[r]</code>），也可在词或整句任意位置参与切分与排序（如 <code>nirhc</code> → <code>ni[r]'hao</code>）。</li>
+<li><strong>4 码后按聚拢键锁定「2 + 2」单字</strong>：需要 2 位辅码精确定字时，先敲 4 码（2 码双拼 + 2 码辅码），再敲聚拢键（缺省 <code>/</code>，可在设置里修改），仅在这四码能唯一对应一个字时锁定，并可在后面继续组句（如 <code>nirf/hc</code> → <code>ni[rf]'hao</code>）。1–3 字母后敲 <code>/</code> 不会触发锁定，避免影响 <code>src/main</code>、<code>a/b</code> 等路径直输。</li>
+<li><strong>全拼自动回退</strong>：直接辅码仅在双拼方案下生效；切换到全拼时自动回退为引导键模式。</li>
+<li><strong>拼音行显示</strong>：展开全拼显示时，带直接辅码的音节会在后面用方括号标出辅码（如 <code>ni[r]'hao</code>、<code>ni[rf]'hao</code>；开启带调拼音时显示为 <code>nǐ[r]'hǎo</code>）。开启原始按键显示时保持原样按键。</li>
+</ul>
+<h3 id="_5">词组需要把辅码写进词典吗？</h3>
+<p>普通拼音词典只需保留词和读音。例如“权力”和“权利”都写 <code>quan li</code>。启用小鹤双拼、随包笔画表和直接辅码后，先打 <code>qrli</code>。如果要区分末字，<code>qrlip</code> 对应“权利”（利的首笔是撇），<code>qrliz</code> 对应“权力”（力的首笔是折）。只补首字无法区分这个例子。换另一套辅码表后，按新表取码，原拼音词典可以继续使用。</p>
+<p>在“设置 → 候选 → 显式造词存码规则”选择“纯拼音”，可让以后用 Shift+Space 新建的词条只写读音。已有带码词条无需批量改写。若需要导出给依赖固定词组编码的方案，仍可使用逐字或整词带码格式。这个选项与输入时启用直接辅码相互独立。</p>
+<h2 id="_6">码表</h2>
+<p>随包的笔画码：横 <code>h</code>、竖 <code>s</code>、撇 <code>p</code>、点与捺 <code>n</code>、折 <code>z</code>。单字取前四笔加最后一笔。拼音下的词组只查末字，自己造的词和导入词库里的词也一样。</p>
+<p>其他码表可在「设置 → 输入 → 辅码 → 导入辅码表」导入。推荐每行只写一个汉字和它的辅码，之间用制表符分隔，例如 <code>利    p</code>；同一个字的多种码可分行。也兼容旧拼音带码（例如 <code>li;p</code>）、Rime <code>.dict.yaml</code> 与逸码 <code>.qj</code>。原文件不会改写。
+导入完成后显示单字、不同辅码、重复、非法与被跳过条目数，并自动改用刚导入的那张；想换回来在「辅码方案」里选。导入的码表列在「码表」组中，可以移除。</p>
+<p>码表文件的写法，以及让只收单字的码表也能筛词，见 <a href="../advanced/custom-schemes.html#辅码码表">自制方案与码表</a>。</p>
+<h2 id="_7">候选上显示码</h2>
+<p>打开「设置 → 输入 → 辅码 → 候选上显示码」后，码用方括号紧跟在候选词后面显示，例如 <code>鹤[rbm] crane</code>。
+不进辅码也能看：纯拼音打字时候选就带着单字或词尾的码，方便边打边记；进了辅码显示的则是对上当前输入的那条码。</p>
+<h3 id="_8">先在设置里试打</h3>
+<p>在「输入 → 辅码 → 辅码范例」可试打单字和词组。此页使用固定的小词库；有可读取的当前辅码表时使用该表，否则明确标作内置示意。候选数不代表平时打字的结果。输入仅留在该试打框，按 Esc 重置；只有点击复制按钮才把范例按键写入剪贴板。</p>
+<p>辅码筛选只影响当前输入框。切到其他输入框或跨入私密模式时会退出筛选，
+不会把上一处的辅码套在新的输入上。更换辅码表或输入方案时同样会退出筛选。</p>
+<h2 id="windows">词组逐字辅码（Windows）</h2>
+<p>在「设置 → 输入 → 辅码」开启「词组逐字辅码」。用 ↑/↓ 选词，按 Shift+← 或 Shift+→ 定位字位，再用显式辅码引导键（默认 <code>;</code>）输入辅码。所选字有下划线或括号，其他字保持不变；无匹配时保留原词，盲打时不显示标记。Esc 撤掉辅码并保留拼音。</p>
+<p>字位定位使用固定的 Shift+← / Shift+→，无须在快捷键里设置。普通方向键和 Tab 的原有用途不变。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

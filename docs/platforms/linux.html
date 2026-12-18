@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linux · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>逸码 Linux 版作为 Fcitx5、IBus 或 Fcitx4 的一个输入法运行，候选使用输入法框架自己的候选面板。按你的发行版挑一种装法即可：</p>
+<ul>
+<li><strong>deb / rpm 系统包（推荐 Debian、Ubuntu、Fedora）</strong>：通过 <code>apt</code> / <code>dnf</code> 安装，包含后台服务、IBus 前端、Fcitx5 插件、设置程序与随包词库，登录后自动启动，见下文「deb / rpm 包」一节。</li>
+<li><strong>AppImage（推荐 Arch 及其他较新发行版，或不想用管理员权限）</strong>：单文件包含后台服务、Fcitx5 插件、设置程序与随包词库，适合 Debian 13、Ubuntu 25.04、Fedora 42、Arch 及以后，登录后自动启动，见下文「AppImage」一节。</li>
+<li><strong>源码安装</strong>：适合 Ubuntu 24.04 等 Fcitx5 低于 5.1.8 的老发行版、Fcitx4 用户与 FreeBSD 15.1，见下文「源码安装」两节。</li>
+</ul>
+<p>支持本机候选、学习、本地整句模型与可选的 AI 服务，附带逸码设置程序（应用菜单的「逸码设置」，与 <code>config.toml</code> 是同一份配置，改完约一秒内生效，只有拼音显示位置与输入日志要重启服务）。与 macOS / Windows 的差别见 <a href="differences.html">平台差异</a>。</p>
+<p>Fcitx5 下，逸码按顺序处理已输入的按键；未确认的编码不会因等待超时而改为英文字母输出。切换窗口或进入密码框后，旧窗口尚未完成的输入不会补到新窗口。在 GNOME Wayland（IBus 前端）、KDE / Sway Wayland、GTK4 等客户端中，未用于选词或其他输入法操作的快捷键与编辑键在原按键请求内同步交还应用（每次请求总等待预算 200 毫秒）；后台服务崩溃或未启动时，新按键直接交还应用，服务恢复后可重新输入。</p>
+<h2 id="deb-rpm-debianubuntufedora">deb / rpm 包（Debian、Ubuntu、Fedora）</h2>
+<p>从 <a href="https://github.com/Peng52050/yima/releases/latest">GitHub Release</a> 下载对应发行版的两个包：<code>yima</code> 是逸码本体（后台服务、IBus 前端、设置程序与随包词库），<code>yima-fcitx5</code> 是 Fcitx5 插件。用 IBus 只装前一个，用 Fcitx5 两个都装。装好后逸码随登录自动启动，不用开终端。</p>
+<pre><code class="language-sh"># Debian / Ubuntu
+sudo apt install ./yima-&lt;版本&gt;-linux-x86_64.deb ./yima-fcitx5-&lt;版本&gt;-linux-x86_64.deb
+
+# Fedora 42 及以后
+sudo dnf install ./yima-&lt;版本&gt;-linux-x86_64.rpm ./yima-fcitx5-&lt;版本&gt;-linux-x86_64.rpm
+</code></pre>
+<ul>
+<li><code>yima</code> 在 Debian 12、Ubuntu 22.04 及以后都能装；<code>yima-fcitx5</code> 要较新的 Fcitx5（≥ 5.1.8），只有 Debian 13、Ubuntu 25.04、Fedora 42 及以后装得上，更早的系统请用 IBus 或源码安装。</li>
+<li>IBus 装完要重新登录一次才看得到逸码。</li>
+<li>更新：下载新版本的包，重新执行上面的 <code>apt install</code> / <code>dnf install</code> 即可。</li>
+<li>卸载：<code>sudo apt remove yima yima-fcitx5</code> 或 <code>sudo dnf remove yima yima-fcitx5</code>，设置与学习数据保留。</li>
+</ul>
+<h2 id="appimage">AppImage</h2>
+<p>一个文件就是整个逸码，不用编译，也不用管理员权限，适合 Debian 13、Ubuntu 25.04 及以后、Fedora 42 及以后、Arch 这类较新的系统。
+要求系统的 Fcitx5 是 5.1.8 或更新（Ubuntu 24.04 自带的 5.1.7 不够，请用源码安装）。先用系统的包管理器装好 Fcitx5 与 GTK / Qt 输入支持，例如 Debian / Ubuntu：</p>
+<pre><code class="language-sh">sudo apt install fcitx5 fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5-frontend-qt6 fcitx5-config-qt
+</code></pre>
+<p>从<a href="https://github.com/Peng52050/yima/download">下载页</a>下载 <code>yima-&lt;版本&gt;-linux-x86_64.AppImage</code>，放到一个固定的位置（比如 <code>~/Applications</code>），然后：</p>
+<pre><code class="language-sh">chmod +x ~/Applications/yima-*-linux-x86_64.AppImage
+~/Applications/yima-*-linux-x86_64.AppImage install
+</code></pre>
+<p>也可以在文件管理器里给它加上执行权限后双击，第一次会自动完成安装并打开逸码设置。
+安装会把逸码接进 Fcitx5、设成登录后自动启动，并在应用菜单里加上「逸码设置」；逸码服务当场就会启动，不用重新登录。
+之后重启 Fcitx5（<code>fcitx5 -r</code>），在 Fcitx5 配置工具里取消「仅显示当前语言」，添加「逸码」。</p>
+<ul>
+<li><strong>挪动或改名 AppImage 文件后</strong>，再运行一次 <code>install</code>：自动启动与菜单项记的是它原来的位置。</li>
+<li><strong>更新</strong>：用新版本的文件替换旧文件（保持同一个路径和文件名最省事），注销重新登录或运行一次 <code>install</code>，然后重启 Fcitx5。</li>
+<li><strong>卸载</strong>：运行 <code>yima-*-linux-x86_64.AppImage uninstall</code>，再重启 Fcitx5；之后可以删掉这个文件。配置、个人词库和学习数据会保留。</li>
+<li>已经用源码安装或旧版预编译包装过逸码的，先卸载那一份再装 AppImage；两份同时装会互相顶替，安装时会提示。</li>
+<li>系统缺少 FUSE、提示无法挂载时，先运行 <code>export APPIMAGE_EXTRACT_AND_RUN=1</code> 再执行上面的命令。</li>
+</ul>
+<h2 id="fcitx5-ibus">Fcitx5 与 IBus 源码安装</h2>
+<p>先安装 Rust 1.100 或更新版本，再按你用的框架装编译所需的软件包。用 <strong>Fcitx5</strong> 时，Debian / Ubuntu 上是：</p>
+<pre><code class="language-sh">sudo apt install cmake g++ pkg-config python3 libssl-dev \
+  libfcitx5core-dev libfcitx5utils-dev libfcitx5config-dev nlohmann-json3-dev \
+  fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
+  fcitx5 fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5-frontend-qt6 fcitx5-config-qt
+</code></pre>
+<p>用 <strong>IBus</strong> 时不需要编译器与 Fcitx5 的开发包：</p>
+<pre><code class="language-sh">sudo apt install pkg-config python3 libssl-dev ibus \
+  fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
+</code></pre>
+<p>三个字体包不能省：没有 <code>fonts-noto-core</code> 设置程序打不开，缺了另外两个界面上的中文与表情显示不出来。缺了哪一项，安装脚本开头会列出来。</p>
+<p>FreeBSD 上是：</p>
+<pre><code class="language-sh">pkg install bash cmake pkgconf python3 rustup-init nlohmann-json \
+  fcitx5 fcitx5-gtk3 fcitx5-qt6 fcitx5-configtool
+rustup-init   # 安装 Rust
+</code></pre>
+<p>按发行版的说明启用 Fcitx5；X11 应用通常需要设置 <code>GTK_IM_MODULE</code>、<code>QT_IM_MODULE</code>、<code>XMODIFIERS</code>（Fcitx5 填 <code>fcitx</code> / <code>@im=fcitx</code>，IBus 填 <code>ibus</code> / <code>@im=ibus</code>），改完重新登录。</p>
+<p>在源码目录执行：</p>
+<pre><code class="language-sh"># 下载并校验正式词库与本地整句模型
+tools/release/data-fetch.sh
+apps/linux/scripts/install.sh --enable-service
+</code></pre>
+<ul>
+<li>安装脚本看这台机器上装了哪个框架，把对应的那份装上，并打印这次装了哪几份。两个框架都装着也没关系，它们共用同一个逸码服务；只想装一边就加 <code>--frontend fcitx5</code> 或 <code>--frontend ibus</code>。</li>
+<li><code>--enable-service</code> 让逸码服务随登录自动启动。不加的话，要手动启动并保持终端开着：<code>~/.local/bin/yima-linux-server</code>。</li>
+<li>只想先试一下安装流程，可用 <code>apps/linux/scripts/install.sh --sample --debug</code>，不下载正式词库，只有少量样例词（例如「你好」）。</li>
+<li>缺省安装到 <code>~/.local</code>；<code>--prefix /绝对路径</code> 可改安装位置。</li>
+<li>用自己的账户安装、运行，不要加 <code>sudo</code>。</li>
+</ul>
+<h2 id="fcitx4-ubuntu-2204">Fcitx4 源码安装（Ubuntu 22.04）</h2>
+<p>已在使用 Fcitx4 时，Qt5 应用用 <code>fcitx-frontend-qt5</code> 即可。先安装 Rust 1.100 或更新版本，以及：</p>
+<pre><code class="language-sh">sudo apt install cmake g++ pkg-config python3 libssl-dev fcitx-libs-dev libx11-dev libxres-dev nlohmann-json3-dev \
+  fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
+  fcitx fcitx-frontend-gtk3 fcitx-frontend-qt5 fcitx-config-gtk
+</code></pre>
+<p>在源码目录执行：</p>
+<pre><code class="language-sh">tools/release/data-fetch.sh
+apps/linux/scripts/install.sh --fcitx4
+~/.local/bin/yima-linux-server
+</code></pre>
+<p>最后一条命令需要保持终端开着。执行 <code>fcitx -r</code> 重启 Fcitx4，在配置工具中把「逸码」加入输入法列表。
+只想先试安装流程，可用 <code>apps/linux/scripts/install.sh --fcitx4 --sample --debug</code>。
+切到逸码时，托盘中的输入法图标显示逸码标志。</p>
+<h2 id="_1">首次输入</h2>
+<p>用 Fcitx：</p>
+<ol>
+<li>重启 Fcitx，或注销后重新登录。</li>
+<li>打开 Fcitx 配置工具，取消「仅显示当前语言」，添加「逸码」。</li>
+</ol>
+<p>用 IBus：</p>
+<ol>
+<li><strong>注销后重新登录一次</strong>。IBus 只在登录时读取输入法列表的位置，装完不重新登录看不到逸码。</li>
+<li>在系统「设置 → 键盘」里添加「逸码」，或执行 <code>ibus engine yima</code>。</li>
+</ol>
+<p>切换到逸码后输入 <code>nihao</code>，按空格得到「你好」。单击 <code>Shift</code> 切换中英，按键见 <a href="../getting-started/keys.html">按键速查</a>。设置在应用菜单的「逸码设置」里。
+手动启动逸码时，关闭那个终端会结束逸码，下次登录后需再次执行 <code>~/.local/bin/yima-linux-server</code>；装时加了 <code>--enable-service</code> 就不用管。</p>
+<h2 id="_2">与电脑版不同之处</h2>
+<ul>
+<li><strong>候选面板</strong>：使用 Fcitx / IBus 的候选面板，外观由框架的主题决定，逸码的主题、字体、横排展开、键位提示不适用。面板上只显示第一条译词，带词性与日语注音。</li>
+<li><strong>中英模式</strong>：每个窗口各记一份，新窗口从中文开始，可设为从英文开始，见 <a href="../input/english-mode.html#默认模式与按应用记忆">中英文</a>。Fcitx5 的左 <code>Shift</code> 热键需要关掉，见同一页。</li>
+<li><strong>Tab</strong>：没在打字时交给应用；打拼音时接受整句补全，没有补全时下一页；英文候选里选高亮候选。</li>
+<li><strong>数字</strong>：当前页没有对应的候选时，数字接在拼音后面，<code>hao6</code> 回车原样输出。</li>
+<li><strong>英文直输</strong>：进入后数字和标点继续追加，以空格结束时保留空格（<code>gpt-6</code> 后按空格得到 <code>gpt-6</code>）。</li>
+<li><strong>整句补全</strong>显示在候选面板下方的提示行，按 <code>Tab</code> 接受。</li>
+<li><strong>IBus 下打字中按应用的快捷键</strong>（带 <code>Ctrl</code> / <code>Alt</code> / <code>Super</code> 且逸码不用的组合，如 <code>Ctrl + F</code> 打开搜索）：已敲的字母先原样上屏到当前输入框，再交给应用。打字中用鼠标点到别的输入框时，X11 应用里拼音留在原来的框；GNOME Wayland 上没上屏的拼音会丢掉，先按 <code>Enter</code> 或选词再换框。</li>
+<li><strong>私密输入</strong>：Fcitx5 识别为私密的输入框里可以打字，但不记录、不学习、不发送；密码框直接交还应用。这依赖应用正确标记，GTK4 应用的私密提示目前传不过来。Fcitx4 只认密码框标记，其他私密输入框认不出；不想留下记录时，可关掉学习与输入日志，见 <a href="../advanced/config-file.html#Linux">直接编辑配置文件</a>。</li>
+<li><strong>暂不支持</strong>：辅码与字根提示、符号面板、额外翻页键与高亮移动键、标点快捷键、中西文自动空格、拼音带声调。</li>
+</ul>
+<h2 id="_3">五笔与自制方案</h2>
+<p>从应用菜单打开「逸码设置」，或在终端运行 <code>yima-settings</code>（源码安装为 <code>~/.local/bin/yima-settings</code>）。Fcitx5 用户也可以在 Fcitx5 配置工具中选中「逸码」，点击配置图标直接打开逸码设置。在「输入 → 形码」选择「五笔（86）」；只用五笔时把「拼音」设为「关」，保留拼音则是五笔拼音混输。无需重启服务。</p>
+<p>较旧的 Fcitx5 配置工具（例如 Ubuntu 24.04 附带的 <code>fcitx5-config-qt 5.1.4</code>）会先显示一个带配置按钮的窗口，需再点一次才能打开逸码设置。升级到支持直接启动外部设置的新版本配置工具后，才会跳过这层窗口；只重启 Fcitx5 不会改变该行为。</p>
+<p>支持满码唯一自动上屏、顶字、导入五笔词库和自制双拼 / 形码方案。切换方案会取消未上屏编码；Linux 尚不支持字根图与辅码。详见 <a href="../input/wubi.html">五笔与混输</a>。旧安装若缺少五笔方案，需重新运行更新后的安装脚本补齐资源。</p>
+<h2 id="_4">候选窗异常与漏字排查</h2>
+<p>词库与输入方案的变更会自动检查并加载，无需停止打字。存储繁忙时会继续使用原有配置和词库，待更新准备好后再生效；未更改方案时不会因此清空正在输入的内容。</p>
+<p>如果使用 Fcitx5 时遇到字母缺失或候选窗突然消失，可以先结束当前输入，再运行以下命令重启 Fcitx5 并收集日志：</p>
+<pre><code class="language-sh">log_dir=&quot;${XDG_STATE_HOME:-$HOME/.local/state}/yima/logs&quot;
+mkdir -p &quot;$log_dir&quot;
+fcitx5 -r -d &gt;&gt; &quot;$log_dir/fcitx5.log&quot; 2&gt;&amp;1
+</code></pre>
+<p>重新测试，并记下发生问题的大致时间。逸码新增的诊断条目以 <code>Yima</code> 开头，只记录耗时、连接状态及失焦或重置原因，不记录具体按键、编码、候选、选区和上屏内容；这与「输入日志」设置独立。反馈时附上该时间附近的诊断条目即可，不必提交个人词库或输入记录。</p>
+<h2 id="_5">更新与卸载</h2>
+<ul>
+<li><strong>deb / rpm 包</strong>：直接用新包重新执行 <code>apt install</code> / <code>dnf install</code> 更新；卸载执行 <code>sudo apt remove yima yima-fcitx5</code> 或 <code>sudo dnf remove yima yima-fcitx5</code>。</li>
+<li><strong>AppImage</strong>：用新文件替换旧文件后重新执行 <code>install</code>（见上文「AppImage」一节）；卸载执行 <code>uninstall</code> 后重启 Fcitx5。</li>
+<li><strong>源码安装</strong>：重新执行对应的安装命令即可更新（手动启动的先关掉运行逸码的终端，安装完重启 Fcitx）；安装时会检查文件，你改过的安装文件会提示保留，请先备份。</li>
+</ul>
+<p>源码安装卸载：</p>
+<pre><code class="language-sh">apps/linux/scripts/uninstall.sh
+# 自定义过安装位置时：
+apps/linux/scripts/uninstall.sh --prefix /安装时的绝对路径
+</code></pre>
+<p>卸载会停掉随登录启动的逸码服务；手动启动的要自己关掉那个终端。之后重启 Fcitx，用 IBus 的注销后重新登录一次。卸载保留设置、个人词库、学习数据与其他输入法。
+系统里另外装过逸码（比如 deb / rpm 包）时，重新登录后以源码安装的这份为准；想换回那一份，运行卸载脚本后再重新登录。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

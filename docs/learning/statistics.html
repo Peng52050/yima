@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>统计 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>「设置 → 统计」顶上分「输入」和「云服务」两层；Android 的统计在逸码应用首页，见 <a href="../platforms/android-settings.html#生词本与统计">Android：生词本与设置</a>。</p>
+<h2 id="_1">输入量</h2>
+<ul>
+<li>四个数字：今天、近 7 天、本月、累计输入的汉字数、中文词数、英文词数。近 7 天含今天，按天滚动，不在周一或周日归零。</li>
+<li>近一年：一格一天、一列一周（周日在上），颜色越深那天打的字越多；指针停在格子上显示日期与字数。</li>
+<li>过去 24 小时：每小时一根柱，最右边是现在这个钟点；指针停在柱上显示那个小时的字数。</li>
+<li>输入详情：</li>
+<li>最多的一天、有输入的日子平均打多少字。</li>
+<li>速度（字 / 分钟）：今天、平均、最快的一天。只算在打字的时间，键与键之间停顿超过 5 秒的那段不算。今天打满 30 秒、累计打满 5 分钟才显示；最快的一天只算打满 5 分钟的日子，打得少的那天不进来。</li>
+<li>首选率：从候选里选词时，选的就是第一个的比例。</li>
+<li>一次打对：选词上屏前没按过退格的比例。</li>
+<li>平均码长：每个汉字平均敲几键。</li>
+<li>累计字数折算为「约等于 n 本《某书》」，书目从《道德经》到《平凡的世界》。</li>
+</ul>
+<p>速度、首选率、一次打对和码长从 0.2.2 起才记，更早的记录只有字数。</p>
+<p>统计只是若干数字，按小时记录在本机，与输入日志无关：关闭或清空输入日志后统计仍在。每次上屏当场记下，输入法被强制退出或电脑突然关机也不会丢之前的记录。</p>
+<h2 id="_2">词汇</h2>
+<p>见过 / 已熟悉 / 上屏过 / 输出过 / 近 7 天新见的译词数，再按等级列出词表总数与当前进度：</p>
+<ul>
+<li>英语：CEFR A1 至 C2（共 8,845 词）。</li>
+<li>日语：JLPT N5 至 N1（共 7,757 词）。</li>
+</ul>
+<p>等级只在统计页显示，不进入候选窗口。词汇记录中只有译词本身与次数，不含输入的中文。</p>
+<h2 id="ai">AI 服务用量</h2>
+<p>「云服务」一层和输入层一样：今天、近 7 天、本月、累计四个数字（Token 数与请求次数），近一年每天、过去 24 小时每小时的 Token 数。
+Token 是 AI 服务商计费的单位，大致与发送和收到的字数成正比。
+详情里是最多的一天、累计请求、收到响应、失败、还没有结果的次数，以及输入、输出、合计 Token 和其中命中缓存的输入。每次进入统计页读取最新记录，重启后累计值保留。</p>
+<ul>
+<li>计入的有：云联想、自动补充译词、生词本整句翻译、翻译选中的文字和「测试连接」。每次实际发出的请求都算，自动重试的那一次单独算；取消了没发出的、用了缓存结果的不算。</li>
+<li>服务商没有返回用量时记为「未知」。</li>
+<li>按天、按小时的图从 0.2.2 起才有，更早的用量只在累计里。开始记录之前的用量可在服务商的网站上查看。</li>
+</ul>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

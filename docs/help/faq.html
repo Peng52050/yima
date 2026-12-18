@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>常见问题 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<h2 id="_1">安装与升级</h2>
+<p><strong>安装后输入法列表中没有逸码</strong>
+macOS 先注销后重新登录，仍没有再到「系统设置 → 键盘 → 输入法 → 编辑 → +」在简体中文下添加；Windows 注销后重新登录。
+重启后仍然没有，请<a href="feedback.html">反馈</a>并附上系统版本与安装方式。</p>
+<p><strong>登录后当前输入法不是逸码</strong>（macOS）
+已知问题，手动切换一次即可，待签名版解决。</p>
+<p><strong>装了新版后行为没变</strong>（Windows）
+升级前已经开着的程序要重新打开才会用上新版，在其中切走输入法再切回没有用；资源管理器重启后，任务栏搜索框才用上新版。只改设置不受此影响。</p>
+<p><strong>便携版解压后打不开 / 输入法列表里没有</strong>（Windows）
+确认解压到了一个固定目录（不要直接在 zip 里运行），双击 <code>yima.exe</code> 后注销重新登录。个别安全软件会拦截加载进应用的输入法 DLL，把整个目录加入白名单后重试。用法见 <a href="../getting-started/portable.html">Windows 便携版</a>。</p>
+<p><strong>便携版升级后设置和词库没了</strong>（Windows）
+升级时要用新版覆盖 <code>bin\</code> 与 <code>data\</code>，并保留 <code>user\</code> 目录；升级前先完全退出逸码。设置、输入习惯都在 <code>user\</code> 里，迁移与备份见 <a href="../getting-started/portable.html#升级与迁移">Windows 便携版</a>。</p>
+<p><strong>便携版要开机自启怎么办</strong>（Windows）
+便携版默认不写启动项。在「启动」文件夹（<code>Win + R</code> 输入 <code>shell:startup</code>）里放一个指向 <code>yima.exe</code> 的快捷方式即可。</p>
+<h2 id="_2">候选窗口</h2>
+<p><strong>开始菜单、任务栏搜索框里看不到候选窗口</strong>（Windows）
+这些系统界面的窗口层级比普通程序高，候选窗现在由输入法进程自己画（与宿主同一层），测试版没有代码签名也能显示。仍然看不到时，多半是那个程序还在用旧版 DLL：注销后重新登录，或重启该程序。</p>
+<p><strong>开始菜单、任务栏搜索框里候选窗旁的面板 / 右键菜单看不到</strong>（Windows）
+符号面板、候选窗右键菜单这类浮窗仍由后台程序画，测试版没有代码签名时可能被系统界面压住；打字、选词不受影响。</p>
+<p><strong>候选窗口挡住了终端或编辑器自己的补全</strong>
+英文模式缺省只在浏览器、聊天和文档类应用中给候选，这些应用里不出；被挡住的是中文候选时，切到英文模式即可。见 <a href="../input/english-mode.html#哪些应用里给候选">中英文</a>。</p>
+<p><strong>某个应用里拼音显示异常</strong>
+可先在「设置 → 外观」更换「拼音显示位置」，例如改为「只在窗口」；并请把应用名称与现象<a href="feedback.html">反馈</a>给作者。</p>
+<p><strong>全屏游戏里的候选</strong>（Windows）
+游戏自己画输入法候选的，候选显示在游戏界面里，逸码的候选窗不弹出。游戏不自己画候选、又是独占全屏时，逸码的候选窗会被游戏画面挡住，打字与上屏不受影响。</p>
+<p><strong>悬浮状态条不见了</strong>（Windows）
+它只在当前输入法为逸码时显示，全屏应用中也会收起；确认「设置 → 输入法切换」里的「悬浮状态条」已打开，或在任务栏「中 / 英」图标的右键菜单里显示它。</p>
+<h2 id="_3">打字</h2>
+<p><strong>打字时什么都不显示，拼音和候选窗口都没有</strong>（Windows）
+逸码的后台程序可能没在运行。输入法发现后会自己把它重新启动，下一键即恢复；若仍无反应，从开始菜单启动「逸码 Server」，或注销后重新登录。</p>
+<p><strong>某个应用中无法切换到逸码或输入没反应</strong>（Windows）
+注销后重新登录，或重启该应用。</p>
+<p><strong>腾讯软件管理、电脑管家等安全软件里无法输入</strong>（Windows）
+这类软件会阻止第三方输入法进入它自己的窗口，逸码与其他第三方输入法（系统自带的微软拼音除外）在其搜索框内都无法输入、也无法切换中英。这是该软件的安全机制，输入法一侧无法修复。</p>
+<p><strong>按 Ctrl + Space 切到了别的输入法</strong>（Windows）
+<code>Ctrl + Space</code> 是 Windows 的「输入法 / 非输入法切换」，只装了逸码时它切中英；装了英文键盘或别的输入法时 Windows 可能改用它切换输入法，这由系统决定。处理方法见 <a href="../input/english-mode.html#改掉或关掉中-英切换">中英文</a>。</p>
+<p><strong>Photoshop 等软件的单键快捷键（<code>W</code> <code>H</code> <code>V</code>）没反应</strong>
+切换到英文模式即可，英文模式下字母原样交给这类应用。</p>
+<p><strong>非美式键盘布局下有些键不对</strong>（Windows）
+主键盘的数字和常用标点按当前系统键盘布局识别；非美式布局的字母、AltGr 与组合音符输入仍有局限。</p>
+<p><strong>某个应用中按键被吞、翻译选中文字读不到文字</strong>
+请把应用名称与现象<a href="feedback.html">反馈</a>给作者。</p>
+<h2 id="_4">设置</h2>
+<p><strong>设置窗口打不开或某项不生效</strong>
+可改用旧版设置，见 <a href="../getting-started/settings.html#旧版设置">设置窗口</a>，并请反馈。</p>
+<p><strong>手动改配置文件改错了</strong>
+逸码沿用上一份可用的设置，macOS 的输入法菜单会多一条灰色的错误说明；按说明改回并保存即可。见 <a href="../advanced/config-file.html">直接编辑配置文件</a>。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

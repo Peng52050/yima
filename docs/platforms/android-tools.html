@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Android：工具与 AI · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<h2 id="_1">剪贴板与常用语</h2>
+<ul>
+<li>工具栏的剪贴板图标打开剪贴板与常用语。复制过的文字和图片保存在手机上，点击即上屏；密码管理器复制的密码不保存。删掉的一条不会因为它还在系统剪贴板里又被记回来，再复制一次才重新记。</li>
+<li>剪贴板中的一条文字可以「编辑」（点一下、按住拖动，或按住空格左右滑挪光标；改完挪到最前，开着局域网同步时电脑上跟着改），可加为常用语，或用「拆词」按词选出其中一部分。</li>
+<li>剪贴板中的图片展开后可点「保存相册」，或长按查看大图后点「保存」，将图片保存到手机相册（<code>Pictures/Yima</code>）。</li>
+<li>在剪贴板的一条上往左滑就能删掉它：滑过一小半松手，或往左一甩。</li>
+<li>常用语可分组，可设置输入码；输入输入码即可在候选中直接得到这条常用语。</li>
+<li>「逸码 → 剪贴板」可关闭记录，或设置最多保存的条数。</li>
+<li>「逸码 → 剪贴板 → 局域网同步」可以和同一网络的 Windows 电脑互传，见<a href="../personalize/clipboard-sync.html">局域网同步剪贴板</a>。</li>
+</ul>
+<h2 id="ai">填写 AI 服务</h2>
+<p>快捷翻译、翻译选中的文字、补充译词与云联想都要用 AI 服务：在逸码应用「逸码 → 云端大模型」中填写兼容 OpenAI 接口的接口地址、模型和 API 密钥，可点「测试连接」检查。翻译和云联想分别授权。使用本机环回接口还须允许本地服务。
+密钥加密保存在手机上，卸载逸码后无法恢复。使用会产生流量与服务商的费用。</p>
+<h2 id="_2">快捷翻译</h2>
+<p>工具栏的翻译图标打开快捷翻译条，在翻译框中输入原文，译文实时出现在外面的输入框中，点「确定」或回车保留译文，点「取消」撤掉。 AI 服务没填写时，点翻译图标会在工具栏的位置出一行提示，点它进入「逸码 → 云端大模型」填写。
+左侧两个语种按钮可分别切换源语言和目标语言（支持中、英、日、西、越、德六种语言任意双向互译），点中间的「⇄」一键互换方向并记住上次选择；若输入的原文已是目标语言，也会自动反向译成另一端语言。翻译框中输入的文字不计入今日字数。</p>
+<h2 id="_3">翻译选中的文字</h2>
+<p>在任意应用中选中文字后，在系统的文字选择菜单中点「逸码翻译」（部分系统收在菜单的「更多」中），屏幕底部弹出翻译卡片：上方是原文，下方是译文。中文译成学习语言，其他语言译成中文；学习语言选「不显示」时译成英语。</p>
+<ul>
+<li>复制：把译文放进剪贴板。</li>
+<li>替换：用译文替换选中的文字。只在能编辑的输入框中出现。</li>
+<li>翻译失败时，卡片上显示红色的「翻译失败」提示和原因，不提供复制与替换，可点「重试」。</li>
+<li>点卡片外或按返回键关闭。</li>
+</ul>
+<p>AI 服务没填写时卡片上有「去设置」。</p>
+<h2 id="_4">补充译词</h2>
+<p>个别词在释义表中没有译词，候选旁空着。在「云端大模型」中打开「补充译词」后，这样的词上屏时交给 AI 补写一条译词，保存在手机上，之后再打这个词，候选旁就有译词，同样计入生词本。
+发送的只有这个词本身。缺省关闭；AI 服务没填好时不能开启。学习语言选「不显示」或在私密输入框中时不发送。</p>
+<h2 id="_5">云联想</h2>
+<p>打开云联想后，停键时只发送当前拼音和本地候选提示，不读取应用中光标前后的文字。AI 词排在第一个候选之后，带小云朵。手机端不自动生成整句。</p>
+<ul>
+<li>九宫格同样可用，发送的是拼音行上显示的拼音。</li>
+<li>「只在 Wi-Fi 下使用」缺省开启：用移动数据时不发送，快捷翻译与补充译词不受影响。</li>
+<li>缺省关闭；AI 服务没填好时不能开启。私密输入框中不发送。</li>
+</ul>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

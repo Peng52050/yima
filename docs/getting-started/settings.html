@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设置窗口 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<h2 id="_1">打开设置</h2>
+<ul>
+<li><strong>macOS</strong>：输入法菜单（菜单栏「中 / 英」状态项，或系统输入源菜单中逸码的几项）中的「设置…」。</li>
+<li><strong>Windows</strong>：开始菜单的「逸码设置」，或悬浮状态条上的 ⚙。</li>
+<li><strong>Linux</strong>：应用菜单中的「逸码设置」。</li>
+</ul>
+<p>改动即时生效，没有「保存」按钮，也不用重新切换输入法。</p>
+<p>左上角的搜索框可按设置项名称、选项文字或说明中的词查找，例如搜「英语」可找到「译文」。点击结果（或按 <code>Enter</code> 选第一条）跳到对应页并标出该项，<code>Esc</code> 清空搜索。
+设置项的说明：macOS 与 Windows 写在标题下面一行，末尾的「了解更多…」（Windows 是「了解详细信息」）打开本文档中对应的段落；Linux 收在标题旁的 ⓘ 里，鼠标悬停显示，点击打开对应段落。</p>
+<p>只在某个平台有的设置项，在别的平台不显示；依赖别的设置的项（例如字体只对逸码渲染器生效）显示为灰色。</p>
+<h2 id="_2">各页管什么</h2>
+<table>
+<thead>
+<tr>
+<th>页</th>
+<th>内容</th>
+<th>详见</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>输入</td>
+<td>拼音方案（全拼、双拼、注音）、零声母简写、形码（五笔）、分次选词、键位提示、模糊音、拼写纠错、辅码</td>
+<td><a href="../input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>、<a href="../input/wubi.html">五笔与混输</a>、<a href="../input/aux-code.html">辅码</a></td>
+</tr>
+<tr>
+<td>候选</td>
+<td>每页候选数、小键盘数字（Windows）、学习语言、词性、繁体、拼音带声调、emoji 与符号、学习输入习惯、本地整句模型、英文词</td>
+<td><a href="../learning/translation.html">候选旁的译词</a>、<a href="../input/traditional.html">繁体输出</a>、<a href="../input/sentence.html">整句、简拼与纠错</a></td>
+</tr>
+<tr>
+<td>输入法切换</td>
+<td>英文模式、切换键、默认模式、按应用记住、英文候选、标点、自动空格、菜单栏状态项（macOS）、悬浮状态条（Windows）</td>
+<td><a href="../input/english-mode.html">中英文</a>、<a href="../input/punctuation.html">标点、符号与表情</a></td>
+</tr>
+<tr>
+<td>外观</td>
+<td>主题、深浅色、横排竖排、拼音位置、字体与字号、候选差异字高亮、动画</td>
+<td><a href="../personalize/appearance.html">外观与主题</a></td>
+</tr>
+<tr>
+<td>快捷键</td>
+<td>翻页键、高亮移动键、前缀字母、译词的修饰键、翻译与 AI 联想的快捷键</td>
+<td><a href="../personalize/keys-settings.html">改按键</a></td>
+</tr>
+<tr>
+<td>自定义短语</td>
+<td>输入码对应的固定短语</td>
+<td><a href="../personalize/phrases.html">自定义短语</a></td>
+</tr>
+<tr>
+<td>词库</td>
+<td>随包词库的开关、导入自己的词库</td>
+<td><a href="../personalize/dictionaries.html">词库</a></td>
+</tr>
+<tr>
+<td>云服务</td>
+<td>AI 服务的开关、服务商、各项 AI 功能</td>
+<td><a href="../cloud/index.html">AI 服务</a></td>
+</tr>
+<tr>
+<td>统计</td>
+<td>输入量、速度、词汇进度、AI 用量</td>
+<td><a href="../learning/statistics.html">统计</a></td>
+</tr>
+<tr>
+<td>生词本</td>
+<td>时间线与词表、导出、清空</td>
+<td><a href="../learning/vocabulary.html">生词本</a></td>
+</tr>
+<tr>
+<td>实验功能</td>
+<td>逸码剪贴板的开关、快捷键、展开方向、最多保留条数、暂停记录、不记录的程序、清空历史、<a href="../personalize/clipboard-sync.html">局域网同步</a>与霓虹灯（macOS、Windows）；下载并启用本地整句模型：知意、含章·通变（macOS、Windows）</td>
+<td><a href="../input/sentence.html#实验功能">整句、简拼与纠错</a></td>
+</tr>
+<tr>
+<td>高级</td>
+<td>配置文件、日志、输入日志</td>
+<td><a href="../help/privacy.html">隐私</a>、<a href="../advanced/config-file.html">直接编辑配置文件</a></td>
+</tr>
+<tr>
+<td>关于</td>
+<td>版本、检查更新、许可、数据来源、隐私说明</td>
+<td><a href="../help/privacy.html#检查更新">隐私</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="macos">输入法菜单（macOS）</h2>
+<p>点菜单栏的「中 / 英」状态项打开：云联想开关、模糊音子菜单、符号面板（在光标处打开）、设置、旧版设置、打开日志目录、版本号。有新版本时也在这里提示。</p>
+<p>不想在菜单栏额外显示这个「中 / 英」状态项时，可在「设置 → 输入法切换 → 菜单栏」关闭「显示中 / 英状态项」（或配置文件写 <code>[general] menubar_indicator = false</code>）；关闭后仍可从系统自带的输入源菜单打开逸码的各项入口与设置，切换中 / 英时的右上角提示照常生效。</p>
+<h2 id="windows">任务栏图标（Windows）</h2>
+<p>右键任务栏的「中 / 英」图标：切中文 / 英文、全角标点、显示或隐藏悬浮状态条、打开符号面板、打开设置或旧版设置。有新版本时也在这里提示。</p>
+<h2 id="_3">旧版设置</h2>
+<p>本版本保留旧的设置窗口作为备用，新设置窗口打不开或某项不生效时可改用它：macOS 输入法菜单中的「旧版设置…」；Windows 任务栏图标右键菜单中的「旧版设置…」，或开始菜单中的「逸码旧版设置」。
+两者修改同一份设置。旧版设置将在之后的版本移除；遇到需要改用旧版的情况，请<a href="../help/feedback.html">反馈</a>。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

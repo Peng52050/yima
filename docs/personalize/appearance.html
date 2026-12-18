@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>外观与主题 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>候选窗口的样子在「设置 → 外观」里改，页首是按当前设置画的预览。macOS 与 Windows 上同一个主题显示效果一致。
+Linux 使用 Fcitx 自己的候选面板，外观由 Fcitx 的设置决定；Android 见 <a href="../platforms/android-settings.html#外观">Android：生词本与设置</a>。</p>
+<h2 id="_1">主题</h2>
+<table>
+<thead>
+<tr>
+<th>主题</th>
+<th>高亮的候选</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>逸码青（缺省）</td>
+<td>浅绿色底，文字颜色不变</td>
+</tr>
+<tr>
+<td>系统蓝</td>
+<td>系统蓝色底，白字</td>
+</tr>
+<tr>
+<td>微信绿</td>
+<td>微信绿色底，白字；AI 候选为蓝色</td>
+</tr>
+<tr>
+<td>玻璃</td>
+<td>蓝色胶囊，白字；横排是一整条胶囊。macOS 上窗口是透明的玻璃，透出后面的内容，字跟着背景自动变深变浅；Windows 11 上窗口是半透明的毛玻璃，字跟着系统的浅色 / 深色模式走，圆角比 macOS 小一点；Windows 10 或关了系统的「透明效果」时是近白的不透明底</td>
+</tr>
+<tr>
+<td>樱花</td>
+<td>粉紫玻璃底、粉色高亮块，宋体候选，词性与释义分两行；左上角趴着的人物、樱花挂件与缎带</td>
+</tr>
+<tr>
+<td>大肥鱼</td>
+<td>蓝边玻璃底与水波、浅蓝高亮块，译文在词下面另起一行；鲸鱼女仆趴在窗口上沿、竖排时扒在右边</td>
+</tr>
+<tr>
+<td>初音未来</td>
+<td>青色切角边框与音柱、青色高亮块，译文在词下面另起一行；初音未来趴在窗口上沿、竖排时扒在右边</td>
+</tr>
+<tr>
+<td>波奇酱</td>
+<td>粉色双层边框、奶油底，窗口外绕一圈音频线，粉色高亮块；波奇酱抱着吉他趴在窗口上沿、竖排时躲在左边</td>
+</tr>
+</tbody>
+</table>
+<p>点主题卡片即换。逸码青、系统蓝、微信绿、玻璃都有浅色与深色两套，按同一页的「外观」选跟随系统、浅色或深色；樱花、大肥鱼、初音未来、波奇酱只有浅色。
+主题只在「渲染引擎」选「逸码渲染器」（缺省）时生效。</p>
+<p>选择「高对比·浅色」或「高对比·深色」可在候选窗关闭玻璃和渐变。预设保持你选定的深浅色，不跟随系统切换。浅色的选中项是深青底白字，深色的是浅蓝底深蓝字；选中项另有清晰的描边。</p>
+<p>想自己做一个主题，见 <a href="../advanced/custom-themes.html">自制主题</a>；做好的主题放进去后，重新打开设置即出现在主题卡片中。</p>
+<h2 id="_2">排布</h2>
+<ul>
+<li><strong>竖排或横排</strong>：竖排一行一个候选；横排时候选排成一行，只有高亮候选在下方单独一行显示译词，页码在行尾。</li>
+<li><strong>竖排在光标上方时倒着排</strong>：输入框靠近屏幕底边、候选窗口放到光标上方时，候选从下往上排，1 紧挨输入行，<code>↑</code> / <code>↓</code> 也随视觉方向翻转。缺省不勾（1 总在最上面）；macOS 与 Windows 可用，Windows 用逸码渲染器时生效。</li>
+<li><strong>每页候选数</strong>：在「设置 → 候选」里选 1 至 9。</li>
+<li><strong>拼音显示位置</strong>：行内与窗口、只在行内、只在窗口。「行内」是在应用的输入框里显示正在打的拼音；终端与部分应用对行内拼音显示得不好，可选「只在窗口」。</li>
+<li><strong>Windows 内嵌与盲打</strong>：「内嵌」在应用输入框显示首选，窗口只列其余候选，不显示顶部翻页或提示栏。「盲打」不显示候选窗，按方向键或翻页也不会呼出。临时 Hook 模式没有行内显示，「内嵌」仍在候选窗保留首选。</li>
+</ul>
+<h3 id="_3">横排时展开成多行</h3>
+<p>macOS 与 Windows 横排时，可以勾选「横排时 ↑ / ↓ 展开成多行」（缺省不勾）。勾选后：</p>
+<ul>
+<li>按 <code>↑</code> / <code>↓</code> 把这一行展开成 6 行的矩阵（一行对应一页候选），同时换到上一行或下一行；第一排再按 <code>↑</code> 回到第一个候选。</li>
+<li><code>←</code> / <code>→</code> 在候选之间移动（没展开时也是）；<code>←</code> 顶到第一个候选后接着按可移动拼音光标，<code>→</code> 移回末尾后恢复移动候选。</li>
+<li>数字键选的是高亮所在那一行的第几个，高亮移出矩阵上下边缘时按行滚动，翻页键一次翻一屏。</li>
+<li>展开后窗口大小在这一轮输入里保持不变；超过四个字的候选在格子里截断显示为「…」。继续输入拼音或按 <code>Esc</code> 收回单行。</li>
+</ul>
+<p>不勾时横排下的按键与竖排相同：<code>↑</code> / <code>↓</code> 逐个移动高亮，<code>←</code> / <code>→</code> 移动拼音光标。</p>
+<p>另一个勾选「横排时翻页键也展开成多行」（缺省不勾）给不想把手挪到方向键的人：勾选后横排时按翻页键（<code>-</code> <code>=</code> 这类主翻页键、勾上的额外翻页键、<code>PageUp</code> / <code>PageDown</code>、<code>Tab</code> / <code>Shift + Tab</code>，以及点页码两侧的箭头、Windows 上在候选上滚动滚轮）也像 <code>↓</code> 一样展开成矩阵并换到下一行（或上一行），展开后再按一次翻一屏。
+展开后 <code>↑</code> <code>↓</code> <code>←</code> <code>→</code> 按上面矩阵的规则移动，不论有没有勾「横排时 ↑ / ↓ 展开成多行」。</p>
+<h2 id="_4">拼音行显示声调</h2>
+<p>macOS 与 Windows 可在「设置 → 候选」打开「拼音行显示声调」：候选窗口顶部的拼音按高亮候选的读音标声调（<code>ganga</code> 高亮「尴尬」时是 <code>gān'gà</code>），简拼也换成完整读音。
+读音与输入对不上的候选（模糊音、纠错、AI 推荐）仍显示输入的拼音；拿不准读音的字不标调。应用输入框里的拼音不变。</p>
+<h2 id="_5">候选差异字高亮</h2>
+<p>输入四个字及以上的长候选时，逸码会把次选里与首选不同的字换一种颜色标出（各主题的差异色），方便一眼看出同音长句差在哪。
+如果不希望候选字变色，macOS 与 Windows 可在「设置 → 外观 → 文字」关闭「候选差异字高亮」（配置 <code>[general] candidate_diff_highlight = false</code>），Android 可在「设置 → 外观」关闭同名开关；关闭后整条候选同色显示。只在逸码渲染器下生效；Linux 使用 Fcitx 候选面板，不画差异字。</p>
+<h2 id="_6">文字</h2>
+<ul>
+<li><strong>渲染引擎</strong>：逸码渲染器（缺省）或系统绘制。主题、字体、键位提示等只在逸码渲染器下生效。</li>
+<li><strong>字体</strong>：缺省为「跟随主题」（主题未指定时用系统字体），并<strong>按主题分别记住</strong>。在某个主题下选了自定义字体，只对该主题生效（主题自带的字体如樱花的宋体、像素主题的随包字体让给它；装饰文字如樱花标语的 Georgia 斜体不变），切到别的主题或导入新主题时仍保留各自原本的字体设置。</li>
+<li><strong>Windows 生僻字</strong>：系统装有宋体扩展字体时，候选窗口会自动用它补显示生僻字，不必更换主题或字体。系统没有覆盖对应汉字的字体时，仍可能显示缺字。</li>
+<li><strong>候选字号、译文字号</strong>：缺省为主题的字号；「恢复主题字号与粗细」回到主题的字号，换主题后跟随新主题。</li>
+<li><strong>候选字粗细</strong>：候选字的字重，100 最细、400 常规、500 中等、700 粗体，一次调一档；缺省跟随主题，「恢复主题字号与粗细」一起恢复。只换候选字，序号、拼音与译文不变。目前只有 Windows。</li>
+</ul>
+<h2 id="_7">动效</h2>
+<p>「过渡动画」关闭后高亮直接跳到位，主题里一直在动的装饰也停下。系统开了「减少动态效果」时同样不播动画。</p>
+<h2 id="_8">界面语言</h2>
+<p>设置窗口左下角的「文A」决定设置程序与候选窗口菜单、提示用哪种语言（显示的是当前语言自己的叫法）：简体中文、繁体中文、English、日本語、Español、Tiếng Việt、Deutsch，缺省简体中文，选「跟随系统」就按系统语言（不在这几种里时显示英文）。
+只换界面上的字，不影响打字、候选与译文。</p>
+<h2 id="_9">复制候选来源标记</h2>
+<p>打开「设置 → 候选 → 显示候选来源标记」，展开后点击「可复制的标记」中的符号，再粘贴到需要的标记栏。点击只复制，不会改写用户造词标记。清空某一栏可隐藏这一类标记。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

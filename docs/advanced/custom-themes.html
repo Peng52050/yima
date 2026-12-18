@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自制主题 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>主题决定候选窗口的样子，macOS 与 Windows 上同一个主题显示效果一致，只在「设置 → 外观 → 渲染引擎」选「逸码渲染器」时生效。
+选择内置主题见 <a href="../personalize/appearance.html#主题">外观与主题</a>；本页写给想自己做主题的人，主题文件用 JSON 格式书写。
+Linux 版当前候选面板由 Fcitx 绘制，主题与字号暂时只影响设置程序自身的观感与预览。</p>
+<h2 id="_1">放在哪里</h2>
+<p>自制主题放在<a href="data-files.html#数据文件">数据文件夹</a>的 <code>custom/themes</code> 文件夹中，一个主题一个文件夹，文件夹里放一个 <code>theme.json</code>，归档导入时会检查主题 ID、图片、字体和大小（从官网或他人处拿到打包好的 <code>.qjt</code> / <code>.zip</code> 主题包时，也可以直接在「设置 → 外观」点击「导入主题…」导入，查看主题卡片预览后再选中应用）：</p>
+<pre><code class="language-text">themes/
+└── pink/
+    └── theme.json
+</code></pre>
+<p>最简单的写法是以一个内置主题为底，只改几种颜色。下面是一个粉色高亮的主题：</p>
+<pre><code class="language-json">{
+  &quot;extends&quot;: &quot;yima&quot;,
+  &quot;schema&quot;: 1,
+  &quot;meta&quot;: { &quot;id&quot;: &quot;pink&quot;, &quot;name&quot;: &quot;粉色&quot; },
+  &quot;variables&quot;: {
+    &quot;accent&quot;: { &quot;light&quot;: &quot;#ffb7d5&quot;, &quot;dark&quot;: &quot;#b0507a&quot; },
+    &quot;hl_text&quot;: &quot;#ffffff&quot;
+  }
+}
+</code></pre>
+<ul>
+<li><code>theme.json</code> 里可以写注释（<code>//</code> 到行尾，或 <code>/* … */</code>），对象和列表的最后一项后面多一个逗号也没关系。</li>
+<li>主题写得多了，可以把各部分拆到单独的文件里，见<a href="#分文件写">分文件写</a>。</li>
+<li><code>extends</code> 写底子主题：<code>yima</code>（逸码青）、<code>system-blue</code>（系统蓝）、<code>wechat</code>（微信绿）、<code>sujian</code>（素笺）、<code>glass</code>（玻璃）、<code>slate</code>（墨岩）、<code>sakura</code>（樱花）、<code>dafeiyu</code>（大肥鱼）、<code>miku</code>（初音未来）或 <code>bocchi</code>（波奇酱）。没写的部分都沿用底子主题；底子主题的图片不用拷进自己的文件夹。不写 <code>extends</code> 就以逸码青为底。</li>
+<li><code>meta.id</code> 必须与文件夹名相同，且不能与内置主题重名，也不能是 <code>system</code>、<code>light</code>、<code>dark</code>；<code>meta.name</code> 是主题列表里显示的名字。</li>
+<li>颜色写作 <code>#rrggbb</code> 或带不透明度的 <code>#rrggbbaa</code>；写成 <code>{ "light": …, "dark": … }</code> 时浅色与深色外观各用一个。</li>
+</ul>
+<p>可改的颜色：</p>
+<table>
+<thead>
+<tr>
+<th>名字</th>
+<th>用在</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>surface</code></td>
+<td>窗口背景</td>
+</tr>
+<tr>
+<td><code>accent</code></td>
+<td>高亮候选的底色</td>
+</tr>
+<tr>
+<td><code>text</code></td>
+<td>候选词</td>
+</tr>
+<tr>
+<td><code>gloss</code></td>
+<td>译词、拼音行</td>
+</tr>
+<tr>
+<td><code>faint</code></td>
+<td>序号、词性、页码</td>
+</tr>
+<tr>
+<td><code>fresh</code></td>
+<td>生词的译词</td>
+</tr>
+<tr>
+<td><code>cloud</code></td>
+<td>云端候选与云朵</td>
+</tr>
+<tr>
+<td><code>status_accent</code></td>
+<td>Windows 悬浮状态条上的当前模式与生效的全角标点</td>
+</tr>
+<tr>
+<td><code>hl_text</code>、<code>hl_gloss</code>、<code>hl_faint</code>、<code>hl_fresh</code>、<code>hl_cloud</code></td>
+<td>高亮那一行里对应的颜色</td>
+</tr>
+<tr>
+<td><code>kb_board</code>、<code>kb_function</code>、<code>kb_brand</code></td>
+<td>手机键盘的底板、功能键、回车键（不写就按 <code>surface</code> 与 <code>accent</code> 自动配）</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_2">分文件写</h2>
+<p><code>theme.json</code> 放名字、颜色、字体和共用组件；候选窗口、状态条这些部分可以各放一个文件，和 <code>theme.json</code> 放在同一个文件夹：</p>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>写的是</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>candidates.json</code></td>
+<td>候选窗口（<code>theme.json</code> 里的 <code>windows</code>）</td>
+</tr>
+<tr>
+<td><code>status.json</code></td>
+<td>悬浮状态条（<code>status</code>）</td>
+</tr>
+<tr>
+<td><code>panel.json</code></td>
+<td>符号面板（<code>panel</code>）</td>
+</tr>
+<tr>
+<td><code>keyboard.json</code></td>
+<td>键位提示键盘（<code>keyboard</code>）</td>
+</tr>
+<tr>
+<td><code>menu.json</code></td>
+<td>右键菜单（<code>menu</code>）</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>文件里直接写那一部分的内容，不用再包一层。例如 <code>status.json</code> 写 <code>{ "radius": 12 }</code>，不写 <code>{ "status": { "radius": 12 } }</code>。</li>
+<li>规则和 <code>extends</code> 一样：没写的沿用 <code>theme.json</code> 和底子主题的，<code>children</code> 这类列表写了就整组换掉。</li>
+<li>只写一个 <code>theme.json</code> 也完全可以，这些文件都是可选的。</li>
+<li>写错时，运行日志里会写出是哪个文件、第几行或哪一项。</li>
+</ul>
+<h2 id="_3">渐变与图片</h2>
+<p>主题的窗口、高亮等部分除了纯色，还可以用渐变或图片填充，图片放在主题文件夹里，支持 PNG、JPG、WebP 与 SVG（照片类背景用 JPG 或 WebP 文件小，要透明的用 PNG、WebP 或 SVG）。例如把窗口背景换成一张可拉伸的边框图：</p>
+<pre><code class="language-json">&quot;windows&quot;: {
+  &quot;vertical&quot;: {
+    &quot;fill&quot;: { &quot;image&quot;: &quot;images/frame.png&quot;, &quot;slice&quot;: [16, 16, 16, 16], &quot;scale&quot;: 2 }
+  }
+}
+</code></pre>
+<ul>
+<li><code>slice</code> 是图片四边（上、右、下、左）不拉伸的宽度，单位是图片像素：窗口变大时四角保持原样，只拉伸中间；不写则整张拉伸。</li>
+<li><code>scale</code> 表示图片是几倍图，按 2 倍尺寸绘制的图片写 2。</li>
+<li>加 <code>"repeat": "round"</code> 后，四边和中间不再拉伸，而是按整块平铺：块数取最接近的整数，每块略微伸缩，正好铺满。航空信封的斜条纹、胶片齿孔、缝线这类重复图案用它，贴边时不会变形，两端也不会出现半块。不写 <code>slice</code> 时整张图平铺，可以用来铺布纹、纸纹。缺省是 <code>"stretch"</code>（拉伸）。</li>
+<li>SVG 图片在任何缩放比例下都清晰，不用写 <code>scale</code>。它的宽高就是显示的大小（单位是点），<code>slice</code> 也按这个单位写；按实际大小来画，画得过大会多占内存。</li>
+<li>SVG 里的文字不显示，导出前请转成轮廓；SVG 里嵌入的位图和引用的外部文件也不显示，位图请单独用 PNG。</li>
+<li>渐变写作 <code>{ "linear": 90, "stops": ["#ffb7d5", "#ffffff"] }</code>（角度 90 为从左到右）。</li>
+<li>填充可以按外观分开写：<code>{ "light": { "image": "images/day.svg" }, "dark": { "image": "images/night.svg" } }</code>，两边各写一种上面的填充（颜色、渐变、图片都行）。</li>
+<li>背景是浅色图片时，深色外观下的文字会看不清：可以像上一条那样给深色另配一张图，也可以在 <code>meta</code> 中加 <code>"appearance": "light"</code>，让主题始终使用浅色。</li>
+</ul>
+<h2 id="_4">阴影</h2>
+<p>窗口、高亮等部分可以加投影（<code>drop-shadow</code>）或内阴影（<code>inner-shadow</code>），写在 <code>effects</code> 里，可以叠几层。例如把窗口阴影改淡、给高亮条加一层粉色投影：</p>
+<pre><code class="language-json">&quot;windows&quot;: {
+  &quot;vertical&quot;: {
+    &quot;effects&quot;: [{ &quot;type&quot;: &quot;drop-shadow&quot;, &quot;y&quot;: 4, &quot;blur&quot;: 10, &quot;color&quot;: &quot;#00000030&quot; }]
+  }
+}
+</code></pre>
+<ul>
+<li><code>x</code>、<code>y</code> 是偏移（向右、向下为正），<code>blur</code> 是模糊程度，<code>spread</code> 让阴影向外扩（内阴影为向里缩），单位都是点；不写为 0。</li>
+<li>阴影跟着形状走：圆角窗口是圆角阴影，边框图片按图片的透明边投影，文字也可以加投影。</li>
+<li>窗口阴影就是窗口本身的投影，写 <code>"effects": []</code> 可以去掉。</li>
+</ul>
+<h2 id="_5">字号与粗细</h2>
+<p><code>text.styles</code> 里有三种文字：<code>candidate</code>（候选词）、<code>annotation</code>（译词与拼音行）、<code>index</code>（序号与页码）。每种可以改字号 <code>size</code>、行高 <code>line_height</code> 与粗细 <code>weight</code>：</p>
+<pre><code class="language-json">&quot;text&quot;: {
+  &quot;styles&quot;: {
+    &quot;candidate&quot;: { &quot;size&quot;: 18, &quot;line_height&quot;: 22, &quot;weight&quot;: &quot;medium&quot; }
+  }
+}
+</code></pre>
+<p>粗细写 <code>light</code>（细）、<code>regular</code>（常规）、<code>medium</code>（中等）、<code>semibold</code>（半粗）、<code>bold</code>（粗），或 100–900 的数字。系统字体没有某一档粗细时，用最接近的一档。</p>
+<p>设置里改了「候选字号」「译文字号」时，盖过主题里 <code>candidate</code>、<code>annotation</code> 的字号，行高按同样比例缩放；<code>index</code>、<code>preedit</code> 与表格行高跟着候选字号一起缩放，同一行才对得齐。表格一行里的各格按文字底线自动对齐，主题不用为不同字号调边距。悬浮状态条按候选字号的比例整体缩放，主题不用管。主题里其它自己起名的样式不受影响。设置里调了「候选字粗细」时只换 <code>candidate</code> 样式的字重；节点上自己写了 <code>weight</code> 的不变。</p>
+<h2 id="_6">字体与斜体</h2>
+<p>每种文字可以用不同的字体，写 <code>family</code>；斜体写 <code>"style": "italic"</code>。写在 <code>text</code> 下的 <code>family</code> 是没单独写字体的文字都用的：</p>
+<pre><code class="language-json">&quot;text&quot;: {
+  &quot;family&quot;: [&quot;PingFang SC&quot;, &quot;system&quot;],
+  &quot;styles&quot;: {
+    &quot;candidate&quot;: { &quot;size&quot;: 18, &quot;line_height&quot;: 22, &quot;family&quot;: [&quot;Songti SC&quot;, &quot;STSong&quot;, &quot;system&quot;] },
+    &quot;annotation&quot;: { &quot;size&quot;: 12, &quot;line_height&quot;: 15, &quot;family&quot;: &quot;Georgia&quot;, &quot;style&quot;: &quot;italic&quot; }
+  }
+}
+</code></pre>
+<ul>
+<li><code>family</code> 写一个字体名，或按顺序写几个：用第一个装了的。<code>system</code> 表示「设置 → 外观 → 字体」里选的字体（没选就是系统字体）；一个都没装时也用它。</li>
+<li>用户在设置里选了字体时，<code>text</code> 下的 <code>family</code> 和 <code>candidate</code>、<code>annotation</code>、<code>index</code>、<code>preedit</code> 上写的 <code>family</code> 都让给那个字体；别的样式（标语、装饰字）照主题写的。</li>
+<li>字体名写字族名，即系统字体列表里显示的英文名，如 <code>Songti SC</code>、<code>Microsoft YaHei</code>、<code>Georgia</code>。macOS 与 Windows 的字体不同，两边都要好看时把两边的名字都写上。</li>
+<li>字体里没有的字（比如英文字体遇到汉字）自动用系统字体补上。</li>
+<li>字体没有斜体时，把正体倾斜显示；汉字的斜体也是这样来的。</li>
+</ul>
+<p>字体也可以随主题带：放进主题文件夹，在 <code>theme.json</code> 顶层列出来，<code>family</code> 写字体本身的字族名：</p>
+<pre><code class="language-json">&quot;fonts&quot;: [{ &quot;file&quot;: &quot;fonts/LXGWWenKai-Regular.ttf&quot; }],
+&quot;text&quot;: { &quot;styles&quot;: { &quot;candidate&quot;: { &quot;size&quot;: 18, &quot;line_height&quot;: 22, &quot;family&quot;: &quot;LXGW WenKai&quot; } } }
+</code></pre>
+<p>支持 TTF、OTF、TTC，单个文件不超过 32 MB。只带许可允许再分发的字体（如 OFL 许可的霞鹜文楷），系统自带的字体只写名字、不要拷进主题。</p>
+<h2 id="_7">和首选不一样的字</h2>
+<p>整句、长句的候选看着差不多时，逸码把次选里和首选不一样的字换一种颜色。颜色写在候选词的文字上：</p>
+<pre><code class="language-json">{ &quot;type&quot;: &quot;text&quot;, &quot;bind&quot;: &quot;text&quot;, &quot;font&quot;: &quot;candidate&quot;, &quot;color&quot;: &quot;@text&quot;,
+  &quot;diff&quot;: { &quot;if&quot;: &quot;highlighted&quot;, &quot;then&quot;: &quot;@hl_diff&quot;, &quot;else&quot;: &quot;@diff&quot; } }
+</code></pre>
+<p>内置主题都写了 <code>diff</code> 与 <code>hl_diff</code> 两个变量，继承内置主题时改这两个变量就行。自己从头写的候选词节点不写 <code>diff</code>，就整条同色、不标。用户也可以在设置里关掉「候选差异字高亮」（<code>[general] candidate_diff_highlight = false</code>）统一不标差异字。</p>
+<h2 id="_8">文字描边</h2>
+<p>候选词、译词、拼音行的文字可以加描边，写在对应的文字上：<code>"stroke": { "width": 1.5, "color": "#c2386b" }</code>，<code>width</code> 单位是点。
+描边向字的外侧加宽，不改变文字占的位置。颜色可以按是否高亮区分，例如只给高亮的候选描边：</p>
+<pre><code class="language-json">&quot;stroke&quot;: { &quot;width&quot;: 1.5, &quot;color&quot;: { &quot;if&quot;: &quot;highlighted&quot;, &quot;then&quot;: &quot;#c2386b&quot;, &quot;else&quot;: &quot;#00000000&quot; } }
+</code></pre>
+<p>文字阴影与发光用阴影的写法：在文字上加 <code>effects</code>，例如 <code>[{ "type": "drop-shadow", "blur": 4, "color": "#e85a8c" }]</code> 就是一圈粉色光晕。
+彩色 emoji 不描边。</p>
+<h2 id="_9">伸出窗口的装饰</h2>
+<p>装饰图可以探出候选窗口的边缘（比如趴在窗口角上的小角色）。在窗口的 <code>children</code> 里加一个绝对定位的框，<code>inset</code>（上、右、下、左到窗口边的距离）写负数就伸到窗口外面：</p>
+<pre><code class="language-json">{ &quot;type&quot;: &quot;frame&quot;, &quot;position&quot;: &quot;absolute&quot;, &quot;inset&quot;: [-24, -24, &quot;auto&quot;, &quot;auto&quot;], &quot;width&quot;: 48, &quot;height&quot;: 48,
+  &quot;fill&quot;: { &quot;image&quot;: &quot;images/cat.png&quot;, &quot;scale&quot;: 2 } }
+</code></pre>
+<p>上例是右上角探出 24 点。候选窗口仍按窗口本身贴着光标摆放，装饰不影响位置，贴近屏幕边缘时装饰可能露在屏幕外。装饰不挡鼠标。</p>
+<h2 id="_10">词性与释义分开排</h2>
+<p>译文默认排成一行（<code>n. pure letters · …</code>）。想让词性和释义各占一行，在候选里写两个译文节点，用 <code>tones</code> 指定每个只画哪几种内容，<code>senses</code> 指定只画前几个义项：</p>
+<pre><code class="language-json">{ &quot;type&quot;: &quot;annotation&quot;, &quot;bind&quot;: &quot;annotation&quot;, &quot;font&quot;: &quot;annotation&quot;, &quot;tones&quot;: [&quot;pos&quot;], &quot;senses&quot;: 1, &quot;height&quot;: 15,
+  &quot;gloss&quot;: &quot;@gloss&quot;, &quot;fresh&quot;: &quot;@fresh&quot;, &quot;faint&quot;: &quot;@faint&quot; },
+{ &quot;type&quot;: &quot;annotation&quot;, &quot;bind&quot;: &quot;annotation&quot;, &quot;font&quot;: &quot;annotation&quot;, &quot;tones&quot;: [&quot;gloss&quot;, &quot;fresh&quot;], &quot;senses&quot;: 1,
+  &quot;gloss&quot;: &quot;@gloss&quot;, &quot;fresh&quot;: &quot;@fresh&quot;, &quot;faint&quot;: &quot;@faint&quot; }
+</code></pre>
+<ul>
+<li><code>tones</code> 可写：<code>pos</code>（词性）、<code>gloss</code>（释义）、<code>fresh</code>（生词的释义）、<code>separator</code>（义项之间的 <code>·</code>）、<code>faint</code>（日文的假名注音）、<code>code</code>（辅码）。不写全画。</li>
+<li>有的候选没有词性（比如 emoji），给词性那一行写上 <code>height</code>，空着也占住位置，几列才对得齐。</li>
+<li>词性和分隔符的颜色可以单独写 <code>pos</code>、<code>separator</code>，不写用 <code>faint</code>。</li>
+</ul>
+<h2 id="_11">显示输入状态</h2>
+<p>候选窗口里可以显示当前在打哪种语言（中 / 英 / 越）、简体还是繁体、标点全角还是半角，以及输入方案名。
+当前语言用 <code>"bind": "mode.input"</code> 直接显示，以后新加的输入语言也会跟着显示；其余用 <code>when</code> 让两个文字只出现一个，方案名用 <code>"bind": "mode.scheme"</code>：</p>
+<pre><code class="language-json">{ &quot;type&quot;: &quot;text&quot;, &quot;bind&quot;: &quot;mode.input&quot;, &quot;font&quot;: &quot;index&quot;, &quot;color&quot;: &quot;@gloss&quot; },
+{ &quot;type&quot;: &quot;text&quot;, &quot;text&quot;: &quot;繁&quot;, &quot;when&quot;: &quot;mode.traditional&quot;, &quot;font&quot;: &quot;index&quot;, &quot;color&quot;: &quot;@gloss&quot; },
+{ &quot;type&quot;: &quot;text&quot;, &quot;bind&quot;: &quot;mode.scheme&quot;, &quot;font&quot;: &quot;index&quot;, &quot;color&quot;: &quot;@faint&quot; }
+</code></pre>
+<ul>
+<li><code>mode.input</code> 是当前语言的那个字：中、英、越（越南语）。注音、双拼这类打法看 <code>mode.scheme</code>。</li>
+<li><code>mode.english</code>：英文模式；<code>mode.traditional</code>：繁体输出；<code>mode.full_width</code>：标点是全角。前面加 <code>!</code> 表示「不是」。</li>
+<li><code>mode.scheme</code> 是方案名，如「全拼」「小鹤双拼」「五笔（86） + 全拼」；写在 <code>when</code> 里表示「有方案名」。</li>
+<li>这几个节点放在窗口的 <code>children</code> 里；<code>children</code> 要整组写出来（只写新加的会把原来的内容整个换掉），可以从内置主题的 <code>theme.json</code> 复制一份再改。</li>
+</ul>
+<h2 id="_12">毛玻璃</h2>
+<p>想让窗口像系统的弹出层一样透出后面的内容，在顶层写 <code>material</code>：</p>
+<pre><code class="language-json">&quot;material&quot;: { &quot;kind&quot;: &quot;glass&quot; }
+</code></pre>
+<ul>
+<li><code>kind</code>：<code>glass</code> 是 macOS 26 起的玻璃效果，更早的系统自动换成毛玻璃；<code>blur</code> 是毛玻璃。</li>
+<li><code>appearance</code>：<code>glass</code> 缺省是 <code>auto</code>，玻璃跟着背后的内容变深变浅，文字随之换成主题的浅色或深色那一套颜色，所以 <code>variables</code> 的 <code>light</code>、<code>dark</code> 两套都要写好；
+  写 <code>system</code> 时文字跟系统的浅色 / 深色模式走，玻璃会换成毛玻璃，因为新玻璃会自己变色。<code>blur</code> 缺省就是 <code>system</code>。主题在 <code>meta</code> 里锁定了外观的，始终跟锁定的外观。</li>
+<li>写了之后窗口的 <code>fill</code> 和阴影交给系统来画；想在材质上叠一层颜色，写 <code>"tint": "#ffffff33"</code> 这样的半透明颜色。</li>
+<li>Windows 11 上 <code>glass</code> 与 <code>blur</code> 都是系统的亚克力毛玻璃：文字跟系统的浅色 / 深色模式走，不跟背后的内容变；圆角固定是系统窗口的圆角，不按主题写的 <code>radius</code>，阴影也由系统画；伸出窗口的装饰下面也会铺上毛玻璃，别和 <code>material</code> 一起用。</li>
+<li>Windows 10、关了系统「透明效果」，以及生成预览图时，照旧画窗口的 <code>fill</code> 与阴影，所以 <code>fill</code> 还要写成不透明的颜色。</li>
+</ul>
+<h2 id="_13">翻页箭头</h2>
+<p>页码两侧的箭头要能点，给节点写上 <code>action</code>：<code>previous_page</code> 上一页，<code>next_page</code> 下一页。写在框上，整个框连同里面的内容都能点；
+箭头小的话也不用特意放大，点中的范围会往外放一点。翻不动的那一侧可以画淡，条件是 <code>page.previous</code>（前面还有页）和 <code>page.next</code>（后面还有页）：</p>
+<pre><code class="language-json">{ &quot;type&quot;: &quot;frame&quot;, &quot;when&quot;: &quot;page&quot;, &quot;gap&quot;: 3, &quot;children&quot;: [
+  { &quot;type&quot;: &quot;icon&quot;, &quot;icon&quot;: &quot;chevron-left&quot;, &quot;size&quot;: 9, &quot;height&quot;: 14, &quot;action&quot;: &quot;previous_page&quot;,
+    &quot;color&quot;: { &quot;if&quot;: &quot;page.previous&quot;, &quot;then&quot;: &quot;@faint&quot;, &quot;else&quot;: &quot;@dim&quot; } },
+  { &quot;type&quot;: &quot;text&quot;, &quot;bind&quot;: &quot;page&quot;, &quot;font&quot;: &quot;index&quot;, &quot;color&quot;: &quot;@faint&quot; },
+  { &quot;type&quot;: &quot;icon&quot;, &quot;icon&quot;: &quot;chevron-right&quot;, &quot;size&quot;: 9, &quot;height&quot;: 14, &quot;action&quot;: &quot;next_page&quot;,
+    &quot;color&quot;: { &quot;if&quot;: &quot;page.next&quot;, &quot;then&quot;: &quot;@faint&quot;, &quot;else&quot;: &quot;@dim&quot; } }
+] }
+</code></pre>
+<ul>
+<li><code>chevron-left</code>、<code>chevron-right</code> 是自带的箭头图标，颜色跟着 <code>color</code> 走；用图片画的箭头，在写着图片的框上写 <code>action</code> 即可。</li>
+<li>图片改不了颜色，想画淡就写两份：<code>"when": "page.previous"</code> 一份，<code>"when": "!page.previous", "opacity": 0.4</code> 一份。</li>
+</ul>
+<h2 id="windows">悬浮状态条（Windows）</h2>
+<p>Windows 屏幕右下角的悬浮状态条也可以按主题画，写法与候选窗口相同：在 <code>status</code> 下写 <code>root</code>，格子用 <code>repeat</code> 绑定 <code>cells</code> 一格一格展开（现在是「中 / 英」「标点」「符号面板」「设置齿轮」四格，点哪格就是切换哪一项）：</p>
+<pre><code class="language-json">&quot;components&quot;: {
+  &quot;status-cell&quot;: { &quot;type&quot;: &quot;frame&quot;, &quot;padding&quot;: [4, 8], &quot;children&quot;: [
+    { &quot;type&quot;: &quot;text&quot;, &quot;bind&quot;: &quot;text&quot;, &quot;font&quot;: &quot;candidate&quot;,
+      &quot;color&quot;: { &quot;if&quot;: &quot;emphasized&quot;, &quot;then&quot;: &quot;@status_accent&quot;, &quot;else&quot;: &quot;@gloss&quot; } },
+    { &quot;type&quot;: &quot;icon&quot;, &quot;icon&quot;: &quot;gear&quot;, &quot;when&quot;: &quot;gear&quot;, &quot;size&quot;: 15, &quot;color&quot;: &quot;@gloss&quot; }
+  ] }
+},
+&quot;status&quot;: {
+  &quot;root&quot;: { &quot;type&quot;: &quot;frame&quot;, &quot;fill&quot;: &quot;@surface&quot;, &quot;radius&quot;: 8, &quot;children&quot;: [
+    { &quot;type&quot;: &quot;frame&quot;, &quot;width&quot;: 24, &quot;height&quot;: 24, &quot;fill&quot;: { &quot;image&quot;: &quot;images/sakura.svg&quot; } },
+    { &quot;type&quot;: &quot;repeat&quot;, &quot;bind&quot;: &quot;cells&quot;, &quot;component&quot;: &quot;status-cell&quot; }
+  ] }
+}
+</code></pre>
+<ul>
+<li>每一格里可用：<code>text</code>（这一格的文字）、<code>emphasized</code>（当前生效的模式或全角标点）、<code>gear</code>（设置齿轮那一格）、<code>first</code> / <code>last</code>。</li>
+<li>整条状态条也能用「显示输入状态」里的 <code>mode.english</code> 等，自己决定画什么。</li>
+<li>格子之间可以夹装饰，点到装饰算前一格。</li>
+<li>不写 <code>root</code> 时状态条按原来的样子画，只用 <code>status</code> 里的颜色与尺寸。macOS 没有悬浮状态条。</li>
+</ul>
+<h2 id="_14">符号面板</h2>
+<p>符号面板（组句时按 ↑，或从状态条、菜单打开）的排法是固定的：顶上一行分组，下面一行分类，中间是格子，底下一行显示选中条目的名字。主题里能改的是字体、尺寸和颜色，写在 <code>panel</code> 下面，只写想改的几项就行，其余照逸码青：</p>
+<pre><code class="language-json">&quot;panel&quot;: {
+  &quot;background&quot;: { &quot;image&quot;: &quot;images/panel-bg.svg&quot;, &quot;slice&quot;: [24, 24, 24, 24] },
+  &quot;highlight&quot;: &quot;@accent&quot;,
+  &quot;pill_fill&quot;: &quot;@cyan&quot;,
+  &quot;pill_text&quot;: &quot;#ffffff&quot;,
+  &quot;radius&quot;: 14
+}
+</code></pre>
+<ul>
+<li><code>background</code>（整块的底）、<code>pill_fill</code>（当前分组）、<code>highlight</code>（选中的格子）可以写纯色、渐变或图片，写法同「渐变与图片」。</li>
+<li>文字颜色：<code>text</code>（条目和当前分类）、<code>highlight_text</code>（选中格子里的条目，不写和 <code>text</code> 一样）、<code>label</code>（其余分组与分类、条目名字）、<code>hint</code>（按键提示和行号）、<code>pill_text</code>（当前分组的字）。</li>
+<li>其余颜色：<code>underline_color</code>（当前分类下划线）、<code>divider</code>（分类下面的分隔线）、<code>close_fill</code>、<code>close_icon</code>（右上角的关闭按钮）。</li>
+<li>字体：<code>label_font</code>、<code>hint_font</code>、<code>item_font</code>（一行十格时的条目）、<code>wide_item_font</code>（颜文字这类一行放不满十格的条目）。</li>
+<li>尺寸（点）：<code>padding</code>、<code>radius</code>、<code>cell</code>（格子高，也是一行十格时的格宽）、<code>cell_gap</code>、<code>cell_radius</code>、<code>pill_padding_x</code>、<code>pill_padding_y</code>、<code>pill_gap</code>、<code>tab_gap</code>、<code>underline</code>、<code>section_gap</code>、<code>close_size</code>；<code>pill_radius</code>（当前分组胶囊的圆角，不写两头全圆）、<code>close_radius</code>（关闭按钮的圆角，不写是圆形）。</li>
+<li>投影写在 <code>effects</code>，写法同「阴影」。</li>
+<li>面板不跟设置里的候选字号变大变小。</li>
+<li>还可以加装饰，见<a href="#面板和键盘的装饰">面板和键盘的装饰</a>。</li>
+</ul>
+<h2 id="_15">键位提示键盘</h2>
+<p>双拼、五笔的键位提示键盘排法也是固定的，写在 <code>keyboard</code> 下面：</p>
+<ul>
+<li><code>background</code>（整块的底）和各状态的键面可以写纯色、渐变或图片：<code>key_fill</code>（平常）、<code>pressed_fill</code>（刚敲下的键）、<code>next_fill</code>（能接着敲的键）、<code>dimmed_fill</code>（拼不出音节的键，不写和 <code>key_fill</code> 一样）。</li>
+<li>文字颜色：<code>key_text</code>、<code>label</code>（韵母等小字）、<code>initial</code>（右上角的 zh / ch / sh）、<code>pressed_text</code>、<code>next_text</code>、<code>dimmed_text</code>。</li>
+<li>尺寸（点）：<code>key_width</code>、<code>key_height</code>、<code>root_key_width</code>、<code>root_key_height</code>（五笔键）、<code>gap</code>、<code>padding</code>、<code>radius</code>、<code>key_radius</code>。</li>
+<li>投影写在 <code>effects</code>。</li>
+</ul>
+<h2 id="_16">面板和键盘的装饰</h2>
+<p>符号面板和键位提示的格子、按键是固定的，但可以在上面另加装饰：边框、图片、小挂件。写在 <code>decorations</code> 下面，<code>back</code> 里的画在格子和按键后面，<code>front</code> 里的画在最前面：</p>
+<pre><code class="language-json">&quot;keyboard&quot;: {
+  &quot;decorations&quot;: {
+    &quot;back&quot;: [
+      { &quot;type&quot;: &quot;use&quot;, &quot;component&quot;: &quot;my-frame&quot; },
+      { &quot;type&quot;: &quot;frame&quot;, &quot;position&quot;: &quot;absolute&quot;, &quot;inset&quot;: [&quot;auto&quot;, 22, 16, &quot;auto&quot;],
+        &quot;width&quot;: 42, &quot;height&quot;: 30, &quot;fill&quot;: { &quot;image&quot;: &quot;images/whale.svg&quot; } }
+    ]
+  }
+}
+</code></pre>
+<ul>
+<li>写法和候选窗口里的节点一样，可以用 <code>use</code> 引用组件，候选窗口的边框组件可以直接拿来用。</li>
+<li>用 <code>"position": "absolute"</code> 和 <code>inset</code> 摆位置，相对整块的外框；<code>inset</code> 写负数可以伸出去一点。</li>
+<li>装饰不会挤开格子和按键，也点不中。</li>
+</ul>
+<h2 id="_17">过渡动画</h2>
+<p>高亮换到另一个候选时，高亮条可以滑过去，而不是直接跳（三个内置主题都是这样）。给高亮条起个名字（<code>id</code>）并加上 <code>transition</code>：</p>
+<pre><code class="language-json">{ &quot;type&quot;: &quot;frame&quot;, &quot;id&quot;: &quot;highlight&quot;, &quot;transition&quot;: { &quot;duration&quot;: 120, &quot;easing&quot;: &quot;ease-out&quot; },
+  &quot;when&quot;: &quot;highlighted&quot;, &quot;fill&quot;: &quot;@accent&quot;, &quot;radius&quot;: 4 }
+</code></pre>
+<ul>
+<li>前后两次显示中同名的部分会从旧的位置、大小、不透明度过渡到新的；颜色不过渡。</li>
+<li><code>duration</code> 是时长（毫秒）；<code>easing</code> 是快慢曲线：<code>linear</code>（匀速）、<code>ease</code>、<code>ease-in</code>（先慢后快）、<code>ease-out</code>（先快后慢）、<code>ease-in-out</code>，
+  或写四个数 <code>[x1, y1, x2, y2]</code>（同网页的 <code>cubic-bezier</code>）。</li>
+<li>设置里关了「过渡动画」，或系统开了「减少动态效果」（macOS：系统设置 → 辅助功能 → 显示；Windows：设置 → 辅助功能 → 视觉效果 → 动画效果关闭）时不播动画。</li>
+</ul>
+<h2 id="_18">循环动画</h2>
+<p>装饰可以一直轻轻地动，比如飘动的花瓣、呼吸的光晕。在节点上加 <code>animation</code>，用关键帧写它在一轮里怎么动：</p>
+<pre><code class="language-json">&quot;animation&quot;: {
+  &quot;duration&quot;: 2400, &quot;easing&quot;: &quot;ease-in-out&quot;,
+  &quot;keyframes&quot;: [
+    { &quot;at&quot;: 0, &quot;y&quot;: 0, &quot;rotate&quot;: 0 },
+    { &quot;at&quot;: 0.5, &quot;y&quot;: 3, &quot;rotate&quot;: 20 },
+    { &quot;at&quot;: 1, &quot;y&quot;: 0, &quot;rotate&quot;: 0 }
+  ]
+}
+</code></pre>
+<ul>
+<li><code>duration</code> 是一轮的时长（毫秒），<code>at</code> 是关键帧在一轮里的位置（0 到 1）。</li>
+<li>可以动的有：<code>x</code>、<code>y</code>（平移，点）、<code>rotate</code>（旋转角度，绕自身中心）、<code>scale</code>（缩放）、<code>opacity</code>（不透明度）。关键帧里没写的就保持不动。</li>
+<li>动的是这个部分连同它里面的所有内容，不会挤动别的部分。</li>
+<li>缺省一直循环；写 <code>"loop": false</code> 只播一次，停在最后的样子。</li>
+<li>候选窗口出现时从头播，打字过程中不重播；关了「过渡动画」或开着「减少动态效果」时不动。</li>
+</ul>
+<h2 id="_19">生效方式</h2>
+<ul>
+<li>新放入的主题：重新打开设置后出现在主题卡片中。</li>
+<li>修改正在使用的主题：保存 <code>theme.json</code> 或分出去的文件后，在输入状态下约一秒内生效，可以边改边看（Linux 上改的是设置程序自身的观感与预览，候选面板跟随 Fcitx）。</li>
+<li>主题文件写错时，该主题不出现在列表中；正在使用的主题读不进来时，候选窗口改用逸码青。原因记录在运行日志中（见<a href="data-files.html#运行日志">运行日志</a>）。</li>
+</ul>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

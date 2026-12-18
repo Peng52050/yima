@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数据文件与日志 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>逸码记下的东西概括在 <a href="../help/privacy.html#本机记了什么">隐私</a>；本页列出具体的文件。</p>
+<h2 id="_1">数据文件</h2>
+<p>数据文件夹的位置：</p>
+<ul>
+<li><strong>macOS</strong>：<code>~/Library/Application Support/Yima/</code>（访达中按 <code>⇧⌘G</code> 输入此路径）。</li>
+<li><strong>Windows</strong>：<code>%APPDATA%\Yima</code>（在资源管理器地址栏中直接输入此路径）；下载的词库、模型与缓存在 <code>%LOCALAPPDATA%\Yima</code>。</li>
+<li><strong>Linux</strong>：<code>~/.local/share/yima</code>；配置文件在 <code>~/.config/yima/</code>。设置了 <code>XDG_DATA_HOME</code> / <code>XDG_CONFIG_HOME</code> 时用它们下面的 <code>yima</code>。</li>
+</ul>
+<p>「设置 → 高级」的「打开数据目录」直接打开它。里面按用途分成几个文件夹，根下只留配置。文件都是纯文本，可随时打开查看。</p>
+<p>根下：</p>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>内容</th>
+<th>含输入内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>config.toml</code></td>
+<td>设置，见 <a href="config-file.html">直接编辑配置文件</a></td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>.env</code></td>
+<td>AI 服务的密钥，填写后才有；只有当前账户可读</td>
+<td>否</td>
+</tr>
+</tbody>
+</table>
+<p><code>learning/</code>：输入法从你打字里学到的。</p>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>内容</th>
+<th>含输入内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>user.tsv</code></td>
+<td>每个词被选择的次数</td>
+<td>选过的词</td>
+</tr>
+<tr>
+<td><code>user-words.tsv</code></td>
+<td>自己造的词与选过的 AI 候选</td>
+<td>选过的词</td>
+</tr>
+<tr>
+<td><code>user-code-words.tsv</code></td>
+<td>按方案保存的形码自动组词（三列：方案键、词、编码）</td>
+<td>连续输入过的词与编码</td>
+</tr>
+<tr>
+<td><code>user-choices.tsv</code></td>
+<td>某段拼音下选过的词</td>
+<td>拼音与选过的词</td>
+</tr>
+<tr>
+<td><code>user-demoted.tsv</code></td>
+<td>候选右键菜单里降权的词（哪段字母、哪个词、降了几次）</td>
+<td>拼音与词</td>
+</tr>
+<tr>
+<td><code>user-days.tsv</code> 等 <code>*-days.tsv</code></td>
+<td>上面几张表的最近使用日</td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>user-english.tsv</code></td>
+<td>原样上屏过的英文词</td>
+<td>英文词</td>
+</tr>
+<tr>
+<td><code>user-typos.tsv</code></td>
+<td>被接受的拼写纠正（敲成了什么、本意是什么）</td>
+<td>拼音音节</td>
+</tr>
+<tr>
+<td><code>user-ngram.tsv</code></td>
+<td>词与词之间的接续</td>
+<td>连续输入过的词</td>
+</tr>
+<tr>
+<td><code>user-glossary-&lt;语言&gt;.tsv</code></td>
+<td>AI 补充、自己修改的译词</td>
+<td>词与译词</td>
+</tr>
+</tbody>
+</table>
+<p><code>records/</code>：统计与记录。</p>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>内容</th>
+<th>含输入内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>vocab-log.tsv</code></td>
+<td>生词本的时间线：每次上屏有译词的中文一行（时刻、中文、译词、读音）</td>
+<td>中文与译文</td>
+</tr>
+<tr>
+<td><code>user-vocab.tsv</code></td>
+<td>生词本的词表：每条译词被看到 / 上屏 / 输出的次数，最近一次的中文与例句，是否标了认识</td>
+<td>译词、中文与例句</td>
+</tr>
+<tr>
+<td><code>usage-hourly.tsv</code></td>
+<td>按小时的字数、词数、上屏次数、首选次数、键数、打字时长，只有数字</td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>usage.tsv</code></td>
+<td>0.2.2 以前按天的输入统计，只读不再写</td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>panel-usage.tsv</code></td>
+<td>符号面板里各项的使用次数</td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>api-usage.json</code>、<code>api-usage-hourly.tsv</code></td>
+<td>AI 服务的请求次数与 Token 数，只有数字</td>
+<td>否</td>
+</tr>
+<tr>
+<td><code>input-log.jsonl</code></td>
+<td>输入日志，见 <a href="../help/privacy.html#输入日志">隐私</a></td>
+<td>按键与上屏的文字</td>
+</tr>
+</tbody>
+</table>
+<p><code>custom/</code>：你自己导入、自己做的。</p>
+<table>
+<thead>
+<tr>
+<th>文件夹</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dicts/</code></td>
+<td>导入的词库；移除的在 <code>dicts/removed/</code></td>
+</tr>
+<tr>
+<td><code>code_dicts/</code></td>
+<td>导入的五笔这类形码词库</td>
+</tr>
+<tr>
+<td><code>codes/</code></td>
+<td>导入的辅码码表</td>
+</tr>
+<tr>
+<td><code>schemes/</code></td>
+<td>自制双拼、形码与辅码方案，见 <a href="custom-schemes.html">自制方案与码表</a></td>
+</tr>
+<tr>
+<td><code>themes/</code></td>
+<td>自制主题，见 <a href="custom-themes.html">自制主题</a></td>
+</tr>
+</tbody>
+</table>
+<p><code>downloads/</code>：在「设置」里下载的（Windows 在 <code>%LOCALAPPDATA%\Yima</code> 下）。</p>
+<table>
+<thead>
+<tr>
+<th>文件夹</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dicts/</code></td>
+<td>下载的词库；移除的在 <code>dicts/removed/</code></td>
+</tr>
+<tr>
+<td><code>glossaries/</code></td>
+<td>下载的释义表</td>
+</tr>
+<tr>
+<td><code>models/</code></td>
+<td>下载或自己放入的本地整句模型，见下文</td>
+</tr>
+</tbody>
+</table>
+<p><code>cache/</code>：删掉也没关系，用到时会重新生成（Windows 在 <code>%LOCALAPPDATA%\Yima</code> 下）。</p>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dict-index.json</code></td>
+<td>上次取到的可下载词库列表</td>
+</tr>
+<tr>
+<td><code>update.json</code></td>
+<td>上次检查更新的时间与查到的新版本</td>
+</tr>
+</tbody>
+</table>
+<p><code>clipboard/</code> 是逸码剪贴板的历史与设备同步数据，见 <a href="../personalize/clipboard-sync.html">剪贴板同步</a>。</p>
+<p>这些文件每次整体替换，即使输入法中途崩溃也不会留下写到一半的文件。以前的版本把它们平铺在数据文件夹里，升级后第一次启动时自动挪进上面这些文件夹。挪之前会把学到的、记下的和你导入的文件原样复制一份到 <code>backup-before-0.3.4/</code>（下载的词库、模型和缓存能重新下载，不复制）；换回旧版本时，先完全退出逸码，把这个文件夹里的东西拷回数据文件夹根下就能接着用。确认新版没问题后，这个文件夹可以删掉。</p>
+<p>想让输入习惯从头开始，删掉 <code>learning/</code> 里 <code>user</code> 开头的这些表（<code>user-glossary-*</code> 除外）；生词本在设置的「生词本」页清空。</p>
+<h2 id="_2">搬到另一台电脑</h2>
+<p>「设置 → 高级」的「导入、导出设置」把设置存成一个 <code>.toml</code> 文件，在另一台电脑上导入：</p>
+<ul>
+<li>导出的文件不含自定义短语（在「自定义短语」页另行导入导出）、AI 服务的密钥和悬浮状态条在屏幕上的位置；导入时这几样保留这台电脑原来的。</li>
+<li>导入会整份换掉其余设置，换之前把原来的配置另存为同目录的 <code>config.before-import.toml</code>，导错了可以拷回去。文件里的设置读不通时什么都不改。</li>
+<li>输入习惯、自造词、导入的词库等数据文件不在里面；要一起搬，在两台电脑都完全退出逸码后拷整个数据文件夹（同一版本之间）。</li>
+</ul>
+<h2 id="_3">运行日志</h2>
+<ul>
+<li><strong>macOS</strong>：<code>~/Library/Logs/Yima/</code>，输入法为「yima.log.日期」，设置窗口为「yima-settings.日期.log」。</li>
+<li><strong>Windows</strong>：<code>%LOCALAPPDATA%\Yima\logs</code>，后台程序（「server.日期.log」）、各应用里的输入法部分（「tsf.日期.log」）与设置窗口（「yima-settings.日期.log」）都在这一个文件夹。</li>
+<li><strong>Linux</strong>：<code>~/.local/state/yima/logs</code>（设置了 <code>XDG_STATE_HOME</code> 时在它下面）。</li>
+</ul>
+<p>「设置 → 高级 → 日志文件」的「打开日志目录」直接打开它；「打包到桌面」把日志连同设置（抹去密钥）打成一个 zip，反馈时附上，见 <a href="../help/feedback.html">反馈问题</a>。
+按天分文件，保留 7 天。缺省不记录输入的内容，只记在哪个应用里打字、每段敲了几个键、上屏了几个字这类计数；打开「详细日志」后才逐键记录。</p>
+<p>Windows 后台的启动、受控退出及 Rust panic 位置都写入现有 <code>server.日期.log</code>，不另建日志文件。panic 正文不会写入。外部强制终止或原生异常仍可能来不及留下记录。</p>
+<h2 id="_4">换用自己的本地整句模型</h2>
+<p>本地整句模型含章·通变在 macOS 与 Windows 上从「设置 → 实验功能」下载到下面的目录，Linux 版随包附带。要换用自己训练的模型，把 <code>hanzhang-tongbian-small.ymm</code>（或旧版 <code>hanzhang-tongbian-small.qjm</code>）放进下面的目录，重启输入法后优先使用：</p>
+<ul>
+<li><strong>macOS</strong>：<code>~/Library/Application Support/Yima/downloads/models/hanzhang-tongbian/</code></li>
+<li><strong>Windows</strong>：<code>%LOCALAPPDATA%\Yima\downloads\models\hanzhang-tongbian\</code></li>
+<li>
+<p><strong>Linux</strong>：<code>~/.local/share/yima/downloads/models/hanzhang-tongbian/</code></p>
+</li>
+<li>
+<p>知意三档下载后在同一层的 <code>zhiyi-feather/</code>、<code>zhiyi-flash/</code>、<code>zhiyi-pumpkin/</code>（旧版 <code>zhiyi/</code> 与 Windows 旧版 <code>zhiyi-onnx/</code> 已弃用，升级新版后可删）。含章·知微已下线，<code>hanzhang-zhiwei/</code> 不再读取，可以删掉。</p>
+</li>
+<li>逸码现已随包附带自训中文三元语言模型「含章·章句」（桌面端完整版、安卓端轻量版），开箱即用于整句转换与联想。以前放进 <code>%LOCALAPPDATA%\Yima\downloads\models\zhiyi-ngram\</code> 的知意词库模型（<code>zh.ngram</code>）不再读取，Windows 版启动时会自动删掉这个文件夹。</li>
+<li>直接导出的 <code>model.safetensors</code>、<code>config.json</code>、<code>vocab.json</code> 三个文件也能识别；同一文件夹里有单文件模型时优先用单文件；<code>.ymm</code> 优先于旧版 <code>.qjm</code>。</li>
+</ul>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

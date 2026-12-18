@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Windows 便携版 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>Windows 便携版（Portable）把程序、数据、配置全部放在同一个文件夹里，解压即用，不写系统目录、不需要管理员权限，也不修改注册表。适合不想安装、想放在 U 盘里换电脑用、或没有管理员权限的场景。</p>
+<h2 id="_1">开始使用</h2>
+<ol>
+<li>从 <a href="https://github.com/Peng52050/yima/releases/latest">GitHub Releases</a> 下载名字带 <code>portable</code> 的 zip，解压到一个固定目录（例如 <code>D:\Yima</code>）。</li>
+<li>双击 <code>yima.exe</code> 打开主控中心；首次运行会注册输入法并拉起后台程序。</li>
+<li>按 <code>Win + Space</code> 切到「逸码」，即可打字。</li>
+</ol>
+<p>不需要旧版的 <code>portable</code> 空标记文件：程序检测到同级或父级有 <code>user/</code> 目录即自动进入便携模式；也可用环境变量 <code>YIMA_PORTABLE</code> 指定根目录（仍兼容旧标记文件）。</p>
+<blockquote>
+<p>解压后请放在一个不会被杀毒软件实时扫描的目录，并把整个目录加入杀毒软件白名单——输入法 DLL 会被加载进每个应用进程，个别安全软件会误报。</p>
+</blockquote>
+<h2 id="_2">目录结构</h2>
+<pre><code class="language-text">Yima/
+├── yima.exe           主控中心（图形面板，也可用 --deploy 等命令行参数）
+├── VERSION            版本号
+├── SHA256SUMS         随包组件校验清单
+├── bin/               程序与组件（YimaServer.exe / YimaConfig.exe / yima_tsf.dll）
+├── data/              随包只读数据（词库、内置方案、模型、表情与字集）
+├── user/              你的个人数据与配置（备份、迁移只需复制这个目录）
+└── logs/              运行日志（按天，保留 7 天）
+</code></pre>
+<p>配置与学习数据落在 <code>user\</code>，日志落在 <code>logs\</code>，都不写到 <code>%APPDATA%</code> 或 <code>%LOCALAPPDATA%</code>。随包的 <code>data\</code> 保持只读。</p>
+<h2 id="_3">升级与迁移</h2>
+<ul>
+<li><strong>升级</strong>：下载新版便携包，解压后覆盖 <code>bin\</code> 与 <code>data\</code>，保留 <code>user\</code> 即可得到原来的设置与输入习惯。升级前先完全退出逸码。</li>
+<li><strong>换电脑 / 备份</strong>：把整个 <code>user\</code> 目录复制到新电脑的同名便携目录下即可；<code>user\.env</code> 里是 AI 服务密钥，复制时注意保管。</li>
+<li><strong>校验</strong>：<code>SHA256SUMS</code> 列出随包组件的校验值，可用 <code>yima.exe</code> 的自检功能或系统工具核对。</li>
+</ul>
+<h2 id="_4">和安装版的区别</h2>
+<table>
+<thead>
+<tr>
+<th>方面</th>
+<th>便携版</th>
+<th>安装版</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>安装</td>
+<td>解压即用，无需管理员权限</td>
+<td>安装包，需管理员权限</td>
+</tr>
+<tr>
+<td>数据位置</td>
+<td>程序目录下的 <code>user\</code></td>
+<td><code>%APPDATA%\Yima</code> 与 <code>%LOCALAPPDATA%\Yima</code></td>
+</tr>
+<tr>
+<td>开机自启</td>
+<td>默认不设，需自己在「启动」文件夹加快捷方式</td>
+<td>安装时写入启动项</td>
+</tr>
+<tr>
+<td>注册表</td>
+<td>不写用户数据区</td>
+<td>注册 COM 组件与 TSF 文本服务</td>
+</tr>
+<tr>
+<td>换电脑</td>
+<td>复制整个目录</td>
+<td>需重新安装并导入设置</td>
+</tr>
+</tbody>
+</table>
+<p>功能上两者一致；便携版的自定义方案、外部方案目录挂载等用法见<a href="../advanced/custom-schemes.html">自定义方案</a>。遇到候选窗不显示、打字没反应等问题，先看<a href="../help/faq.html">常见问题</a>。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

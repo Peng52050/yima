@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自定义短语 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>在「设置 → 自定义短语」里，给一段常用文字配一个输入码，敲这个输入码时它排在普通词库候选前面。默认顺序是方案简码、自定义短语、当前方案词库的精确匹配、基础词库。「词库置顶」手动关闭时，方案简码退回普通排序。</p>
+<h2 id="_1">新增与编辑</h2>
+<p>页里每条一行：启用开关（标签为输入码）、权重、内容的第一行、「编辑」；列表上面是「新增…」与「导入、导出」两行。
+超过 50 条时，使用列表上方的「上一页」「下一页」。分页只改变显示，输入匹配和导出仍使用全部短语。</p>
+<p>新增或编辑在弹出的卡片中进行：</p>
+<ul>
+<li><strong>输入码</strong>：1–32 个小写英文字母，如 <code>dz</code>。不能带数字：打字时数字键用来选候选。想给 ⑪ 这类序号配码，就用字母写，如 <code>yqsy</code>；带圈数字、带圈汉字（㊣）也能在 <a href="../input/punctuation.html#符号面板">符号面板</a> 里搜「序号」「带圈汉字」找到。</li>
+<li><strong>权重</strong>：1–999 的整数，新增时是 10。同一个输入码下权重大的排在前面；权重可以相同，相同的按页里的先后。</li>
+<li><strong>内容</strong>：可以多行，可以包含空格、地址、长回复或标点，按原样上屏。输入框按宽度自动折行，内容很长时框最多长到 12 行，再多就跟着光标显示那几行。</li>
+</ul>
+<p>点「保存」生效；<code>Esc</code> 或「取消」放弃修改。编辑时卡片左侧有「删除」，需点两次确认。</p>
+<p>例如给 <code>ee</code> 加两条：<code>：</code> 权重 20，<code>；</code> 权重 10。输入 <code>ee</code> 后按空格得到「：」，按 2 得到「；」。</p>
+<p>候选窗口里，多行的短语显示成一行（换行处画成 <code>↵</code>），很长的只显示开头约 30 个汉字宽、末尾加「…」；上屏的仍是完整内容。</p>
+<h2 id="_2">时间变量</h2>
+<p>内容里可以写时间变量，出候选时换成当时的时间，候选窗口里看到的就是上屏的：</p>
+<table>
+<thead>
+<tr>
+<th>写法</th>
+<th>换成</th>
+<th>例子</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>{year}</code></td>
+<td>年，四位</td>
+<td>2026</td>
+</tr>
+<tr>
+<td><code>{year:02}</code> / <code>{year_yy}</code></td>
+<td>年，两位</td>
+<td>26</td>
+</tr>
+<tr>
+<td><code>{month}</code> <code>{day}</code> <code>{hour}</code></td>
+<td>月、日、时，不补零</td>
+<td>3、8、9</td>
+</tr>
+<tr>
+<td><code>{minute}</code> <code>{second}</code></td>
+<td>分、秒，补到两位</td>
+<td>05、07</td>
+</tr>
+<tr>
+<td><code>{weekday}</code></td>
+<td>星期几，「一」到「日」</td>
+<td>日</td>
+</tr>
+</tbody>
+</table>
+<p>数字变量后面加 <code>:02</code> 补到两位：<code>{year}-{month:02}-{day:02} {hour:02}:{minute}</code> 出「2026-03-08 09:05」，排序、做文件名都整齐；要几位写几（<code>:03</code> 补到三位）。<code>{year:02}</code> 与 <code>{year_yy}</code> 给两位年份（2026 出「26」，2005 出「05」）。</p>
+<p>例如给 <code>jt</code> 配「今天是{year}年{month}月{day}日，星期{weekday}」，敲 <code>jt</code> 得到「今天是2026年3月8日，星期日」；<code>{weekday}</code> 只给一个字，前面写「星期」「周」都行。
+想原样输出花括号就写两个：<code>{{year}}</code> 出 <code>{year}</code>。认不出的写法（如 <code>{abc}</code>）原样保留。macOS 的系统文本替换里写的这些变量也会换。</p>
+<h2 id="_3">导入与导出</h2>
+<p>换电脑或备份时，在「导入、导出」一行点「导出…」，把全部短语（包括关着的）存成一个 <code>.toml</code> 文件；在另一台电脑上点「导入…」选这个文件。</p>
+<p>自定义短语全局使用。可从「词库 → 导入与管理 → 自定义短语」直接跳到本页的导入区；不要选拼音词库或形码词库的导入按钮。只想让固定简码在一个方案里生效，使用「输入 → 方案简码」（目前 Windows 支持）。</p>
+<p>例如把 <code>e.g.</code>、一个真实的 Tab、<code>eg</code> 写成一行 UTF‑8 文本，从本页导入。然后输入小写 <code>eg</code>，选择 <code>e.g.</code> 上屏；如有同码方案简码，它仍默认在前。</p>
+<ul>
+<li>导入的短语接在已有短语后面，权重与开关照文件里的；同一个输入码下内容一样的短语不会重复加，所以同一个文件导入两次也没关系。</li>
+<li>也认 Rime 的 <code>custom_phrase.txt</code> 和常见 <code>.dict.yaml</code> 词典正文。输入码可写分隔的全拼（如 <code>ni hao</code>），会保存为 <code>nihao</code>。每次导入最多 2 MiB、4096 条；权重可以不写，超出 1–999 的按 1 或 999 算。这种文本存不了换行，多行短语请用导出的 <code>.toml</code>。</li>
+<li>配置文件 <code>config.toml</code> 不能在这里导入：设置与短语各自导入导出，设置在「高级」页，见 <a href="../advanced/data-files.html#搬到另一台电脑">搬到另一台电脑</a>。</li>
+<li>文件里写错的条目跳过，导入完在这一行下面说明新加了几条、几条已经有了、几条写错，并举出第一条写错的在第几行、错在哪里。</li>
+</ul>
+<p>导出的文件就是配置文件里 <code>[[custom_phrases]]</code> 的写法，也可以用文本编辑器打开改。</p>
+<h2 id="_4">排列规则</h2>
+<ul>
+<li>一个输入码的短语都排在普通候选前面，普通拼音候选接在后面；你的输入习惯与本地整句模型都不会挪动短语。AI 候选排在短语之后。</li>
+<li>短语多过一页时接着排到下一页，按当前页的序号选择。</li>
+<li>同一个输入码下不能有两条内容一样的短语，冲突时卡片中提示原因并保留草稿。</li>
+<li>0.3 之前设的「位置」会自动换成权重：第 1 位是 10，第 2 位是 9，依此类推，原来的先后不变。</li>
+<li>打字时在候选上右键选「置顶」，也是在这里加一条：权重比这个输入码已有的短语都高（最高 999），见 <a href="habits.html#候选右键菜单">候选右键菜单</a>。</li>
+</ul>
+<p>英文模式里同样生效，但只出内容不含中文的短语：敲全输入码时排在英文词候选前面（<code>dont</code> → <code>don't</code>）；内容为中文的短语（包括在中文模式里右键「置顶」按拼音加的那条）不会出现在英文模式，免得英文模式下按空格上屏中文。开着繁体输出时短语也按原文上屏。
+编辑期间若短语被另一个设置窗口改过，保存时会提示并保留草稿，不覆盖。</p>
+<h2 id="macos">系统的文本替换（macOS）</h2>
+<p>「也用系统的文本替换」（缺省开启）打开后，系统设置「键盘 → 文本替换」中的条目在打拼音时同样可用：
+输入码敲全后短语排在候选前面（权重按 10 算，同权重时本页的短语在前），<code>Space</code> 或数字键上屏。
+只有输入码全为小写英文字母的条目可用；系统设置中新增或修改的条目在下次切换到逸码时生效。它们不在本页列出，修改需到系统设置。
+打某个码时第一位总冒出一个不认识的短语、右键菜单里又没有「删除」，多半是系统文本替换里早年加过的一条，去系统设置里删掉或关掉这个开关即可。</p>
+<p>Android 的常用语另在剪贴板面板里，见 <a href="../platforms/android-tools.html#剪贴板与常用语">Android：工具与 AI</a>。</p>
+<p>纯汉字短语可以留空输入码，保存时按字表的常用读音生成全拼码。遇到多音字或生僻字，可填写你想用的输入码。自动生成后也可以手动改码。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

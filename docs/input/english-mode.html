@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>中英文 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<h2 id="_1">进入英文模式</h2>
+<ul>
+<li><strong>macOS</strong>：<code>Caps Lock</code> 亮起为英文模式，熄灭回到中文。
+  想让 <code>Caps Lock</code> 像系统拼音那样在逸码与「ABC」之间切换输入法，在「系统设置 → 键盘 → 文本输入 → 编辑」里打开用 Caps Lock 切换「ABC」的选项：
+  轻按 <code>Caps Lock</code> 切换输入法，按住仍是大写锁定；这时逸码自己的英文模式就用不到了。
+  也可以在「设置 → 输入法切换」的「切换键」里勾上「单击 Shift」：此后点一下 <code>Shift</code>（按下即松开、不与其他键组合）在中 / 英之间切换，
+  按住 <code>Shift</code> 超过 0.3 秒再松开不算单击（按住 Shift 拖选文字时不会切走）。打字时误触 Shift 的话不用勾；勾上后 <code>Caps Lock</code> 退化成只管大小写，亮着直接输出大写英文。
+  切换的那一刻屏幕右上角会闪一个「中」/「英」提示（勾了单击 Shift 后，<code>Caps Lock</code> 切大小写也会闪「大写」/「小写」）。
+  在「设置 → 输入法切换」里关掉「英文模式」后固定中文，<code>Caps Lock</code> 只管大小写。
+  <strong>正在输入拼音时点 Shift</strong>：已经敲的拼音按原样当英文上屏（<code>nihao</code> → <code>nihao</code>），再进入英文模式 —— 不用先回车再切。</li>
+<li><strong>Windows</strong>：单击 <code>Shift</code>（按下即松开，不与其他键组合）在中 / 英之间切换，任务栏右下同步显示「中」或「英」，Caps Lock 亮着时显示「A」。
+  点击任务栏的「中 / 英」图标同样可以切换。
+  <code>Caps Lock</code> 在 Windows 上只控制大小写：亮起时无论中英模式均直接输出大写字母（与微软拼音一致）。</li>
+<li><strong>Linux</strong>：单击 <code>Shift</code> 在中 / 英之间切换，切换时 Fcitx5 会弹出「中」或「英」提示（约一秒后自动消失），按住 <code>Shift</code> 打字母不会切换。<code>Caps Lock</code> 亮着时直接输出大写字母。
+  这条提示与切输入法时的气泡共用 Fcitx5 的「切换输入法时显示输入法信息」设置，关掉它就不再弹出。</li>
+</ul>
+<p>中英模式在 Windows 上缺省<strong>所有应用共用一份</strong>：在一个应用里切到英文，切到别的应用、新打开的应用也是英文。Linux 上<strong>每个窗口各记一份</strong>，新打开的窗口从中文开始。</p>
+<h2 id="_2">改掉或关掉中 / 英切换</h2>
+<p>打字时误触 <code>Shift</code> 会切到英文、打断输入。Windows 与 Linux 可以在「设置 → 输入法切换」的「切换键」里调整，勾上哪个就能用哪个，可以多选：</p>
+<table>
+<thead>
+<tr>
+<th>选项</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>单击 Shift</td>
+<td>缺省勾上，与微软拼音一致</td>
+</tr>
+<tr>
+<td>单击 Ctrl</td>
+<td>不容易误触；Ctrl 在其他组合键里的作用不受影响</td>
+</tr>
+<tr>
+<td>Ctrl + Alt + Space</td>
+<td>组合键，最不容易误触</td>
+</tr>
+<tr>
+<td>Ctrl + Space（系统，仅 Windows）</td>
+<td>Windows 自带的「输入法 / 非输入法切换」，缺省开启；改的是 Windows 的系统设置，也会影响微软拼音等简体中文输入法</td>
+</tr>
+</tbody>
+</table>
+<p>改完立刻生效。一个都不勾时键盘不再切中英：Windows 上只能用任务栏或悬浮状态条上的「中」「英」按钮；Linux 上单击 <code>Shift</code> 原样交给应用。</p>
+<p>Windows 上装了英文键盘或别的输入法时，系统可能改用 <code>Ctrl + Space</code> 切到别的输入法，这由系统决定；不想要这条系统热键，到 Windows「设置 → 时间和语言 → 输入 → 高级键盘设置 → 输入语言热键」把它改成「未分配」。</p>
+<p>Linux 上 Fcitx5 缺省把<strong>左</strong> <code>Shift</code> 设为「临时在当前和第一个输入法之间切换」，它比逸码先拿到按键：单击左 <code>Shift</code> 会直接切到英文键盘，不受逸码的切换键设置影响。
+想让左 <code>Shift</code> 只归逸码管，到 Fcitx5 配置的「全局选项 → 快捷键」把这一项清空。</p>
+<p>习惯中英文用两个不同的输入法时，可以关掉「设置 → 输入法切换」第一行的<strong>英文模式</strong>：逸码固定为中文，切换键与状态栏按钮都不再切到英文，
+需要英文时 macOS 用系统的输入法切换键、Windows 用 <code>Win + Space</code>、Linux 用 Fcitx 的切换热键切到别的输入法。</p>
+<h2 id="_3">默认模式与按应用记忆</h2>
+<p>「设置 → 输入法切换」的「英文」一组里有两项：</p>
+<ul>
+<li><strong>默认英文模式</strong>（macOS 勾选「单击 Shift」时、Windows、Linux）：macOS 与 Windows 上逸码启动时从英文开始；Linux 上新打开的应用和窗口从英文开始。关掉时从中文开始。</li>
+<li><strong>按应用记住中英模式</strong>（macOS 勾选「单击 Shift」时、Windows）：切回应用时恢复它上次的状态。没有记录的应用使用上面的默认模式，同一应用的多个窗口共用状态。</li>
+</ul>
+<p>例如两项都打开，新应用从英文开始，在记事本切到中文不会影响浏览器的英文状态。
+记住的状态在本次逸码运行期间保留，关闭再打开应用仍能恢复；重启逸码后重新使用默认模式。
+更改这两项或开关「英文模式」会清掉已记住的状态。关掉「英文模式」时始终是中文，默认英文不生效。</p>
+<p>macOS 上这两项要先在「切换键」里勾上「单击 Shift」才能用，没勾时设置里是灰的。没勾时中 / 英跟着系统的 <code>Caps Lock</code> 走，逸码没法替系统切换 <code>Caps Lock</code>，所以既不能从英文开始，也不能按应用恢复。</p>
+<h2 id="_4">英文模式下打字</h2>
+<p>英文模式下输入字母时，候选窗口给出英文词的补全与拼写纠正：<code>recieve</code> → receive，<code>seperate</code> → separate。
+字母缺省小写，按住 <code>Shift</code> 输出大写。</p>
+<ul>
+<li>选词与中文模式一致：<code>Space</code> 选高亮候选（词上屏后空格照常输入），数字键选当前页第 N 个（没有第 N 个时数字接进单词，如 <code>foo1</code>），翻页键翻页，<code>↑</code> / <code>↓</code> 移动高亮，<code>Tab</code> 同样选高亮项。</li>
+<li><strong><code>Enter</code> 与标点将所敲字母原样上屏</strong>：<code>kubectl</code> 这类词表中没有的词按 <code>Enter</code> 即可原样输出；没有候选时 <code>Space</code> 也原样上屏。</li>
+<li>带数字的词（<code>mp3</code>、<code>utf8</code>）先按 <code>Enter</code> 输出字母再敲数字；没有候选时数字直接接在字母后。</li>
+<li>标点在 macOS 上一律半角；Windows 与 Linux 缺省半角，可改为全角，见 <a href="punctuation.html">标点、符号与表情</a>。</li>
+</ul>
+<h3 id="_5">英文候选旁的音标</h3>
+<p>打开「设置 → 候选」的「英文候选显示音标」（或配置里 <code>show_english_pronunciation = true</code>）后，
+英文候选旁会显示美式音标：<code>cargo /ˈkɑrˌɡoʊ/</code>。缺省关闭。</p>
+<ul>
+<li><strong>中文候选的英文译文也会显示</strong>：打 <code>nihao</code> 时 <code>你好</code> 的译文是 <code>int. hello /həˈloʊ/</code>。</li>
+<li>音标用浅色显示，与译文区分开。</li>
+<li>只注<strong>单个英文词</strong>：译文是短语（<code>as if</code>、<code>really want</code>）或句子时不注——音标表按单词收，
+  整句查不到，硬注还容易在半截上乱标。日语译文照旧按汉字段注假名。</li>
+<li>词库里查不到音标时不显示（如 <code>abacuses</code> 这类只有词形变化才出现的派生词），候选本身照常出现。</li>
+<li>数据来自 CMU 发音词典，只收美式发音；一个词有多个读音时只显示最常见的那一个。</li>
+</ul>
+<p>按 <code>Enter</code> 原样上屏过的英文词（如 <code>gist</code>、<code>python</code>）会记住，下次输入时排在首位。选过的英文候选同样记住。</p>
+<p><a href="../personalize/phrases.html">自定义短语</a>在英文模式里同样生效：敲全输入码时短语排在英文词候选前面，例如给 <code>dont</code> 配上 <code>don't</code>，英文模式下按空格上屏的就是 <code>don't</code>。内容为中文的短语不在英文模式出现（包括右键「置顶」按拼音加的那条）。</p>
+<h3 id="_6">哪些应用里给候选</h3>
+<ul>
+<li>缺省只在浏览器、聊天和文档类应用中给英文候选，例如 Safari、Chrome、Edge、Firefox、微信、QQ、企业微信、钉钉、飞书、Word、WPS、记事本、备忘录、Obsidian。
+  其他应用中英文模式不出候选，字母原样交给应用：终端与代码编辑器里不会遮挡应用自身的补全或占用 <code>Tab</code> 键，
+  Photoshop、Illustrator、Blender 这类软件的单键快捷键（如 Photoshop 的 <code>W</code> <code>H</code> <code>V</code>）也能直接使用。</li>
+<li>「设置 → 输入法切换」的「只在写字的应用里给」控制这份名单，取消勾选即处处都给。增减具体应用见 <a href="../advanced/config-file.html">直接编辑配置文件</a>。</li>
+<li>关闭「英文模式也给候选」后英文模式完全不出候选，与没有使用输入法时一样。</li>
+</ul>
+<h2 id="_7">在中文模式里打英文</h2>
+<p>中文模式下无需切换：</p>
+<ul>
+<li>整段输入为英文词时直接给出英文候选。拼音不成立时（<code>hello</code>）英文排第一，拼音成立时（<code>china</code>）英文排第二。
+  打开「设置 → 候选」的「中文排在英文词前面」后英文固定排第二（<code>hello</code> 先 荷兰咯 再 hello），<code>Space</code> 上屏的仍是中文，按 <code>2</code> 选英文；没有中文候选时（<code>github</code>）英文仍排第一。
+  专有名词按正确大小写上屏：<code>windows</code> → <strong>Windows</strong>，<code>github</code> → <strong>GitHub</strong>，<code>python</code> → <strong>Python</strong>。
+  连续选两个英文词时中间会自动补一个空格（如先后选 <code>very</code>、<code>busy</code> 得 <code>very busy</code>，不依赖「中西文自动空格」开关）；前面是直接敲出的 <code>.</code>、数字或大写字母时不补，避免打断 <code>github.com</code>、<code>3px</code> 这类写法。</li>
+<li>拼音不成立且不少于 3 个字母时补全英文：<code>compa</code> → company / companies / compared。
+  英文候选最多几条、从第几位排可在「设置 → 候选」调：数量 1–4（缺省 4，1 只留最靠前的一条）；「英文词从第几位排」只在有中文候选时生效，英文词不会排到这一位前面（缺省第 1 位，即不限）。</li>
+<li><code>key</code>、<code>id</code> 这类既像英文词又可读成拼音的输入，若常选中文词，中文词排在前面，英文词退后。</li>
+<li>双拼下末尾还差一个键、且这串键正好拼出词库里的整词时（拼音加加 <code>veg</code> → zhe g… → 这个），按中文读法给候选：
+  这个排在英文词 <code>veg</code> 前面，<code>Space</code> 不会再把整串当英文上屏；落单键拼不出整词（<code>cat</code>）时英文仍排第一。</li>
+<li>一句拼音（全拼与双拼均支持）末尾或开头接一个英文词时，整句直接包含该词：</li>
+<li><strong>句末英文</strong>：<code>woxiangxuehaorust</code> → 我想学好rust，<code>wodeid</code> → 我的ID，<code>yongwindows</code> → 用Windows，小鹤双拼 <code>woderust</code> → 我的rust。</li>
+<li><strong>句首英文</strong>：<code>firefoxliulanqi</code> → Firefox浏览器，<code>wifimima</code> → WiFi密码，<code>githubzhanghao</code>（小鹤 <code>githubvhhc</code>）→ GitHub账号；候选中同时附带英文词本身，单选英文词时仅消耗英文部分，后续拼音留在组句中继续选择。开头的英文词本身也能读成拼音时（<code>changju</code> 的 chang、<code>sizeyunsuan</code> 的 size）按拼音处理，不拆。</li>
+<li>该英文词需在词表中（在英文模式输入过的也算）。<code>database</code> 这类也可读作拼音的输入，按两种读法的通顺程度排序；<code>fan</code>、<code>to</code> 按拼音处理；双拼下能完整解成双拼的（小鹤 <code>make</code> 即 ma ke）也按拼音处理，不作英文拆分。位于句中的英文词（如 <code>wozaidebugzhege</code>）暂不支持，可先上屏前段中文再输入英文词。</li>
+<li><strong>字母加汉字的词</strong>直接按「字母 + 拼音」打：<code>cpan</code> → C盘，<code>bzhan</code> → B站，<code>txu</code> → T恤，<code>agu</code> → A股，<code>xguang</code> → X光。
+  U盘 因 <code>u</code> 是问字的前缀，打 <code>youpan</code>（与 优盘 同音，U盘 排前）。它们也能进整句：<code>wozaibzhan</code> → 我在B站。</li>
+<li>不想在中文模式里看到英文词，关闭「设置 → 候选」的「打拼音时也给英文词」，英文模式不受影响。
+  关闭后英文词也不再作为句末的尾巴参与整句（<code>nanine</code> 不再出「那nine」）。</li>
+</ul>
+<p>打拼音时按 <code>Shift + 字母</code> 缺省是临时打英文：拼音先上屏，这个大写字母原样输出。
+「设置 → 输入法切换」的「Shift + 字母」改成「进组句」后，大写字母按小写参与拼音，<code>Cpan</code> 与 <code>cpan</code> 一样能出「C盘」。</p>
+<p>敲 <code>-</code> <code>/</code> <code>@</code> 这类符号会进入英文直输，可以直接打出 <code>no-way</code> 这类带符号的串，见 <a href="punctuation.html#打拼音时敲标点">标点、符号与表情</a>。</p>
+<h2 id="_8">中西文自动空格</h2>
+<p>macOS 与 Windows 可打开「设置 → 输入法切换 → 中文与英文、数字之间自动加空格」（缺省关）。打开后，汉字与半角字母、数字相邻处自动补一个空格：
+「用Go写了30行」上屏为「用 Go 写了 30 行」。标点与已有空格两侧不补，自定义短语与日期、算式这类候选按原文上屏；
+光标移到了别处，或应用不提供光标前的文字时，无法判断上文，不补空格。Linux 暂不支持。</p>
+<h2 id="windows">悬浮状态条（Windows）</h2>
+<p>任务栏的「中 / 英」不易察觉时，可另开一条桌面上的悬浮状态条：「设置 → 输入法切换」打开「悬浮状态条」。它有四格：</p>
+<table>
+<thead>
+<tr>
+<th>格</th>
+<th>显示</th>
+<th>点击</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>中</code> / <code>注</code> / <code>英</code></td>
+<td>当前模式（大千注音显示「注」；双拼、五笔显示为「中 · 小鹤双拼」这样）</td>
+<td>切换中 / 英；关掉「英文模式」后固定「中」</td>
+</tr>
+<tr>
+<td><code>，。</code> / <code>,.</code></td>
+<td>当前模式下标点是全角还是半角，中英各记一份</td>
+<td>切换当前模式的全角 / 半角</td>
+</tr>
+<tr>
+<td><code>符</code></td>
+<td></td>
+<td>打开<a href="punctuation.html#符号面板">符号面板</a></td>
+</tr>
+<tr>
+<td>⚙</td>
+<td></td>
+<td>打开设置</td>
+</tr>
+</tbody>
+</table>
+<p>按住拖动可移到屏幕任意位置，到任务栏和屏幕边会停住、正好贴着，位置会被记住；外观随系统的深浅色。大小在「状态条大小」里调（60%–150%），不跟候选字号走。
+它只在当前输入法为逸码时显示：切到其他输入法或系统的英语键盘时收起，前台换成不用逸码的窗口（比如用逸码的应用关掉了）也会收起，切回后再次出现。
+前台是全屏应用（游戏、全屏视频、演示）时自动收起，退出全屏后回来。也可以在任务栏「中 / 英」图标的右键菜单里随时显示或隐藏它。
+它每次显示时都会被移回屏幕可见范围内。状态条也可以随主题换样子，见 <a href="../advanced/custom-themes.html#悬浮状态条（Windows）">自制主题</a>。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

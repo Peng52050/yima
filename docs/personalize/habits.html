@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>输入习惯 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>逸码会记住你的输入习惯，让常用的词排得更靠前。全部记在本机，不上传。</p>
+<h2 id="_1">记住什么</h2>
+<ul>
+<li>你选过的词，以及同一段拼音下你选的是哪个；用全拼选过的词，打它的简拼时也算选过（<code>shishan</code> 选过「屎山」，<code>ss</code> 也排它在前）。</li>
+<li>连续输入的词与词之间的搭配，整句据此调整。</li>
+<li>只打一个音节时，前一页的单字还会看光标前的词：打完「我」再打 <code>ba</code> 先出「把」，打完「好」先出「吧」；同一个音节下连着三次没要首选、挑了同一个字，下次它就排第一。开着知意时由知意按前文挑。</li>
+<li>自己造的词：一段拼音分几次选完（<code>shishan</code> 先选 屎 再选 山），合起来不在词库里时立刻记为一个词，下次打 <code>shishan</code> 或简拼 <code>ss</code> 它都排第一；整句也一样（20 个字以内）：<code>xiaomingqulexuexiao</code> 逐字选出「晓铭去了学校」后，下次打同样的全拼或整句简拼 <code>xmqlxx</code> 都直接出这句。一次就选中的整句，由几个词拼成（每个都不是单字）、6 个字以内、不在词库里的也记为一个词：全拼打 <code>jiaoyizhongxin</code> 选了「交易中心」，下次打 <code>jyzx</code> 它排第一；选错了马上删掉重打、改选别的，这个词也不会留下。分开两次输入、前后接着选出的两个词，选过几次后也会记为一个词。</li>
+<li>选过的 AI 候选（按你敲的读音记）。</li>
+<li>原样上屏过的英文词。</li>
+<li>被接受的拼写纠正，见 <a href="../input/sentence.html#记住习惯性错误">整句、简拼与纠错</a>。</li>
+</ul>
+<p>选错后删掉重打，那次选择不会被记住，见 <a href="../getting-started/first-input.html#选错了词">选错了词</a>。</p>
+<h2 id="_2">慢慢淡忘</h2>
+<p>选择次数会随时间自然冷却：一个词 90 天不打，次数约减半，排序时旧词让位给新词，候选始终跟着你现在的习惯走。
+冷却只影响排序，记录本身一直在。</p>
+<h2 id="_3">候选右键菜单</h2>
+<p>输入拼音时在候选上点右键（macOS 也可按住 <code>⌃</code> 点按），菜单里按情况有这几项，只对当前这段输入生效：</p>
+<ul>
+<li><strong>修改译文…</strong>：在系统输入框里修改候选旁的学习语言译文。保存到个人释义表后立即生效，并优先于随包释义显示。</li>
+<li><strong>模型重新生成译文</strong>：云服务按当前学习语言重新翻译这个候选，并把结果保存到个人释义表。只有云服务和学习语言都启用时才显示；私密输入不会发出请求。</li>
+<li><strong>置顶</strong>：以后打同样的字母，这个词排第一。做法是在「自定义短语」里加一条权重最高的短语，可以在那里看到、改权重或删掉，见 <a href="phrases.html">自定义短语</a>。只认完全相同的字母，简拼、全拼各算各的。</li>
+<li><strong>取消置顶</strong>：删掉这条自定义短语。</li>
+<li><strong>降权</strong>：这个词往后挪一位，可以连点几次。词库里的词也能降。</li>
+<li><strong>取消降权</strong>：回到原来的位置。</li>
+<li><strong>只上屏第一个字 / 第二个字 / 最后一个字</strong>：打一个词却只想要里面某一个字（<code>jiaoyizhongxin</code> 只打「易」）。上屏的是那个字，拼音按前缀消耗到它所在的音节，剩下的拼音留在组句里接着选。两个字以上的候选才有这一项；两个字的候选只给「第一个字」，那时它就是最后一个字。</li>
+<li><strong>删除</strong>：自己造的词、选过的 AI 候选整个删除；词库里的词不删除，但清除对它的全部记录，恢复原来的排序。整句也能删：清掉对这句的选择记录，6 个字以内的整句连它里面词和词的搭配一起清掉，下次不再排到前面。</li>
+</ul>
+<p>做完拼音行旁短暂显示结果（如「已删除用户词「…」」），输入下一个键即消失。菜单开着时按 <code>Esc</code> 只关菜单。
+Windows 与 macOS 支持；Linux 暂不支持。</p>
+<h2 id="_4">关闭学习与从头开始</h2>
+<ul>
+<li>「设置 → 候选」关闭「学习输入习惯」后不再记新的，已记住的照样参与排序。</li>
+<li>在密码框与应用标为私密的输入框里打字，一律不记。</li>
+<li>想从头开始，删掉数据文件夹里的输入习惯文件，见 <a href="../advanced/data-files.html#数据文件">数据文件与日志</a>；Android 在逸码应用里可一键清空，见 <a href="../platforms/android-settings.html#导出与清空">Android：生词本与设置</a>。</li>
+</ul>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

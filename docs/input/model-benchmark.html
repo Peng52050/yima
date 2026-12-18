@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>本地模型评测方法 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>首页与「<a href="sentence.html#怎么选：知意-vs-含章·通变">整句、简拼与纠错</a>」中列出的五档模型实测数据，全部来自逸码统一的离线评测流程。本文说明这些数字是怎么测出来的，方便你判断参考价值，也欢迎对照复现。</p>
+<h2 id="_1">一、语料原则：时间盲测与零污染</h2>
+<p>输入法模型如果拿训练集或词库里出现过的老语料去测，分数很容易虚高。逸码的评测集遵守三条硬原则：</p>
+<ul>
+<li><strong>晚于训练截止时间</strong>：本轮 5,000 句全部采自 2026 年 11 月底至 12 月初的公开新鲜文本，发布时间晚于全部参测模型的训练截止日期，避免数据污染。</li>
+<li><strong>绝不反向调参</strong>：评测语料只用来出分，不回流到模型训练、词库增删或权重调优中。</li>
+<li><strong>不手工挑题</strong>：清洗完成后按固定随机种子机械抽样，不删难句，也不专门挑某款模型擅长的例句。</li>
+</ul>
+<blockquote>
+<p>为尊重公开社区内容版权，原始评论与帖子文本不随开源仓库分发；本文公开完整的清洗规则、拼音转换与测量口径。</p>
+</blockquote>
+<h2 id="_2">二、采集下来的句子怎么处理</h2>
+<p>公开网络上的评论与问答夹杂大量链接、表情代码、繁简混用与非中文字符，不能直接喂给输入法。每条原始文本会依次经过下面几步：</p>
+<ol>
+<li><strong>去噪与过滤</strong>：剔除网址、<code>@</code> 提及、话题标签、方括号表情代码、连续重复刷屏与低质广告文本；依据 Unicode <code>Unihan_Variants.txt</code> 严格过滤繁体专用字以及日韩假名/谚文，避免字形差异干扰拼音比对。</li>
+<li><strong>自然切句</strong>：按中文常见标点（逗号、句号、问号、感叹号、分号、换行等）切分，保留 <strong>4 至 20 字</strong>的完整简体中文短句。</li>
+<li><strong>保留真实前文</strong>：如果同一条评论或帖子在目标句之前还有文本，就截取目标句前<strong>最多 64 字</strong>作为<strong>光标前文</strong>，模拟连续打字时模型能看到的上下文（5,000 句中 70.8% 带有真实前文）；同时生成一份完全去掉前文的对照组，用来单独衡量无前文时的冷启动表现。</li>
+<li><strong>中立拼音标注</strong>：使用第三方拼音库配合客观的「了 / 地」多音字语法规则，把每个目标句统一转为标准普通话全拼，并校验所有音节合法；小鹤双拼评测使用完全相同的 5,000 句，按小鹤双拼键位映射转为按键串。</li>
+</ol>
+<h2 id="_3">三、如何保证五档同台公平</h2>
+<ul>
+<li><strong>同一套引擎与词库</strong>：五档评测使用同一提交编译的 release 版命令行工具与完全相同的词库文件，唯一变量是所启用的模型档位。</li>
+<li><strong>空白中性配置</strong>：不加载个人配置，关闭个人学习与历史记忆，每条句子之间重置上下文状态，防止「越测越熟」或上一条的语境串到下一条。</li>
+<li><strong>全本地纯 CPU 推理</strong>：不调用任何云端接口，也不依赖独立显卡或 NPU，与桌面端日常开启模型后的真实运行方式一致。</li>
+</ul>
+<h2 id="_4">四、准确率口径与统计检验</h2>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>首选率（Top-1）</strong></td>
+<td>目标句排在候选第 1 位的比例——敲一下 <code>Space</code> 就能直接上屏。</td>
+</tr>
+<tr>
+<td><strong>前三率（Top-3）</strong></td>
+<td>目标句排在候选前 3 位的比例——无需翻页，扫一眼按数字键或 <code>;</code>/<code>'</code> 即可选中。</td>
+</tr>
+<tr>
+<td><strong>字准确率</strong></td>
+<td>首选候选与目标句按编辑距离计算的字级一致率均值，衡量未命中首选时平均还要改几个字。</td>
+</tr>
+</tbody>
+</table>
+<p>为了确认档位之间的差距不是抽样运气，所有 5,000 句结果都会做两项统计核验：</p>
+<ul>
+<li><strong>Bootstrap 95% 置信区间</strong>（1,000 轮重采样）：5,000 句规模下单点误差控制在约 ±1.2% 以内。</li>
+<li><strong>配对 McNemar 检验</strong>：在全拼与小鹤双拼上，五档相邻档位之间的首选率差异均达到统计显著（<code>p ≤ 0.0001</code>）。</li>
+</ul>
+<h2 id="_5">五、交互耗时与净增内存怎么测</h2>
+<p>输入法最怕「跑分好看、打字掉帧」。单次把整句一次性送进模型冷算，既会掩盖逐键输入时 KV-cache 与前缀缓存的真实加速，也测不出连续打字时的尾延迟。因此逸码采用<strong>真实逐键回放</strong>测量速度与内存：</p>
+<ol>
+<li><strong>分层抽样与预热</strong>：从 5,000 句中按句长分层抽取 <strong>300 句</strong>（共 7,996 次按键）。单进程串行逐键回放全拼按键序列（不注入额外前文），避免多进程并行抢占 CPU 核导致尾延迟失真；前 <strong>10 句</strong>作为预热剔除，正式统计后 <strong>290 句（7,729 次真实按键）</strong>。</li>
+<li><strong>端到端每键耗时</strong>：每次按键计入「拼音切分 + 词图查询 + 排序 + 异步神经模型返回完成 + 候选标注」的完整墙钟时间，汇报<strong>中位耗时（P50）</strong>与<strong>95 分位尾延迟（P95）</strong>，并在图表中标出 <strong>16.7 ms（60 Hz 一帧）</strong> 与 <strong>30 ms 感知线</strong>作为体感参考。</li>
+<li><strong>模型加载耗时</strong>：单独记录进程启动加载该模型所需的时间，对应切换模型或首次启用的等待感。</li>
+<li><strong>净增内存（ΔRSS）</strong>：记录单进程跑完整组逐键回放期间的峰值常驻内存（macOS 取 <code>/usr/bin/time -l</code> 的 <code>maximum resident set size</code>，Windows 取 Win32 <code>PeakWorkingSetSize</code>），再<strong>减去内置含章·章句基线的峰值内存</strong>，剥离词库与基础引擎占用，只反映开启该模型额外增加的内存开销。</li>
+</ol>
+<p>本轮速度与内存数据实测于两台机器（纯 CPU 推理）：</p>
+<ul>
+<li><strong>macOS</strong>：Apple M5 Pro</li>
+<li><strong>Windows</strong>：AMD Ryzen AI 9 H 465</li>
+</ul>
+<h2 id="_6">六、局限与说明</h2>
+<ul>
+<li><strong>耗时随硬件波动</strong>：不同代际芯片、供电模式与后台负载都会明显影响每键毫秒数，官网两组数据仅作为 Apple Silicon 与现代 x86 笔记本的参考坐标；如果开启模型后觉得偏慢或发热，可切换到更轻的档位或在知意设置中调低「性能模式」。</li>
+<li><strong>为什么暂不拆分子领域榜单</strong>：本轮 5,000 句覆盖日常社交、科技、问答、医疗、法律、财经等公开场景，但各来源自然产出量差异较大，部分细分桶样本偏少，直接画分域榜容易受小样本噪音干扰，因此对外只汇报统计稳健的 5,000 句整体成绩。后续版本计划补充各领域均衡的更大规模评测集。</li>
+<li><strong>仅适用拼音与双拼</strong>：纯五笔等形码方案直接按编码查词，不经过整句神经重排，因此不纳入本评测对比。</li>
+<li><strong>合作致谢</strong>：知意三档模型（轻量 / 均衡 / 高精）由合作伙伴<a href="https://github.com/dd1000001000/zhiyi_ime">知意输入法</a>训练并授权逸码分发；含章·章句与含章·通变由逸码自主训练。</li>
+</ul>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

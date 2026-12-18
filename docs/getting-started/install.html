@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>安装 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>macOS 与 Windows 版是测试版，从<a href="https://github.com/Peng52050/yima/download">下载页</a>取得安装包。
+Linux 版需在终端中安装，见 <a href="../platforms/linux.html">Linux</a>；Android 版下载 APK 安装，见 <a href="../platforms/android.html">Android</a>。</p>
+<p>官方发布渠道目前只有官网下载页、<a href="https://github.com/Peng52050/yima/releases">GitHub Releases</a>，以及每版更新日志里给出的夸克网盘链接，其他地方的「逸码」都不是官方发布的；逸码目前没有上架任何包管理器。</p>
+<h2 id="macos">macOS</h2>
+<p><strong>系统要求</strong>：macOS 13 或更新。Apple Silicon 与 Intel 各有一个安装包；不确定机型时，点左上角  → 「关于本机」，查看「芯片」一行。</p>
+<ol>
+<li>下载名字带 <code>arm64</code> 的安装包（Apple Silicon）或带 <code>x86_64</code> 的安装包（Intel），双击安装，需要输入管理员密码。</li>
+<li>测试版尚无 Apple 开发者签名，首次打开会被系统拦截：到「系统设置 → 隐私与安全性」，在底部点「仍要打开」，再安装一次。</li>
+<li>安装完成后，输入法菜单中出现「逸码」。</li>
+</ol>
+<p>若未出现，先注销后重新登录（系统在登录时才刷新输入法列表）；仍未出现，再到「系统设置 → 键盘 → 输入法 → 编辑 → +」，在「简体中文」下添加「逸码」。</p>
+<p>安装后：</p>
+<ul>
+<li>菜单栏右上出现「中 / 英」状态项，点击可打开输入法菜单与设置。</li>
+<li>首次使用先到「设置 → 候选」的「译文」选择学习语言，候选旁的译词即为该语言，见 <a href="../learning/translation.html">候选旁的译词</a>。</li>
+</ul>
+<h3 id="app">直接替换 app 后行为不对：重新添加一次</h3>
+<p>不用安装包、直接替换逸码的 app 之后，系统可能还在用旧的登记：逸码能选中，行为却跟新版对不上。这时：</p>
+<ol>
+<li>「系统设置 → 键盘 → 输入法 → 编辑」里移除逸码；</li>
+<li>注销并重新登录；</li>
+<li>重新添加逸码。</li>
+</ol>
+<p>用安装包安装不用这样做，每次安装都会重新登记。</p>
+<h2 id="windows">Windows</h2>
+<p><strong>系统要求</strong>：64 位 Windows 10（1809 或更新）或 Windows 11。安装包已带齐所需组件，不必另装。</p>
+<ol>
+<li>下载名字以 <code>setup.exe</code> 结尾的安装包，双击安装，需要管理员权限。
+   安装位置建议保持默认（<code>C:\Program Files\Yima</code>）：开始菜单、任务栏搜索框里的候选窗口由输入法进程自己画，装在别处也能显示；但悬浮状态条、候选窗右键菜单仍由后台程序画，装在默认位置时更不容易被系统界面压住。</li>
+<li>测试版尚无正式的代码签名，SmartScreen 会拦截：点「更多信息 → 仍要运行」。</li>
+<li>安装完成后，逸码出现在输入法列表中（任务栏右下的「中 / 英」或「拼」处，或按 <code>Win + Space</code> 切换），位于「中文(简体)」之下。</li>
+</ol>
+<p>安装后：</p>
+<ul>
+<li>任务栏右下显示当前为「中」或「英」；桌面上可另开一条悬浮状态条，见 <a href="../input/english-mode.html#悬浮状态条（Windows）">中英文</a>。</li>
+<li>设置在开始菜单的「逸码设置」，或悬浮状态条上的 ⚙。</li>
+<li>首次使用先到「设置 → 候选」的「译文」选择学习语言。</li>
+</ul>
+<p>若某个程序中无法切换到逸码，注销后重新登录，或重启该程序。</p>
+<p><strong>已知问题</strong>：测试版没有正式的代码签名。在开始菜单、任务栏搜索框里，候选窗口改由输入法进程自己画，能正常显示；但符号面板、候选窗右键菜单这类由后台程序画的浮窗，在这些系统界面里仍可能被压住。输入与上屏不受影响。</p>
+<h2 id="_1">升级</h2>
+<p>直接安装新版安装包，学习数据与设置均保留。</p>
+<p>Windows 上，<strong>升级前已经打开的程序要重新打开才会用上新版</strong>：在其中切走输入法再切回没有用；资源管理器重启后，任务栏搜索框才用上新版。
+只改设置不受此影响，改完一秒内生效。</p>
+<p>卸载见 <a href="../help/uninstall.html">卸载</a>。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>逸码文档 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<h1 id="_1">用户文档（官网「文档」页的内容源）</h1>
+<p>这个目录里的 Markdown 是给<strong>用户</strong>看的，官网（<code>yima-web</code>）构建时拉取整个目录，按目录结构渲染成文档页。
+这里是中文（简体）原文，其他语言的译本在 <a href="i18n/">i18n/</a>；某页没有译本时官网显示替补版本，见 <a href="i18n/README.html">i18n/README.md</a>。
+<code>docs/</code> 下其他目录是给开发者看的工程文档，不渲染。</p>
+<p>这个 README 是维护约定，不渲染。</p>
+<h2 id="_2">结构</h2>
+<pre><code class="language-text">docs/user/
+├── index.md              # 文档首页：是什么、从哪开始、各平台现状
+├── getting-started/      # 开始使用：安装（macOS、Windows）、第一次输入、按键速查（只放表）、设置窗口总览
+├── input/                # 打字：整句与纠错、中英文、标点符号表情、日期算式、拼音方案与模糊音、五笔、辅码、繁体
+├── learning/             # 学语言：候选旁的译词、生词本、统计
+├── personalize/          # 个性化：外观与主题、改按键、自定义短语、词库、输入习惯
+├── cloud/                # AI 服务（可选）：概述与发送内容、云联想、问字与翻译、AI 补译
+├── platforms/            # 各平台：平台差异表、Linux、Android（三页）
+├── help/                 # 隐私与帮助：隐私、常见问题、反馈、卸载
+├── advanced/             # 进阶：配置文件、数据文件与日志、自制主题、自制方案与码表
+└── i18n/                 # 各语言译本，目录结构与原文一一对应，约定见 i18n/README.md
+</code></pre>
+<ul>
+<li><strong>按用户要做的事分组，不按设置程序的页分组。</strong> 一个功能只在一页讲全；别处提到时一句话加链接，不重复写。</li>
+<li><strong>技术细节只放进阶组。</strong> 配置键名、文件路径、文件格式只写在 <code>advanced/</code>；其他页只说「设置 → 某页 → 某项」。
+  例外：Linux 安装要在终端里执行的命令写在 <code>platforms/linux.md</code>。</li>
+<li>
+<p><strong>平台差异写在功能页里</strong>（「macOS 与 Windows 支持」「Linux 暂不支持」），并同步 <code>platforms/differences.md</code> 的表。</p>
+</li>
+<li>
+<p><strong>一个文件夹是一个分组</strong>，文件夹里的 <code>index.md</code> 给分组标题与顺序；文件夹里的其他 <code>.md</code> 是分组下的页面。</p>
+</li>
+<li><strong>一个 <code>.md</code> 是一页</strong>。顶部 frontmatter：</li>
+</ul>
+<p>```yaml</p>
+<hr />
+<p>title: 安装            # 页面标题，也是侧栏里的名字
+  order: 1               # 同级排序，小的在前
+  description: 一句话     # 搜索引擎摘要与分享卡片用，40 字左右</p>
+<hr />
+<p>```</p>
+<ul>
+<li><strong>文件名与文件夹名用 ASCII</strong>（小写、连字符），中文只写在 <code>title</code> 里；URL 就是路径：<code>getting-started/install.md</code> → <code>/docs/getting-started/install</code>。</li>
+<li><strong>图片放在同一文件夹</strong>，相对路径引用（<code>![候选窗口](candidate-window.png)</code>），构建时随文档一起拷走。截图用浅色外观、系统缺省字号、2x。</li>
+<li>正文第一行不再写 <code># 标题</code>，标题来自 frontmatter；正文从 <code>##</code> 开始。</li>
+<li>跨页链接用相对路径指向 <code>.md</code> 文件（<code>[安装](../getting-started/install.md)</code>），渲染时改写成站内链接。</li>
+</ul>
+<h2 id="_3">写法</h2>
+<ul>
+<li>说明书体：陈述句，不用「一下 / 多半 / 照常 / 免得」这类口语助词与副词，不拟人、不调侃；条件用「若…则」，可行用「可」，必要用「需」；术语固定（候选窗口、拼音行、上屏、组合键）。</li>
+<li>面向普通用户，不出现实现词（<code>config.toml</code>、marked text、Viterbi、panic、600 权限这类）。要指路时说「设置 → 高级」，不说文件名；
+  数据文件位置只在 <a href="advanced/data-files.html">advanced/data-files.md</a> 一处列出。</li>
+<li>按键按键帽写：<code>Space</code>、<code>Enter</code>、<code>Backspace</code>、<code>Delete</code>、<code>Esc</code>、<code>Tab</code>、<code>←</code> <code>→</code> <code>↑</code> <code>↓</code>、<code>Home</code> / <code>End</code>、<code>PageUp</code> / <code>PageDown</code>；
+  macOS 修饰键用符号（<code>⌥ + 数字</code>、<code>⌃⌥T</code>、<code>⇧ + Tab</code>），Windows 用单词（<code>Ctrl + 数字</code>、<code>Ctrl + Alt + T</code>）；菜单与页名用「」：「系统设置 → 隐私与安全性」。</li>
+<li>一个功能改了行为，同一个提交里改这里对应的页；README 的安装 / 基本用法 / 隐私一节与这里重复的内容以这里为准，README 只留概要。</li>
+<li>事实来源是代码与 <code>docs/design/candidate-ui.md</code>（按键约定）、<code>docs/design/architecture.md</code>；写之前对一遍，不凭印象。</li>
+</ul>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

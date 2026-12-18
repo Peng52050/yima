@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>标点、符号与表情 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<h2 id="_1">中文标点</h2>
+<p>没在打拼音时，中文模式下输入 <code>, . ? ! : ; ( ) [ ] { } &lt; &gt; \ ^ _ $ ~</code> 得到全角标点，<code>{</code> <code>}</code> 出直角引号「」，<code>`</code> 出间隔号 ·，<code>"</code> <code>'</code> 成对切换；数字之后的 <code>.</code> 保持半角（<code>3.14</code>）。</p>
+<h3 id="_2">全角与半角</h3>
+<ul>
+<li>「设置 → 输入法切换」的「中文标点」可选半角，字母和数字不受影响。</li>
+<li>只想让个别符号保持半角（比如写代码要的反引号 <code>`</code>），在同一页的「保持半角的符号」里把它们连着写上，其余标点照样转全角。Windows、macOS 与 Linux 可用。</li>
+<li>Windows 与 Linux 的英文模式另有一份「英文标点」，缺省半角；macOS 英文模式一律半角。</li>
+<li>Windows 上点击悬浮状态条的「，。」格可随时切换当前模式的全角 / 半角。</li>
+<li>macOS 与 Windows 可在「设置 → 快捷键」启用 <code>Ctrl + .</code>（macOS 为 <code>⌃ + .</code>）切换当前模式的全角 / 半角，缺省关闭，以免占用应用自己的快捷键。</li>
+</ul>
+<h3 id="_3">成对符号</h3>
+<p>敲左括号、左引号、左书名号时，右半边一起补上，光标停在中间：敲 <code>(</code> 得到（|），<code>&lt;</code> 得到《|》，<code>"</code> 得到“|”。</p>
+<ul>
+<li>中间打完字，紧接着敲右半边，会跳过补上的那个，不会多出一个。</li>
+<li>刚补完、中间还什么都没打就按退格，左右两个一起删掉；读不到光标前后文字的应用里，只有补完 2 秒内按退格才一起删。</li>
+<li>自己挪了光标、点了别处之后，就不再跳过，照常插入。</li>
+<li>括号（）【】〔〕［］｛｝〖〗、直角引号「」『』、书名号《》〈〉＜＞、弯引号“”‘’〝〞都算；日文模式的「」『』同样补全。Android 符号面板中点选成对符号也会自动补全。</li>
+<li>「设置 → 输入法切换」的「成对符号自动补全」是总开关，管中文与日文模式，Windows 与 Android 缺省开、macOS 缺省关。「英文模式也补全」管英文模式的半角 ( ) [ ] { } 与 "，缺省关（总开关关闭时不可启用）：代码编辑器、浏览器地址栏自己会补，两边一起补会多出一个。单引号 ' 和 &lt; 不补（don't 里的撇号、比较号）。</li>
+<li>目前 macOS、Windows 与 Android 有这个功能（macOS 上需要系统的「辅助功能」权限以把光标移回中间，在设置里打开这个开关时系统会弹出授权提示；未授权时只插入左半边）。</li>
+</ul>
+<h3 id="rime">导入 Rime 自定义符号</h3>
+<p>Windows 在「设置 → 中英文 → 标点与符号」导入同一份 Rime YAML。直输标点读取 <code>full_shape</code> 和 <code>half_shape</code>，引导查符号读取类似 <code>'/jt'</code> 或 <code>';jt'</code> 的条目；导入结果分开显示，两处没提供的规则不会被清空。直输标点也可以在同一节粘贴编辑后保存。两个形态分别生效；切换全／半角即可切换对应表，不等于切换中英文。手工清空编辑框并保存可恢复默认。</p>
+<p>确定值直接上屏，数组显示为候选，按空格或数字确认，不会擅自选第一项。<code>pair</code> 明确指定左右符号；选中可识别的左括号时，也能在开启当前模式的成对补全后补右括号，光标停在中间。正在组句时，空格选词、翻页、隔音符、辅码和方案键的既有用途优先。macOS 移动光标仍需要系统的辅助功能权限。</p>
+<p>入口接受 UTF-8 的单键标点和 Rime 常见的行内标量、<code>commit</code>、<code>pair</code>、候选数组；不展开 YAML 引用、外部文件或补丁指令。</p>
+<h2 id="_4">打拼音时敲标点</h2>
+<p>打了一半拼音时敲标点，有两种效果，由「设置 → 输入法切换」的「标点先上屏候选」决定：</p>
+<ul>
+<li><strong>关闭（缺省）</strong>：进入<strong>英文直输</strong>，拼音和后面敲的字符整段原样显示，<code>Space</code> / <code>Enter</code> 原样上屏。中文模式下可以直接打出 <code>no-way</code>、<code>gpt-6</code> 这类带符号的串。</li>
+<li><strong>打开</strong>：会转全角的标点（<code>,</code> <code>.</code> <code>?</code> <code>!</code> 等，翻页键除外）先把高亮候选上屏、再接全角标点：<code>nihao,</code> 一气打完「你好，」。</li>
+</ul>
+<p>不论开关如何：</p>
+<ul>
+<li><code>'</code> 是隔音符（<code>xi'an</code>）。</li>
+<li>不会转全角的符号（<code>-</code> <code>/</code> <code>@</code>）总是进入英文直输。</li>
+<li>打邮箱：<code>yima@</code> 后面列出 qq.com、163.com、gmail.com 等常见邮箱的完整地址，接着敲 <code>g</code> 只剩 gmail.com。用方向键移到地址上按 <code>Space</code>，或直接点它，上屏这个地址，后面不带空格；<code>Enter</code> 照旧上屏敲的原文。</li>
+<li>要在候选后面接半角标点，先切到英文模式，或把中文标点改为半角。</li>
+<li>选了某组标点作翻页键时（如 <code>,</code> <code>.</code>），这两个键在打拼音时用于翻页，见 <a href="../personalize/keys-settings.html#翻页键">改按键</a>。</li>
+</ul>
+<h2 id="windows">符号引导（Windows）</h2>
+<p>在中文模式、没有正在输入的编码时，用主键盘输入 <code>/jt</code> 选箭头，<code>/xh</code> 选星号，<code>/dh</code> 选对勾或叉号。按 Esc 取消。在「中英文 → 标点与符号」关闭「启用符号引导」可恢复原有按键行为，导入文件本身不会开启这个开关。全局引导符号请在本节导入，不要导入到「方案简码」。编码里写 <code>/</code> 或 <code>;</code> 都能导入，输入时用当前配置的引导键，例如设为 <code>;</code> 后输入 <code>;jt</code>。如果注音、形码或分号词库已占用该键，请换另一个空闲标点；组字中原有选词、翻页和辅码行为不会被抢占。</p>
+<p>这些例子适用于没有安装符号表的便携包。导入的共用符号保存在 <code>user/schemes/public/</code>：<code>symbols.ymsym</code> 是编译产物，YAML 原文另存为 <code>symbols.yaml</code>，只含标点的 YAML 则保存在 <code>punctuation.yaml</code>。这是本地共用目录，不会公开文件。原位置的二进制和 YAML 仍可后备使用；导入或恢复不会覆盖旧位置，也不会删除你选中的源文件。手动编辑共用目录的 <code>symbols.yaml</code> 后，Windows 会在输入空闲时校验并重编；未保存完整或格式出错时，继续使用上一份有效二进制。在 Windows 手动编辑 <code>punctuation.yaml</code>，保存后等输入空闲，文件里同键、同全半角的直输规则会自动生效，无需重启；未覆盖的键仍用设置里的规则。格式错误时保留上一份生效规则；删除此文件后完全回退到设置，不改写 <code>config.toml</code>。</p>
+<p>在「中英文 → 标点与符号 → 引导查符号」中，点「检查符号表」可查看哪个文件为空、损坏或不可读，以及引导键是否与造词键或分号词库冲突。有冲突时请改用其他空闲键。导入会保留之前的有效表；需要退回时点「恢复上一版符号表」。</p>
+<p>「导入当前方案专用符号」只给设置里当前的方案保存一张候选表，切换方案后会相应切换；同码优先使用专用表，未覆盖的编码仍可用全局通用表。它和方案简码分开，采用同一个当前引导键。专用符号保存在 <code>user/schemes/&lt;方案ID&gt;/symbols.ymsym</code>；YAML 还会保留为同目录的 <code>symbols.yaml</code>。</p>
+<h2 id="_5">符号面板</h2>
+<p>macOS 与 Windows 有符号面板。打字后按 <code>↑</code>（高亮还在第一个、没动过时）打开。没在打字时：macOS 点菜单栏输入法菜单里的「符号面板…」，
+Windows 点悬浮状态条上的「符」格，或右键任务栏的「中 / 英」图标选「符号面板…」，面板出现在鼠标旁（这时没有搜索组）。面板分几组：</p>
+<ul>
+<li><strong>翻译</strong>：开着 AI 服务时有。打字时按 <code>↑</code> 停在这一组，在框里打一句，译文出现在应用的光标处，见 <a href="../cloud/question-and-translate.html#在符号面板里翻译">在符号面板里翻译</a>。想搜符号就按 <code>Tab</code> 换到搜索组。</li>
+<li><strong>搜索</strong>：把刚敲的拼音当搜索词，<code>ku</code> 出 😢 😭 (T_T)，<code>jiantou</code> 出所有箭头，<code>alpha</code> 出 α；没搜到时没有这一组。</li>
+<li><strong>符号</strong>：常用、中英文标点、数学、箭头、希腊字母、序号、带圈汉字、货币单位、分数、上下标、装饰、几何制表、汉语拼音（带声调）、注音、平假名、片假名、国际音标、拉丁字母、竖排标点、全角字母、数学字母。</li>
+<li><strong>表情</strong>：常用 emoji、颜文字，以及按类别分组的全部 emoji（笑脸、人物、动物自然、食物、旅行地点、活动、物品、标志、旗帜）。</li>
+</ul>
+<p><code>Tab</code> 换组、<code>[</code> <code>]</code> 换分类、方向键移动，鼠标滚轮或触控板逐行滚动，<code>Space</code> / <code>Enter</code> 或双击上屏，上屏后刚敲的拼音一并清掉；<code>Esc</code> 或右上角 ✕ 回到候选。
+底下一行显示高亮条目的中文名（😂 笑哭了、€ 欧元符号）。面板跟随当前主题。太新的 emoji 旧系统显示不出来，面板里只收到 Emoji 15.1。</p>
+<h2 id="emoji">候选后面的 emoji、颜文字与符号</h2>
+<p>前几个候选中有对应 emoji、颜文字或符号的词，它们紧随该词之后，右侧标注对应的词：</p>
+<table>
+<thead>
+<tr>
+<th>输入</th>
+<th>候选</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ku</code></td>
+<td>哭 😢 😭 (T_T)</td>
+</tr>
+<tr>
+<td><code>xiaosi</code></td>
+<td>笑死 🤣</td>
+</tr>
+<tr>
+<td><code>yuedengyu</code></td>
+<td>约等于 ≈</td>
+</tr>
+<tr>
+<td><code>du</code></td>
+<td>度 °</td>
+</tr>
+<tr>
+<td><code>sheshidu</code> / <code>erfenzhiyi</code> / <code>meiyuan</code></td>
+<td>摄氏度 ℃、二分之一 ½、美元 $</td>
+</tr>
+<tr>
+<td><code>alpha</code>（英文候选）</td>
+<td>alpha α</td>
+</tr>
+<tr>
+<td>英文模式 <code>smile</code></td>
+<td>smile 🙂 😊</td>
+</tr>
+</tbody>
+</table>
+<p>同一个词后面按 emoji、颜文字、符号的顺序排。三样各有各的数量，在「设置 → 候选」的「emoji」「颜文字」「符号」里选不显示或最多 1–3 个（缺省 emoji 3 个、颜文字与符号各 1 个）。Android 在逸码 App 的「输入 → 候选后面」里选。
+选这些候选上屏不会被记作输入习惯。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

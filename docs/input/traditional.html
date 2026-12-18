@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>繁体输出 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>打字方式不变，仍然按普通话拼音输入；变的只是候选窗口里显示的字与上屏的字。</p>
+<h2 id="_1">开启</h2>
+<p>「设置 → 候选 → 输出字形」：</p>
+<table>
+<thead>
+<tr>
+<th>选项</th>
+<th>效果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>简体</td>
+<td>不转换（缺省）</td>
+</tr>
+<tr>
+<td>繁体（台湾）</td>
+<td>台湾字形：软件 → 軟件、这里 → 這裡</td>
+</tr>
+<tr>
+<td>繁体（香港）</td>
+<td>香港字形</td>
+</tr>
+<tr>
+<td>繁体（通用字形）</td>
+<td>标准繁体字形：这里 → 這裏</td>
+</tr>
+</tbody>
+</table>
+<p>Windows 上还可以打开快捷键，按 <code>Ctrl + Shift + F</code> 在简体与繁体之间来回切，见 <a href="../personalize/keys-settings.html#简繁切换快捷键（Windows）">改按键</a>。</p>
+<p>三档都只换字形、不换用语：软件仍是「軟件」，不会换成「軟體」。台湾与香港的字形取舍不同（裡 / 裏、著 / 着），所以分开两档。改动立即生效。
+候选窗口、状态条、符号面板和键位提示上的字（包括「，。」这类全角标点的位置）也跟着换成对应地区的写法：简体的标点靠左下，台湾、香港的标点居中。
+AI 给出的候选与整句补全同样转换。Android 在「设置 → 输入」里选，见 <a href="../platforms/android-settings.html">Android：生词本与设置</a>。</p>
+<h2 id="_2">输入习惯始终按简体记</h2>
+<p>词库、你选过的词、自己造的词、输入统计记的都是简体。所以：</p>
+<ul>
+<li>开着繁体输出时学到的词，改回简体输出后照样优先；反过来也一样。</li>
+<li>删除候选删的也是那条简体记录。</li>
+<li>候选旁的译词照常显示。</li>
+</ul>
+<p>自定义短语按你写下的原文上屏，开着繁体输出也不改字。想要繁体的短语，直接把短语写成繁体。</p>
+<h2 id="_3">仍按普通话拼音与大陆用词输入</h2>
+<p>转换发生在候选与上屏这一步，词库本身没有变，因此：</p>
+<ul>
+<li><strong>读音按普通话</strong>：垃圾要打 <code>laji</code>（不是台湾读音 <code>lese</code>）、企划要打 <code>qihua</code>。</li>
+<li><strong>用语按大陆习惯</strong>：打 <code>ruanjian</code> 得到「軟件」，不会变成台湾用语「軟體」。</li>
+<li><strong>一字多形的地方偶尔会错</strong>：简体的一个字对应多个繁体字时（后 → 後 / 后、发 → 發 / 髮），转换按词判断，少见的搭配可能选错。遇到错字可以只打那一个字再选，或改用通用字形。</li>
+</ul>
+<p>需要完整的台湾读音与在地用词时，要另换一套繁体词库，不是这个开关能解决的。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>问字与翻译 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>需先开启 AI 服务，见 <a href="index.html">AI 服务</a>。</p>
+<h2 id="_1">问字</h2>
+<p>中文模式下以 <code>u</code> 开头，再用拼音输入问题：</p>
+<ul>
+<li><code>usangemushishenmezi</code>（三个木是什么字）</li>
+<li><code>umumumu</code>（报部件）</li>
+<li><code>ufaguoshoudu</code>（简短的事实问答）</li>
+</ul>
+<p>停顿后返回答字或简短答案，带云朵与带声调的读音（森 sēn），数字键选中上屏。</p>
+<ul>
+<li><code>u</code> 后接的一整串恰好是英文词时（<code>unchanged</code>、<code>us</code>）不当成问题，直接给英文候选，也不联网；继续拼成不是英文词的问题（<code>usangemu</code>）后照常提问。</li>
+<li>英文词表里没有的词（如 <code>uber</code>）仍会进问字：在英文模式下打过一次，它就被记住，之后中文模式里也直接给英文候选。不常用问字的话，也可以在「设置 → 快捷键」把问字的前缀换成 <code>i</code>。</li>
+<li>双拼与五笔拼音混输下 <code>u</code> 是编码键，问字改用 <code>Shift + U</code> 再接拼音。</li>
+<li>没开启 AI 服务时同样可进入问字，但不会得到答案，<code>Enter</code> 输出原文。报部件（<code>umumu</code>）在本地就能出字，不需要 AI 服务，见 <a href="../input/shortcuts.html#按部件拆字">按部件拆字</a>。</li>
+</ul>
+<h3 id="_2">用问号进入问字</h3>
+<p><code>?</code> 缺省只是问号。在「设置 → 快捷键」打开「? 也进问字」后，没在打拼音时输入 <code>?</code> 再接拼音同样进入问字，中英文模式下均可用。
+这时 <code>?</code> 之后接的不是字母时，它还原为普通问号：<code>Space</code>、<code>Enter</code> 只输出问号本身；逗号等标点跟在问号之后正常输出；<code>Backspace</code> 删除它。</p>
+<h2 id="_3">翻译选中的文字</h2>
+<p>在应用中选中一段文字（500 字以内），按 <code>⌃⌥T</code>（Windows：<code>Ctrl + Alt + T</code>；Linux：<code>Alt + Shift + T</code>）：</p>
+<ul>
+<li>选中的以汉字为主时译为学习语言；假名或拉丁字母不少于汉字时译回中文。学习语言选了「不显示」时译成英语。</li>
+<li>候选窗口先显示「翻译中…」，译文返回后作为唯一候选显示。</li>
+<li><code>Enter</code> / <code>Space</code> / <code>1</code> 用译文替换选中的文字；<code>Esc</code> 保留原文；按其他键放弃翻译，键照常交给应用。</li>
+</ul>
+<p>AI 服务关着、在密码框里，或应用不提供选中的文字（部分应用）时，快捷键原样交给应用。
+快捷键可在「设置 → 快捷键」修改；Windows 上改完要切到其他输入法再切回逸码（或重开应用）才生效。</p>
+<p>Linux 上的限制：</p>
+<ul>
+<li>应用需向 Fcitx 提供选中的文字。Fcitx4 在 X11 下还能读取当前应用的系统选区；Wayland 原生应用只能用前一种。</li>
+<li>从较早版本升级上来、配置文件里写着旧翻译快捷键的，安装更新不会改掉它，需自己改成 <code>Alt + Shift + T</code>，见 <a href="../advanced/config-file.html#AI-服务">直接编辑配置文件</a>。</li>
+</ul>
+<p>Android 在系统的文字选择菜单里点「逸码翻译」，见 <a href="../platforms/android-tools.html#翻译选中的文字">Android：工具与 AI</a>。</p>
+<h2 id="_4">在符号面板里翻译</h2>
+<p>macOS 与 Windows 的<a href="../input/punctuation.html#符号面板">符号面板</a>有一组「翻译」：先在框里打一句中文，停一下，译文就出现在应用的光标处，按 <code>Enter</code> 上屏。</p>
+<ul>
+<li><strong>打开</strong>：打拼音时按 <code>↑</code> 打开面板，直接停在翻译组，刚敲的拼音带进框里接着打。没在打字时按 <code>⌃⌥Y</code>（Windows：<code>Ctrl + Alt + Y</code>）；从菜单或悬浮条打开面板时回到上次用的那组。</li>
+<li><strong>框里打字</strong>：照常打拼音，拼音显示在框里的光标处，<code>Space</code>、数字键或点框里的候选把词选进光标处，字不进应用；标点照常转全角。英文模式下敲的字直接进框。</li>
+<li><strong>改框里的字</strong>：和记事本一样，鼠标点哪里光标就到哪里，按住拖动选字，按住 <code>Shift</code> 点一下把选区拉到那里；没在打拼音时 <code>←</code> <code>→</code>、<code>Home</code>、<code>End</code> 挪光标，按住 <code>Shift</code> 时选字，<code>⌘ + A</code>（Windows 上 <code>Ctrl + A</code>）全选。选中字后打字、选词会替换掉选中的字，<code>Backspace</code> / <code>Delete</code> 删掉选中的字；没选字时 <code>Backspace</code> 删光标前的字，<code>Delete</code> 删光标后的字。字多了框会往上滚，光标所在那行总能看见。</li>
+<li><strong>译成什么</strong>：<code>[</code> <code>]</code> 换目标语言（英语、日语、西班牙语、越南语、德语），缺省是学习语言，换过的记住。框里打的是外文时译回中文，判断方法同上一节。</li>
+<li><strong>什么时候发送</strong>：停键约 0.8 秒、框里有两个字以上才发送，内容没变不重发。删了又打回去、换个语言再换回来，用本机记着的译文，不重复发送；这些记录只在内存里，关掉输入法就没了。</li>
+<li><strong>上屏与放弃</strong>：译文对上框里的内容后按 <code>Enter</code> 上屏；还没到时按 <code>Enter</code> 会马上发送，到了再按一次。<code>Esc</code> 清掉框里的字与应用里的译文；框里没字时 <code>Esc</code> 回到候选。</li>
+<li><strong>没翻译出来</strong>（多半是网络不稳）：过 2 秒自动再发一次，还不行底下一行显示「按回车重试」，按 <code>Enter</code> 重新发送。</li>
+</ul>
+<p>快捷键可在「设置 → 快捷键」修改；Windows 上改完要切到其他输入法再切回逸码（或重开应用）才生效。AI 服务关着、在密码框或私密输入框里时，面板里没有翻译组。
+有的应用（部分网页编辑器、终端）显示光标处的未上屏文字不好，译文长时可能显得乱，可在框底下一行看进度。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

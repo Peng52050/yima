@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>直接编辑配置文件 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>设置窗口里能改的，都不必动配置文件。本页写给想直接编辑配置文件，或要用设置窗口里没有的项的人。</p>
+<h2 id="_1">位置与打开</h2>
+<p>全部设置保存在一个 TOML 格式的文本文件 <code>config.toml</code> 中，文件里每一项都附有说明：</p>
+<ul>
+<li><strong>macOS</strong>：<code>~/Library/Application Support/Yima/config.toml</code></li>
+<li><strong>Windows</strong>：<code>%APPDATA%\Yima\config.toml</code></li>
+<li><strong>Linux</strong>：<code>~/.config/yima/config.toml</code>（设置了 <code>XDG_CONFIG_HOME</code> 时在它下面的 <code>yima/</code>）</li>
+</ul>
+<p>「设置 → 高级 → 配置文件」的「在编辑器中打开」直接打开它，「打开数据目录」打开它所在的文件夹。</p>
+<h2 id="_2">生效方式</h2>
+<ul>
+<li>保存后一秒内生效，不用重新切换输入法。Linux 上 <code>[general]</code> 的 <code>preedit</code> 与 <code>input_log</code> 例外，改完要重启逸码。</li>
+<li>写错时沿用上一份可用的设置，输入法不退出；macOS 的输入法菜单会多一条灰色的错误说明，按说明改回并保存即可。</li>
+<li>某一条自定义短语写错（权重不在 1–999、内容不是文字、与前面的条目同码同内容等）只跳过那一条，其余照常生效，运行日志里记下是第几条、错在哪；在设置窗口里保存短语时，跳过的条目原样留在文件里。</li>
+<li>一个分节（如 <code>[general]</code>）只写一次；要改的项写在已有的分节下面。</li>
+</ul>
+<h2 id="_3">配置项与设置界面</h2>
+<table>
+<thead>
+<tr>
+<th>配置项</th>
+<th>设置界面</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[general] scheme</code></td>
+<td>输入 → 拼音</td>
+<td><code>pinyin</code>（全拼）、<code>xiaohe</code>、<code>ziranma</code>、<code>microsoft</code>、<code>sogou</code>、<code>abc</code>、<code>xiaolang</code>、<code>shoudao</code>、<code>jiajia</code>、<code>ziguang</code>、<code>zhuyin</code>，或自制方案的文件夹名</td>
+</tr>
+<tr>
+<td><code>[general] double_shift_input</code></td>
+<td>输入法切换 → 连按两次 Shift 切换第三输入法</td>
+<td><code>off</code>（缺省，不启用）或 <code>vietnamese</code>（越南语；输入法实现完成后生效）</td>
+</tr>
+<tr>
+<td><code>[general] hold_selections</code></td>
+<td>输入 → 整段确认后上屏</td>
+<td><code>true</code> / <code>false</code></td>
+</tr>
+<tr>
+<td><code>[general] zero_initial_abbreviation</code></td>
+<td>输入 → 零声母简写</td>
+<td><code>true</code> / <code>false</code>（缺省关）。全拼下零声母音节用一个字母代表：<code>aquan</code> 出「安全」、<code>e'liao</code> 出「饵料」。关着时切分与不带这一项完全一样</td>
+</tr>
+<tr>
+<td><code>[fuzzy]</code> 一节</td>
+<td>输入 → 模糊音</td>
+<td>十条内置规则 <code>z_zh</code> … <code>eng_ong</code> 各是 <code>true</code> / <code>false</code>；<code>custom</code> 是自定义规则的列表，如 <code>["ian=iang", "fa=hua"]</code>，<code>custom_off</code> 列其中暂时关掉的，见 <a href="../input/fuzzy-and-shuangpin.html#自定义规则">自定义规则</a></td>
+</tr>
+<tr>
+<td><code>[auto_phrase] enabled</code></td>
+<td>输入 → 五笔自动组词 → 自动学习五笔新词</td>
+<td><code>true</code>（默认）/ <code>false</code>；只控制五笔连续组词，不影响拼音、双拼、已有词与词频学习</td>
+</tr>
+<tr>
+<td><code>[auto_phrase] max_chars</code></td>
+<td>输入 → 五笔自动组词 → 最大词长</td>
+<td>五笔组词最多 2～10 个汉字，默认 4；超出范围按边界值读取，不改变五笔码长，不限制拼音与双拼整段记忆</td>
+</tr>
+<tr>
+<td><code>[aux_code] enabled</code>、<code>scheme</code></td>
+<td>输入 → 辅码</td>
+<td><code>scheme</code> 写码表的文件名或方案的文件夹名，随包笔画码是 <code>stroke</code></td>
+</tr>
+<tr>
+<td><code>[general] aux_code_mode</code></td>
+<td>输入 → 辅码模式</td>
+<td><code>trigger</code>（引导键，缺省）或 <code>direct</code>（双拼万象式直接辅码；全拼自动回退引导键）</td>
+</tr>
+<tr>
+<td><code>[general] aux_code_gather_key</code></td>
+<td>输入 → 聚拢键</td>
+<td>双拼直接辅码下 4 码后锁定「2+2」单字的键，缺省 <code>"/"</code></td>
+</tr>
+<tr>
+<td><code>[general] aux_code_keep_empty</code></td>
+<td>输入 → 码删空后留在辅码</td>
+<td><code>false</code> 为删空即退出</td>
+</tr>
+<tr>
+<td><code>[general] v_mode_clipboard_cb</code></td>
+<td>快捷键 → v 模式用系统剪贴板作参数</td>
+<td><code>true</code> / <code>false</code>，缺省 <code>false</code>：打开后 <code>vstat;cb</code>、<code>vcol;cb</code>、<code>vtrans;sort;cb</code> 里的 <code>cb</code> 换成系统剪贴板当前文本（换行、空格、分号、逗号、制表符都当参数分隔）；关着时 <code>cb</code> 只是普通参数</td>
+</tr>
+<tr>
+<td><code>[general] aux_code_weighting</code></td>
+<td>输入 → 码段只调顺序，不筛候选</td>
+<td><code>false</code>（缺省）：码段是过滤器，对不上码的词不出；<code>true</code>：码段只调顺序，对不上的词排到后面，一个都对不上时按音节拼出提示词</td>
+</tr>
+<tr>
+<td><code>[general] traditional_variant</code></td>
+<td>候选 → 输出字形</td>
+<td><code>off</code>、<code>taiwan</code>、<code>hongkong</code>、<code>standard</code>；0.2.1 及以前的 <code>traditional = true</code> 按 <code>taiwan</code> 读</td>
+</tr>
+<tr>
+<td><code>[general] emoji</code>、<code>kaomoji</code>、<code>symbols</code></td>
+<td>候选 → emoji / 颜文字 / 符号</td>
+<td><code>0</code>–<code>3</code>，缺省 3 / 1 / 1；以前写的 <code>emoji = true / false</code> 相当于 3 / 0</td>
+</tr>
+<tr>
+<td><code>[general] learning</code></td>
+<td>候选 → 学习输入习惯</td>
+<td><code>true</code> / <code>false</code></td>
+</tr>
+<tr>
+<td><code>[general] learning_language</code></td>
+<td>候选 → 译文</td>
+<td><code>off</code> 为不显示译词</td>
+</tr>
+<tr>
+<td><code>[general] english_in_chinese</code></td>
+<td>候选 → 打拼音时也给英文词</td>
+<td><code>true</code> / <code>false</code></td>
+</tr>
+<tr>
+<td><code>[general] english_max_in_chinese</code></td>
+<td>候选 → 英文候选最多几个</td>
+<td><code>1</code>–<code>4</code>，缺省 <code>4</code></td>
+</tr>
+<tr>
+<td><code>[general] english_min_position</code></td>
+<td>候选 → 英文词从第几位排</td>
+<td><code>1</code>–<code>9</code>，缺省 <code>1</code>（不限）</td>
+</tr>
+<tr>
+<td><code>[general] show_english_pronunciation</code></td>
+<td>候选 → 英文候选旁显示音标</td>
+<td><code>true</code> / <code>false</code>（缺省）</td>
+</tr>
+<tr>
+<td><code>[general] candidate_diff_highlight</code></td>
+<td>外观 → 候选差异字高亮</td>
+<td><code>true</code>（缺省）/ <code>false</code>；长候选（4 字及以上）里与首选不同的字换色标出，关掉后整条同色（macOS、Windows，逸码渲染器）</td>
+</tr>
+<tr>
+<td><code>[model] enabled</code></td>
+<td>候选 → 本地整句模型</td>
+<td><code>true</code> / <code>false</code>（缺省）</td>
+</tr>
+<tr>
+<td><code>[model] name</code>、<code>zhiyi_model</code>、<code>zhiyi_tier</code></td>
+<td>实验功能 → 用哪个模型、知意档位、知意性能模式</td>
+<td><code>name</code>：<code>tongbian</code>（缺省）、<code>zhiyi</code>，选了没下载的不用模型（旧的 <code>zhiwei</code> 按 <code>tongbian</code> 读）；<code>zhiyi_model</code>：<code>zhiyi-flash</code>（知意·均衡，推荐）、<code>zhiyi-feather</code>（知意·轻量）、<code>zhiyi-pumpkin</code>（知意·高精），旧版 <code>zhiyi</code>（1.4V2-Long-L12，已弃用）仍兼容；<code>zhiyi_tier</code>：<code>auto</code>（macOS：插电准确、电池均衡、低电量省电；其它平台回退为 <code>balanced</code>）、<code>saver</code>、<code>balanced</code>（缺省）、<code>accurate</code></td>
+</tr>
+<tr>
+<td><code>[model] context_memory_seconds</code></td>
+<td>只在配置文件里</td>
+<td>应用不给光标前文时，刚打的字算作前文的时长，缺省 60，0 为一直算</td>
+</tr>
+<tr>
+<td><code>[general] english_mode</code></td>
+<td>输入法切换 → 英文模式</td>
+<td><code>false</code> 为固定中文</td>
+</tr>
+<tr>
+<td><code>[shortcut] switch_mode</code></td>
+<td>输入法切换 → 切换键</td>
+<td>列表，如 <code>["shift", "control"]</code></td>
+</tr>
+<tr>
+<td><code>[general] default_english</code>、<code>remember_mode_per_app</code></td>
+<td>输入法切换 → 默认英文模式、按应用记住中英模式</td>
+<td><code>true</code> / <code>false</code></td>
+</tr>
+<tr>
+<td><code>[general] shift_letter</code></td>
+<td>输入法切换 → Shift + 字母</td>
+<td><code>passthrough</code>（交给应用，缺省）或 <code>compose</code>（进组句）</td>
+</tr>
+<tr>
+<td><code>[general] u_mode_stroke_hint</code></td>
+<td>问字（<code>u</code> 模式）→ 候选旁的笔顺提示</td>
+<td><code>true</code> / <code>false</code>，缺省 <code>true</code>：<code>u</code> 模式按笔顺找字时，候选旁的小字给出这个字的标准笔顺，打错一笔时可以对照着看。关掉后那行小字不出</td>
+</tr>
+<tr>
+<td><code>[general] punct_commits</code></td>
+<td>输入法切换 → 标点先上屏候选</td>
+<td><code>true</code> / <code>false</code></td>
+</tr>
+<tr>
+<td><code>[general] menubar_indicator</code></td>
+<td>输入法切换 → 菜单栏 → 显示中 / 英状态项</td>
+<td><code>true</code>（缺省）/ <code>false</code>，隐藏菜单栏的「中 / 英」状态项（仅 macOS）</td>
+</tr>
+<tr>
+<td><code>[general] preedit</code></td>
+<td>外观 → 拼音显示位置</td>
+<td><code>both</code>、<code>inline</code>、<code>window</code></td>
+</tr>
+<tr>
+<td><code>[general] page_keys</code></td>
+<td>快捷键 → 翻页键</td>
+<td><code>"[]"</code>、<code>",."</code>、<code>"-="</code></td>
+</tr>
+<tr>
+<td><code>[shortcut] extra_page_keys</code></td>
+<td>快捷键 → 额外翻页键</td>
+<td>列表，如 <code>["[]", ",.", "-="]</code>，缺省为空</td>
+</tr>
+<tr>
+<td><code>[shortcut] extra_candidate_navigation</code></td>
+<td>快捷键 → Emacs 风格候选键（macOS）</td>
+<td><code>false</code>（默认）或 <code>true</code></td>
+</tr>
+<tr>
+<td><code>[shortcut] highlight_keys</code></td>
+<td>快捷键 → 高亮移动键</td>
+<td>上下或左右</td>
+</tr>
+<tr>
+<td><code>[shortcut] toggle_punctuation</code></td>
+<td>快捷键 → Ctrl + . 切换全半角标点</td>
+<td>空串为关闭，<code>"ctrl+."</code> 为 Ctrl + 句号；也可写成修饰键加字母、数字或句号，如 <code>"ctrl+shift+."</code></td>
+</tr>
+<tr>
+<td><code>[shortcut] next_word</code></td>
+<td>快捷键 → 按词跳快捷键</td>
+<td>打长句时按它把首选整句的第一个词定下来，候选换成下一个词的，退格撤回；缺省 <code>"ctrl+v"</code>，空串为关闭，也可写成修饰键加字母或数字。只在打字时拿走这个组合，没在打字时照常交给应用。macOS、Windows 用</td>
+</tr>
+<tr>
+<td><code>[shortcut] syllable_jump</code></td>
+<td>快捷键 → 按音节首字母跳光标</td>
+<td><code>true</code>（缺省）/ <code>false</code>；打拼音时按 <code>Ctrl + 字母</code>（macOS 为 <code>⌃ + 字母</code>）跳到对应首字母音节前，连按循环；已配的快捷键优先，未匹配到音节时交还应用。macOS、Windows 用</td>
+</tr>
+<tr>
+<td><code>[shortcut] pick_char</code></td>
+<td>快捷键 → 以词定字</td>
+<td>组合键（如 <code>"ctrl+e"</code>），缺省空为关闭；按下取高亮候选的第一个字，带 <code>Shift</code> 取最后一个字，整段拼音随之结束；不能与翻页键相同。只有 Windows 用</td>
+</tr>
+<tr>
+<td><code>[shortcut] single_chars</code></td>
+<td>快捷键 → 单字模式快捷键</td>
+<td>打拼音时按它候选只列单字，再按一次恢复，上屏后自动恢复；缺省 <code>"ctrl+d"</code>，空串为关闭，也可写成修饰键加字母或数字。只在打字时拿走这个组合。只有 Windows 用</td>
+</tr>
+<tr>
+<td><code>[shortcut] toggle_traditional</code></td>
+<td>快捷键 → Ctrl + Shift + F 切换简繁输出</td>
+<td>空串为关闭（缺省），<code>"ctrl+shift+f"</code> 为 Ctrl + Shift + F；也可写成修饰键加字母或数字。只有 Windows 用</td>
+</tr>
+<tr>
+<td><code>[clipboard] enabled</code>、<code>edge</code></td>
+<td>实验功能 → 逸码剪贴板</td>
+<td><code>enabled</code> 缺省 <code>false</code>；<code>edge</code>：<code>top</code>、<code>bottom</code>（缺省）、<code>left</code>、<code>right</code></td>
+</tr>
+<tr>
+<td><code>[clipboard] history_limit</code></td>
+<td>实验功能 → 最多保留</td>
+<td>缺省 <code>1000</code>，超了删最旧的；改小会立刻删</td>
+</tr>
+<tr>
+<td><code>[clipboard] paused</code>、<code>excluded_apps</code></td>
+<td>实验功能 → 暂停记录、不记录这些程序</td>
+<td><code>paused</code> 缺省 <code>false</code>；<code>excluded_apps</code> 写程序名，不分大小写，缺省是常见的密码管理器</td>
+</tr>
+<tr>
+<td><code>[clipboard] sync_enabled</code>、<code>sync_neon</code></td>
+<td>实验功能 → 局域网同步、同步时显示霓虹灯</td>
+<td><code>sync_enabled</code> 缺省 <code>false</code>，<code>sync_neon</code> 缺省 <code>true</code></td>
+</tr>
+<tr>
+<td><code>[clipboard] device_name</code></td>
+<td>剪贴板面板 → 设备 → 这台设备的名字</td>
+<td>空串用随机的默认名</td>
+</tr>
+<tr>
+<td><code>[shortcut] clipboard</code></td>
+<td>实验功能 → 呼出剪贴板</td>
+<td>缺省 Windows 是 <code>"ctrl+alt+v"</code>，macOS 是 <code>"cmd+shift+v"</code>；至少两个修饰键（macOS、Windows）</td>
+</tr>
+<tr>
+<td><code>[shortcut] translate_selection</code></td>
+<td>快捷键 → 翻译选中文字</td>
+<td>如 <code>"alt+shift+t"</code></td>
+</tr>
+<tr>
+<td><code>[shortcut] predict</code></td>
+<td>快捷键 → 按需 AI 联想</td>
+<td>完整的组合键，设置界面只改修饰键</td>
+</tr>
+<tr>
+<td><code>[shortcut] pronounce</code></td>
+<td>快捷键 → 发音（朗读高亮的候选）</td>
+<td>缺省不绑定（关闭），建议 <code>"ctrl+alt+p"</code>；空串也关闭。只在组句且有候选时接管，其余时候这个组合照常交给应用。只有 Windows 发声</td>
+</tr>
+<tr>
+<td><code>[predict]</code> 一节</td>
+<td>云服务</td>
+<td>见下文</td>
+</tr>
+<tr>
+<td><code>[general] input_log</code></td>
+<td>高级 → 记录输入日志</td>
+<td><code>true</code> / <code>false</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="_4">英文候选的应用名单</h3>
+<p>英文模式只在哪些应用里给候选，由配置文件里 <code>apps</code> 一段的名单决定（「设置 → 输入法切换 → 只在写字的应用里给」打开时）。名单里每一项附有说明，按说明增减应用即可。</p>
+<h2 id="ai">AI 服务</h2>
+<p><code>[predict]</code> 一节对应「设置 → 云服务」：</p>
+<pre><code class="language-toml">[predict]
+enabled = true
+translation_enabled = false
+local_service_enabled = false
+base_url = &quot;https://api.deepseek.com&quot;
+model = &quot;deepseek-v4-flash&quot;
+api_key = &quot;你的 API 密钥&quot;
+</code></pre>
+<ul>
+<li><code>automatic</code>：自动联想，<code>false</code> 时只在按手动联想的组合键时请求。</li>
+<li><code>debounce_ms</code>：停键等待，缺省 300。<code>min_interval_ms</code>：最短请求间隔，缺省 3000。</li>
+<li><code>slots</code>：AI 候选占第一页末尾几格，0 至 4。</li>
+<li>在设置窗口里填的密钥另存在数据文件夹的 <code>.env</code> 里，不写进 <code>config.toml</code>。Linux 上也可以在启动逸码之前设置 <code>YIMA_API_KEY</code> 环境变量。</li>
+<li>改开关、地址、模型或密钥会自动切换并撤销旧请求。</li>
+</ul>
+<p><code>reasoning_effort</code> 留空时不发送推理强度。若接口明确拒绝温度或思考参数，逸码会省略被拒的参数重试，并在同一客户端的后续请求中沿用兼容写法，无需按模型名配置。</p>
+<p>若接口要求替代的 token 上限写法，逸码会保留生成上限，并预留有限的推理额度。首次请求可能因兼容重试而等待更久；若提示超时，可增大同一分节的 <code>timeout_ms</code>。模型必须思考时仍可能增加等待时间与用量。</p>
+<p>从较早版本升级上来的 Linux 配置若仍写着旧的翻译快捷键，改为 <code>translate_selection = "alt+shift+t"</code> 并保存；安装更新不会覆盖你写过的设置。</p>
+<h2 id="linux">Linux</h2>
+<p>Linux 有逸码设置程序，也可以直接改配置文件。几个常用写法：</p>
+<ul>
+<li>换双拼：<code>[general]</code> 下 <code>scheme = "xiaohe"</code>。</li>
+<li>繁体：<code>[general]</code> 下 <code>traditional_variant = "taiwan"</code>；从 0.2.1 及以前升级上来的配置里没有这一行，在 <code>[general]</code> 下加上即可。</li>
+<li>翻页键：<code>[general]</code> 下 <code>page_keys = "-="</code>。修改 Fcitx5 的全局候选翻页热键不会替代它。</li>
+<li>不显示译词：<code>[general]</code> 下 <code>learning_language = "off"</code>。</li>
+<li>界面语言：<code>[general]</code> 下 <code>ui_language = "en"</code>，可选 <code>zh-Hans</code>、<code>zh-Hant</code>、<code>en</code>、<code>ja</code>、<code>es</code>、<code>vi</code>、<code>de</code>，<code>system</code> 跟随系统；不写时是简体中文。</li>
+<li>不想留下任何输入记录（例如 Fcitx4 认不出私密输入框时）：<code>[general]</code> 下 <code>input_log = false</code>、<code>learning = false</code>，改完重启逸码。</li>
+</ul>
+<pre><code class="language-toml">[general]
+scheme = &quot;xiaohe&quot;
+page_keys = &quot;-=&quot;
+</code></pre>
+<h3 id="_5">自定义容错拼写</h3>
+<p>在「拼音输入规则 → 容错拼写」开启功能，再开启「自定义容错拼写」。规则适用全拼（含全拼＋辅码），在词组中也可用，不依赖「拼写纠错」开关。</p>
+<p>手工设置每行一条，例如 <code>dagn = dang</code>。也可把 <a href="https://github.com/rime/home/wiki/SpellingAlgebra">Rime 拼写运算</a> 中的容错片段粘贴进来，例如：</p>
+<pre><code class="language-yaml">speller:
+  algebra:
+    # ===== 容错拼写 =====
+    - derive/^dang$/dagn/
+</code></pre>
+<p>Rime 行从正音生成别名，手写行则是从别名指向正音。只支持这一类 derive 派生，不执行整套 Rime 方案或 YAML 引用。别名限 12 个小写字母；只映射到一个规范音节，有歧义的派生别名跳过，不覆盖标准单音节。关闭开关会保留内容。配置保存在独立的 <code>[tolerant_spelling_rules]</code> 下。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

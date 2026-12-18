@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拼音方案与模糊音 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<h2 id="_1">选择方案</h2>
+<p>「设置 → 输入」里有两个独立的设置：</p>
+<table>
+<thead>
+<tr>
+<th>设置</th>
+<th>可选</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>拼音</td>
+<td>全拼（缺省）、小鹤双拼、自然码、微软双拼、搜狗双拼、智能ABC、小浪双拼、首道双拼、拼音加加、紫光双拼，以及<a href="../advanced/custom-schemes.html#自制双拼方案">自己做的双拼方案</a>；大千注音；关</td>
+</tr>
+<tr>
+<td>形码</td>
+<td>关（缺省）、五笔（86 版），以及自己做的形码方案，见 <a href="wubi.html">五笔与混输</a></td>
+</tr>
+</tbody>
+</table>
+<p>两边可以各自单开，也可以同时开（同时开着就是混输）。两个不能同时关：一边关着时，另一边的「关」是灰的。
+全拼、双拼与注音共用同一份词库、整句与输入习惯，换方案后之前学到的照样有效。中英切换与选哪套方案无关。</p>
+<h2 id="_2">全拼的几个写法</h2>
+<ul>
+<li>打开「u／v（ü）等价」后，<code>lue</code> / <code>nue</code> 与 <code>lve</code> / <code>nve</code> 等价，j / q / x / y 后的 <code>v</code> 也认（<code>tiqv</code> → 提取），带韵母时同样可用（<code>xvexi</code> → 学习、<code>jvan</code> → 卷、<code>yvn</code> → 云）。拼音行按汉语拼音的写法显示 ü：l、n 后写 <code>ü</code>（敲 <code>lve</code> 或 <code>lue</code> 显示 <code>lüe</code>，<code>nv</code> 显示 <code>nü</code>），j / q / x / y 后写 <code>u</code>（敲 <code>qv</code> 显示 <code>qu</code>，<code>jvan</code> 显示 <code>juan</code>）；双拼解出的全拼与九宫格的拼音行也一样。</li>
+<li>「嗯」按习惯用 <code>en</code> 输入（<code>enen</code> → 嗯嗯）；单独敲 <code>ng</code> 也出「嗯」，与其他拼音连写时请用 <code>en</code>。同样单独敲 <code>hng</code> 出「哼」，<code>hm</code> 的候选里有「噷」。</li>
+<li>双拼里单独敲 <code>ng</code>（各方案都是 neng 的键）时，「能」仍在第一，「嗯」排第二。</li>
+<li><code>lo</code> 与 <code>luo</code> 同键，按 luo 处理。</li>
+</ul>
+<p>「设置 → 输入 → 全拼方案的输入规则」有三个独立开关：</p>
+<ul>
+<li><strong>超级简拼</strong>（默认开）：长串声母可保留或拆开 zh、ch、sh，例如 <code>wxqsh</code> 可找「我想去上海」。关闭后普通简拼仍可用。</li>
+<li><strong>u／v（ü）等价</strong>（默认开）：兼容 <code>qu/qv</code>、<code>nue/nve</code>、<code>lue/lve</code> 等写法。关闭后，标准全拼和 <code>v</code> 表示 ü 的正常拼法仍可用。</li>
+<li><strong>容错拼写</strong>（默认关）：额外接受 <code>guen/gun</code>、<code>guei/gui</code>、<code>jiou/jiu</code> 这样的适用韵母写法。不依赖模糊音，也不需要开启自动纠错。</li>
+</ul>
+<h2 id="_3">模糊音</h2>
+<p>「拼音输入规则」集中显示三类设置，但开关仍各自保留：模糊音双向互查近似读音；容错给单个音节加替代写法（内置或自定义）；整段纠错只处理完整的错拼输入。调整其中一个，不会改写其他类已保存的规则。</p>
+<p>十条：z/zh、c/ch、s/sh、n/l、f/h、l/r、an/ang、en/eng、in/ing、eng/ong。缺省全部关闭。</p>
+<p>在「设置 → 输入 → 拼音输入规则 → 模糊音」勾选，macOS 也可在输入法菜单的「模糊音」子菜单勾选。开启 z/zh 后输入 <code>zi</code> 也出 知 / 之、输入 <code>zuangtai</code> 可直接出 状态；开启 f/h 后输入 <code>kaiha</code> 也出 开发、输入 <code>fuangse</code> 可直接出 黄色；开启 en/eng、in/ing 后输入 <code>lenjing</code> / <code>dinwei</code> 同样可直接切出 冷静 / 定位。
+输入正确的词仍然优先，模糊匹配的词排在其后。只敲一个音节时，模糊匹配的常用字排在正确读音的前 9 个字之后（<code>zi</code> 先出 子 字 自 等，接着是 只 知），不会落到生僻字后面。韵母四条只对完整音节生效。全拼、双拼与手机端九宫格、14 键均支持模糊音；拼音为「关」时不可用。</p>
+<h3 id="_4">自定义规则</h3>
+<p>上面十条之外的混淆可以自己加：在「设置 → 输入 → 拼音输入规则 → 模糊音」的「自定义规则」里写成「音=音」，几条用空格隔开，回车保存。</p>
+<ul>
+<li>两边都是声母：<code>zh=j</code>，敲 <code>ji</code> 也出 知。</li>
+<li>两边都是韵母：<code>ian=iang</code>，敲 <code>xian</code> 也出 想。和内置的韵母规则一样，只对完整音节生效。</li>
+<li>两边都是完整音节：<code>fa=hua</code>，敲 <code>hua</code> 也出 发，别的音节不受影响。</li>
+</ul>
+<p>加好的规则排在上面十条后面，可以随时勾选开关；从输入框里删掉就去掉。认不出的写法（两边一个声母一个韵母、拼错的音节）不会加，下面会提示。配置文件里是 <code>[fuzzy]</code> 分节的 <code>custom</code>（全部规则）与 <code>custom_off</code>（其中关着的），见 <a href="../advanced/config-file.html">配置文件</a>。</p>
+<h2 id="_5">双拼</h2>
+<p>九套方案：小鹤、自然码、微软、搜狗、智能ABC、小浪、首道、拼音加加、紫光。</p>
+<ul>
+<li>应用的输入框与候选窗口的拼音行缺省都显示解出的全拼（<code>nihc</code> → <code>ni'hao</code>）。「设置 → 输入」里有两个开关，各管一处：打开「输入框显示按键」，应用的输入框里改为显示敲的键（<code>kdfa</code>）；打开「候选窗显示按键」，候选窗口的拼音行改为显示敲的键。两个都开就是两处都显示按键。macOS 与 Windows 支持「候选窗显示按键」。学习按解出的全拼记录。</li>
+<li>双拼同样支持模糊音。开启 s/sh 后，自然码 / 微软 / 搜狗的 <code>sd</code>、小鹤的 <code>sl</code> 可以查到「双」。</li>
+<li>整串键一个完整音节都配不出来时，按「每键一个声母」的简拼再读一次：拼音加加 <code>im</code> → 什么、<code>zm</code> → 怎么。能正常解出音节的输入不受影响，完整双拼码照旧。</li>
+<li>双拼下不纠正拼写错误。</li>
+<li>双拼下 v / u / i 都是音节键，算式与问字改用 <code>Shift + V</code>、<code>Shift + U</code> 开头，见 <a href="shortcuts.html#换前缀字母">日期、算式与特殊字符</a>。</li>
+</ul>
+<p><strong>同时用全拼</strong>（默认关）：在「设置 → 输入」打开后，双拼方案下打全拼也出候选，同一段输入里两种打法还能混用。适合一台电脑上有人打双拼、有人打全拼：<code>nihao</code> 与 <code>nihc</code> 都出 你好，<code>kaifh</code>（前半全拼、后半双拼）也出 开发。两种读法都能读完整段时按整句得分比较，不会固定让某一种读法排在前面；关掉时只认选定的双拼方案。</p>
+<p>各方案的不同之处：</p>
+<ul>
+<li><strong>零声母</strong>：小鹤 / 自然码写 <code>aa</code> <code>ai</code> <code>ah</code>（a、ai、ang）一族；微软 / 搜狗写 <code>o</code> + 韵母键（<code>oa</code> <code>ol</code> <code>oh</code>）；智能ABC 也写 <code>o</code> + 韵母键，但韵母键按它自己的表（ei 是 <code>oq</code> 不是 <code>oz</code>），且不认双写元音（<code>aa</code> 是 zha、<code>ee</code> 是 che）；紫光同样只写 <code>o</code> + 韵母键（<code>oa</code> <code>or</code> <code>oj</code>），不认双写元音与双写韵母；小浪写 <code>aa</code> <code>ai</code> <code>ah</code> <code>ao</code>、<code>uu</code>（e）、<code>ui</code>（ei）、<code>un</code>（en/eng）、<code>ur</code>（er）、<code>oo</code>（o）、<code>ou</code>（ou）。</li>
+<li><strong><code>;</code> 键</strong>：微软 / 搜狗 / 紫光的 <code>;</code> 为 ing：打拼音时末尾有落单的声母，<code>;</code> 当拼音用（<code>x;</code> → xing）；其他情况下仍为标点。Android 的微软双拼键盘把 <code>;</code> 放在左下角原来 Shift 的位置（往上一划是 Shift），见 <a href="../platforms/android.html#键盘">Android：键盘与打字</a>。</li>
+<li><strong>ü</strong>：微软 / 搜狗的 ü 键为 <code>y</code>：<code>ny</code> / <code>ly</code> 输入女 / 绿，<code>jy</code> / <code>qy</code> / <code>xy</code> / <code>yy</code> 解为 ju / qu / xu / yu，原来的 <code>ju</code> / <code>qu</code> / <code>xu</code> / <code>yu</code> 也可继续使用。其他方案也接受各自 ü 键与 j / q / x / y 的组合，但同键已有的读法优先（微软 <code>jv</code> 仍为 jue，小浪 <code>jv</code> 仍为 jing）。</li>
+<li><strong>智能ABC</strong>：翘舌声母以 <code>a</code> 为 zh、<code>e</code> 为 ch、<code>v</code> 为 sh（<code>ai</code> → zhi、<code>ei</code> → chi、<code>vi</code> → shi）。</li>
+<li><strong>小浪</strong>：翘舌声母以 <code>e</code> 为 zh、<code>i</code> 为 ch、<code>v</code> 为 sh；<code>x</code> 为 ü（<code>lx</code> → lü，<code>nx</code> → nü，<code>jx</code> → ju）；<code>v</code> 兼作韵母 uai 与 ing；键位表没列出的韵母按原拼键输入。<code>en</code> / <code>eng</code>（<code>un</code>）、<code>dia</code> / <code>dai</code>、<code>lia</code> / <code>lai</code>、<code>nen</code> / <code>niang</code> 等同码音节均展开参与候选与整句竞争。</li>
+<li><strong>首道</strong>：翘舌声母以 <code>v</code> 为 zh、<code>i</code> 为 ch、<code>e</code> 为 sh；零声母双写首字母或照全拼输入（<code>aa</code> <code>ai</code> <code>an</code> <code>ao</code> <code>oo</code> <code>ou</code> <code>en</code> <code>er</code>），ang 为 <code>ay</code>，e / ei / eng 以 <code>u</code> 引导（<code>ue</code> <code>ui</code> <code>uf</code>）；ue 在 <code>l</code>（<code>jl</code> → jue），üe 单独在 <code>b</code>（<code>lb</code> → lüe）。<code>den</code> / <code>dia</code>（<code>dk</code>）同码音节均参与候选与整句竞争。</li>
+<li><strong>拼音加加</strong>：翘舌声母以 <code>v</code> 为 zh、<code>u</code> 为 ch、<code>i</code> 为 sh（ch / sh 与小鹤、自然码相反）；主排高频韵母 ai→S、ao→D、an→F、ang→G、ei→W、en→R、eng→T，ing 在 <code>q</code>；ü 在 <code>v</code>（<code>nv</code> 女、<code>lv</code> 绿），üe 在 <code>x</code>（<code>jx</code> → jue、<code>nx</code> → nüe）；零声母以双写为主（<code>aa</code> <code>as</code> <code>af</code>、<code>ee</code> <code>er</code> <code>eq</code>、<code>oo</code> <code>op</code>，注意 en 是 <code>er</code>、er 是 <code>eq</code>），也兼容 o 前缀（<code>oa</code> <code>oe</code>）；不用 <code>;</code> 键。</li>
+<li><strong>紫光</strong>：翘舌声母以 <code>u</code> 为 zh、<code>a</code> 为 ch、<code>i</code> 为 sh（<code>ui</code> → zhi、<code>ai</code> → chi、<code>ii</code> → shi，<code>a</code> 与 <code>i</code> 兼作韵母）；<code>;</code> 为 ing；ü 在 <code>v</code>（<code>nv</code> 女、<code>lv</code> 绿），üe 与 ue、ui 同在 <code>n</code>（<code>jn</code> → jue、<code>yn</code> → yue、<code>gn</code> → gui）；零声母只写 <code>o</code> + 韵母键，不认双写元音（<code>aa</code> 是 cha）也不认双写韵母 <code>ii</code> <code>uu</code>（那是 shi、zhu）。</li>
+</ul>
+<p>双拼同样支持句首与句末中英混输（见 <a href="english-mode.html#在中文模式里打英文">中英文</a>）、<code>Shift + U</code> 后按双拼部件读音拆字（见 <a href="shortcuts.html#按部件拆字">日期、算式与快捷输入</a>），以及出现非法音节断尾时的相邻换位与邻键容错（正常可解码的双拼输入不受影响）。</p>
+<p>键位不合手、或想用的方案不在上面，可以自己做一套，见 <a href="../advanced/custom-schemes.html#自制双拼方案">自制方案与码表</a>（macOS、Windows、Linux）。</p>
+<h3 id="_6">键位提示</h3>
+<p>记不住键位时，可以让候选窗口旁边显示当前方案的键盘：每个键标着它的韵母，占键的翘舌声母（zh / ch / sh）标在右上角。敲了声母之后，能接着拼成音节的键变绿并写出那个音节，拼不出的键变暗。</p>
+<p>在「设置 → 输入」的「键位提示」里选：</p>
+<ul>
+<li><strong>卡住时显示</strong>：敲到一半停顿一下，或者敲出拼不成音节的键时才出现，打得顺的时候看不到。出现之后这次输入一直留着，上屏后收起。</li>
+<li><strong>一直显示</strong>：输入时一直显示。</li>
+</ul>
+<p>「键位提示大小」「键位提示不透明度」调键盘的大小与不透明度。键盘放在候选窗口背向光标的一侧，不会盖住正在输入的那一行；哪儿都放不下时这次不显示。
+macOS 与 Windows 支持；Windows 上需用逸码渲染器显示候选窗口（缺省就是）。五笔的字根图用同一组设置，见 <a href="wubi.html#字根图">五笔与混输</a>。</p>
+<h2 id="_7">大千注音</h2>
+<p>Windows、macOS 与 Linux 均支持（Android 也有注音键盘）。「设置 → 输入」的「拼音」选「大千注音」后，按大千键盘布局敲注音符号，候选与全拼共用同一份词库。打拼音时的按键改为：</p>
+<table>
+<thead>
+<tr>
+<th>操作</th>
+<th>按键</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>上屏高亮候选</td>
+<td><code>Enter</code>（Windows 与 Linux 上可在快捷键设置里换成别的键）</td>
+</tr>
+<tr>
+<td>将注音符号原样上屏</td>
+<td><code>Shift + Enter</code></td>
+</tr>
+<tr>
+<td>一声 / 轻声</td>
+<td><code>Space</code>（敲完声调后再按 <code>Space</code> 可选词）</td>
+</tr>
+<tr>
+<td>声调与符号（继续输入，不选词）</td>
+<td>主键盘数字键，<code>-</code> <code>;</code> <code>,</code> <code>.</code> <code>/</code></td>
+</tr>
+<tr>
+<td>常用标点（避开韵母键冲突）</td>
+<td><code>Ctrl + ,</code>（，）、<code>Ctrl + .</code>（。）、<code>Ctrl + ;</code>（；）、<code>Ctrl + /</code> 或 <code>Ctrl + '</code>（、）、<code>Ctrl + -</code>（——）</td>
+</tr>
+<tr>
+<td>直接输入数字与运算符</td>
+<td>小键盘数字与运算符</td>
+</tr>
+</tbody>
+</table>
+<p>大千键盘把主键盘数字键与 <code>- ; , . /</code> 都分给了注音符号和声调，所以注音下主键盘数字键不再直接选词（用方向键选中候选后可按数字选词），选词用 <code>Enter</code>；<code>Space</code> 在缺少声调时补一声，敲完声调后再按 <code>Space</code> 可选词。需要输入被占用的标点时用 <code>Ctrl + , . ; / ' -</code>，数字可直接用小键盘。
+敲了声调的音节，同声调的字词排在前面（ㄇㄚ 一声先出 妈，ㄇㄚˇ 先出 马），整句也按声调转（ㄨㄛˇ ㄒㄧㄤˇ ㄇㄞˋ 出 我想卖），不敲声调不限。</p>
+<h2 id="_8">自定义拼写纠错</h2>
+<p>在「设置 → 输入 → 拼音输入规则」下面打开「自定义拼写纠错」卡片。每行用 <code>错拼 = 正确全拼</code> 写一条规则，例如 <code>nihooma = nihaoma</code>，点「保存规则」后再打开此开关。它和模糊音不同：规则是单向的，只在全拼中尝试匹配整个输入，不替换词中一小段、不自动上屏。能正常得到候选的正确读法仍然优先。双拼、注音、英文和纯形码不使用自定义规则。</p>
+<p>关闭自定义开关不会删除规则；「恢复已保存内容」只撤销未保存的编辑。若要清除全部规则，删空编辑框再保存。规则保存在本地 <code>config.toml</code> 的 <code>[spelling_rules]</code> 中。也可粘贴 Rime 配置中的「自动纠错」区或其中的 <code>derive/模式/替换/</code> 规则；其他指令不导入，存在歧义的映射不会自动使用。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

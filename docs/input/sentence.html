@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>整句、简拼与纠错 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<h2 id="_1">整句</h2>
+<p>无需切换模式，连续输入整句后再上屏：<code>jintiantianqihenhao</code> 的首选即为「今天天气很好」。
+整句打到最后一个字时只敲声母也能提前出整句：<code>youdiandongx</code> 的首选就是「有点东西」，与补全成 <code>youdiandongxi</code> 一致。</p>
+<p>整句、长句的几个候选看着差不多时，次选里和首选不一样的字换一种颜色显示（<code>shixianyibianshuruzhongwenzhengju</code> 的次选「实现一边输入中文政局」里标出「政局」），一眼就能看出差在哪。首选四个字以上、两条字数相同时才标；macOS、Windows 与 Android 用逸码渲染器时显示，颜色由主题决定，见 <a href="../advanced/custom-themes.html#和首选不一样的字">自制主题</a>。</p>
+<p>一段拼音分几次选完时，先选的词留在输入框里，整段选完才一起上屏，见 <a href="../getting-started/first-input.html#选错了词">选错了词</a>。</p>
+<h3 id="_2">按词跳着改与按音节跳光标</h3>
+<p>长句里只有中间某个词不对时，macOS 上按 <code>⌃ + V</code>、Windows 上按 <code>Ctrl + V</code>：首选整句的第一个词先定下来留在输入框里，候选换成从下一个词起的（整句剩下的部分、下一个词的各种写法）。
+再按一次再定下一个词，跳到要改的词时选它的正确写法，后面的照常接着出；按 <code>Backspace</code> 撤回上一次定下的词。
+只在打字时拿走该组合键，没在打字时照常交给应用；可在「设置 → 快捷键」里改键或关掉。</p>
+<p>也可以直接按 <code>Ctrl + 字母</code>（macOS 为 <code>⌃ + 字母</code>）把光标跳到对应首字母的音节前（连按在同首字母音节间循环），或用 <code>Ctrl + ← / →</code>（macOS 为 <code>⌥ + ← / →</code>）按音节移动光标、<code>Ctrl + Backspace</code>（macOS 为 <code>⌥ + Backspace</code>）删除光标前一个音节。</p>
+<h3 id="_3">词库里没有的词</h3>
+<p>想打的词不在词库里（新词、网络用语、人名）时，可以从第一个字开始逐字选：</p>
+<ul>
+<li>拼音能完整拆成几个音节时（<code>shishan</code>），对得上的整词之后只跟少数几个猜出来的长词（时尚潮流），接着就是首个音节的单字（是、时、十、屎……）。</li>
+<li>一长串拼音时（<code>shiyanshiqing…</code>）也一样：整句和开头几个音节的词再多，第一页最晚第九个也是首个音节的单字，多出来的词排到单字后面。</li>
+<li>把一个完整的音节拆开才读得出的词（<code>shishan</code> 读成 <code>shi s h an</code> 的「事实」）排在最后。</li>
+<li>逐字选完一次，这个词就记住了：下次打同样的拼音或它的简拼（<code>ss</code>），它排第一。整句也是（20 个字以内）；一次就选中、由几个词拼成的 6 字以内整句也记住（<code>jiaoyizhongxin</code> 选了 交易中心，下次 <code>jyzx</code> 也出），见 <a href="../personalize/habits.html">输入习惯</a>。</li>
+</ul>
+<h2 id="_4">简拼</h2>
+<p>只敲每个字的声母同样可用：<code>jttqhh</code> 出「今天天气很好」。
+两三个字母的简拼通常仍按词处理（<code>sj</code> 出「时间」），需要整句时多输入几个音节。和全拼一样，几个词之后就是首字母的单字（<code>ss</code> 的「是、说、上……」）；再往后至多几十个词，接着是其余的单字，想要的词不在前面时可以逐字选。用全拼选过的词，下次打它的简拼也排在前面。</p>
+<h3 id="_5">零声母简写</h3>
+<p>习惯把零声母音节也按单字母简写时，可在「设置 → 输入 → 零声母简写」（配置 <code>[general] zero_initial_abbreviation = true</code>）打开。打开后全拼下 <code>a</code> 可代表 a / ai / an / ang / ao、<code>e</code> 代表 e / ei / en / eng / er、<code>o</code> 代表 o / ou（<code>aquan</code> 出「安全」、<code>e'liao</code> 出「饵料」）。因为这类简写可能与正常全拼重码（如 <code>ezi</code> 的 蛾子 / 儿子、<code>ahao</code> 的 啊好 / 爱好），默认关闭；只在全拼下生效。</p>
+<h2 id="_6">拼写纠错</h2>
+<ul>
+<li><strong>拼音拼不通时</strong>（多敲、少敲、两键颠倒、敲错一个字母）：<code>nihooma</code> → 你好吗，<code>woxiagnqu</code> → 我想去，<code>mingtain</code> → 明天。
+  拼音行把要改动的字母以删除线标出并保留原位，候选全部按纠正后的拼音给出。
+  相邻两键颠倒时不必等整个词输完：<code>mignt</code>、<code>migntia</code> 就已给出「明天」，继续输入即可；
+  两种纠正都说得通时优先按颠倒解释（<code>mignti</code> → 命题，而不是改一个字母的 面体）。</li>
+<li><strong>每个音节都对时</strong>：照原样读得出由常用词组成的句子，就按原样排第一，纠正只当备选：<code>shabi</code> 首选「傻逼」，不会被纠成「杀不」。
+  照原样只拼得出一个个单字或生僻的碎片时，纠正仍可排第一：<code>meiganxi</code> → 没关系（<code>gan</code> 视为 <code>guan</code>），<code>zanen</code> → 咱们。</li>
+</ul>
+<p>只有纠正后的句子明显比原样通顺时才纠正；合法的简拼（<code>nhao</code>、<code>womend</code>）不会被误纠，整段为英文词的输入（<code>hello</code>）也不纠正。</p>
+<h3 id="_7">关闭拼写纠错</h3>
+<p>在「设置 → 输入 → 纠错」关掉「拼写纠错」（配置 <code>[general] spelling_correction = false</code>），之后不再自动猜测敲错的字母；<a href="fuzzy-and-shuangpin.html">全拼输入规则和模糊音</a>仍按各自的开关生效，记住的习惯性错误也不再用（记录保留，重新打开后照常起作用）。</p>
+<h3 id="_8">不需要纠正时</h3>
+<p><code>Enter</code> 仍将所敲字母原样上屏。原样上屏过一次的字母串，此后不再纠正。</p>
+<h3 id="_9">记住习惯性错误</h3>
+<p>被接受的纠正会被记住：习惯将 <code>shuo</code> 敲成 <code>shou</code> 的话，几次之后「我说」会自然排到前面。记住的错误同样遵守上面的规则：敲的拼音照原样读得通时，它只让纠正那一条更靠前，不会顶掉原样的首选。用 <code>Backspace</code> 删除后改选会一并撤销这次记录。</p>
+<p>双拼与五笔下不纠错：双拼敲错一个键改变的是整个声母或韵母，五笔敲的是字根编码，都不是拼错一个字母的情形。</p>
+<h2 id="_10">本地整句模型</h2>
+<p>逸码桌面端随包自带自研三元语言模型<strong>含章·章句</strong>，不开额外模型即可直接整句输入，速度最快、零额外下载与内存开销。如果想进一步提高长句与上下文准确度，可在下面的「实验功能」里按需下载本地神经模型：<strong>知意</strong>（轻量 / 均衡 / 高精三档）与<strong>含章·通变</strong>。所有模型全部在本机 CPU 上离线运行（纯本地推理，无需独立显卡），不联网、不发送任何内容。Linux 版随包带通变，在「设置 → 候选」打开「本地整句模型」就能用。</p>
+<ul>
+<li>敲完一段拼音停一下（或连续输入过程中后台跟进），整句候选会换成模型认为更通顺的那句；模型还在算时先显示按随包词库算出的句子，不会卡住敲键。</li>
+<li>长句（六个字左右起）里，通变造出的句子和按词库算出的句子放在一起比，排出最通顺的那句；短的输入、最后一个字的拼音还没打完、或拼音敲错被纠正时，按词库算出的句子或词排第一，通变造的排在后面。中英混打、词库拼不出完整句子时也由它补出整句。</li>
+<li>模型只调整整句候选，词候选的先后不受它影响。三个字以上的词或短整句（包括备选整句与通变生成的纯汉字短句）在同样的拼音下选过一次，下次就会排在最前（例如 <code>zuoshangjiao</code> 选过「左上角」、<code>weiqinquan</code> 选过「未侵权」，不再先出「做上叫」或「为侵权」）；两字词在同样的拼音下选满两次也会排在本地整句前面，有明确前文时仍由选词模型结合上下文决定。</li>
+<li>已经翻到后面的页或用方向键移过高亮时，模型的结果不再换掉正在看的这页。</li>
+<li>输入法刚启动的瞬间模型还在加载，这段时间按随包词库出句。</li>
+<li>纯五笔方案（不含 <code>z</code> 键临时拼音反查）不经过拼音整句与神经重排，五笔用户无需下载本地整句模型。</li>
+<li>知意与含章·通变都会参考光标前面的字。应用不让读上下文时（部分终端、Electron 应用），改看你刚才在这个输入框里打的字，换了应用或输入框就从头算，一分钟没打字也不再算；这个时长是配置文件 <code>[model]</code> 分节的 <code>context_memory_seconds</code>，填 0 表示一直算。</li>
+</ul>
+<p>不想用时，在「设置 → 实验功能」把开着的模型关掉，或在「设置 → 候选」关掉「本地整句模型」，回到只按内置含章·章句排序；与 AI 服务互不影响。
+换用自己的模型见 <a href="../advanced/data-files.html#换用自己的本地整句模型">数据文件与日志</a>。</p>
+<h3 id="_11">实验功能</h3>
+<p>macOS 与 Windows 上「设置 → 实验功能」提供两套不同路线、共四档可手动下载的离线本地模型，两端使用同一套纯本地 CPU 推理引擎，无需额外安装运行库：</p>
+<ul>
+<li><strong>知意（轻量 / 均衡 / 高精）· 上下文选词重排</strong>：由<a href="https://github.com/dd1000001000/zhiyi_ime">知意输入法</a>的作者训练并授权。它在词库拼出的候选整句基础上，结合光标前的文字做上下文重排，<strong>日常整句首选率最高、光标前有字时提升最明显</strong>，按设备性能提供三档：</li>
+<li><strong>知意·轻量</strong>（约 41 MB）：延迟极低、额外内存仅约 55–65 MB，适合轻薄本、旧设备或在意续航的用户。</li>
+<li><strong>知意·均衡</strong>（推荐，约 167 MB）：速度与准确度均衡，适合 16 GB 及以上内存的日常主力机。</li>
+<li><strong>知意·高精</strong>（约 194 MB）：长上下文下全拼与双拼首选率最高，适合硬件充裕、追求最高首句直接上屏率的用户。</li>
+<li>开启知意时还可按需选「性能模式」：省电、均衡、准确（macOS 还提供「自动」：插电时准确、电池供电时均衡、开启系统低电量模式时省电），觉得发热或偏慢时可切到省电。</li>
+<li><strong>含章·通变（约 40 MB）· P2C 拼音直出生成</strong>：逸码自主训练的端到端拼音转汉字（P2C）模型。与知意最大的区别在于<strong>不依赖词库切词</strong>——直接看着拼音与光标前文逐字造出整句，再与词库结果联合排序。因此在<strong>词库里没有的词、中英混输、双拼长句与敲错补救</strong>等词库容易切碎的场景下尤为擅长，同时体量小、额外内存仅约 50–60 MB。</li>
+</ul>
+<h4 id="vs">怎么选：知意 vs 含章·通变</h4>
+<p>一句话选型：<strong>想要最高日常首选率选知意（按配置挑轻量 / 均衡 / 高精）；想要不依赖词库直接造句（常打新词、中英混输、双拼）或小体量省内存选含章·通变。</strong></p>
+<p>下表基于 5,000 句多领域盲测语料（带前文）与 300 句逐键实测（纯 CPU 推理，Mac 为 Apple M5 Pro，Windows 为 AMD Ryzen AI 9 H 465）：</p>
+<table>
+<thead>
+<tr>
+<th>档位</th>
+<th>路线</th>
+<th style="text-align: right;">下载 / 磁盘</th>
+<th style="text-align: right;">净增内存 ΔRSS</th>
+<th style="text-align: right;">全拼（首选/前三）</th>
+<th style="text-align: right;">小鹤双拼（首选/前三）</th>
+<th style="text-align: right;">每键中位耗时 (Mac / Win)</th>
+<th>适合场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>内置·含章·章句</td>
+<td>随包三元统计</td>
+<td style="text-align: right;">随包</td>
+<td style="text-align: right;">+0 MB</td>
+<td style="text-align: right;">57.7% / 63.5%</td>
+<td style="text-align: right;">55.7% / 61.2%</td>
+<td style="text-align: right;">0.8 ms / 3.3 ms</td>
+<td>极速零负担、老设备，或纯五笔用户</td>
+</tr>
+<tr>
+<td>含章·通变</td>
+<td>P2C 拼音直出</td>
+<td style="text-align: right;">~40 / 44 MB</td>
+<td style="text-align: right;">+52–59 MB</td>
+<td style="text-align: right;">64.2% / 79.1%</td>
+<td style="text-align: right;">63.5% / <strong>79.2%</strong></td>
+<td style="text-align: right;">7.5 ms / 25.1 ms</td>
+<td>不依赖词库造句；词库外新词、中英混输、双拼与小体量</td>
+</tr>
+<tr>
+<td>知意·轻量</td>
+<td>上下文重排</td>
+<td style="text-align: right;">~41 / 46 MB</td>
+<td style="text-align: right;">+54–65 MB</td>
+<td style="text-align: right;">68.5% / 79.5%</td>
+<td style="text-align: right;">65.9% / 76.4%</td>
+<td style="text-align: right;"><strong>4.5 ms / 15.9 ms</strong></td>
+<td>轻薄本与低内存高性价比甜点，响应最快</td>
+</tr>
+<tr>
+<td>知意·均衡（推荐）</td>
+<td>上下文重排</td>
+<td style="text-align: right;">~167 / 209 MB</td>
+<td style="text-align: right;">+167–233 MB</td>
+<td style="text-align: right;">70.1% / 80.9%</td>
+<td style="text-align: right;">67.4% / 77.9%</td>
+<td style="text-align: right;">7.4 ms / 22.0 ms</td>
+<td>16 GB+ 日常主力机，速度与准确度兼顾</td>
+</tr>
+<tr>
+<td>知意·高精</td>
+<td>上下文重排</td>
+<td style="text-align: right;">~194 / 238 MB</td>
+<td style="text-align: right;">+214–265 MB</td>
+<td style="text-align: right;"><strong>72.2% / 82.0%</strong></td>
+<td style="text-align: right;"><strong>69.5%</strong> / 78.8%</td>
+<td style="text-align: right;">11.4 ms / 31.3 ms</td>
+<td>硬件充裕，追求最高首句直接上屏率</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>注：「首选」指直接按 <code>Space</code> 上屏；「前三」指无需翻页、在前 3 位内即可按数字键或 <code>;</code>/<code>'</code> 选中。完整语料清洗、逐键计时与统计检验口径见「<a href="model-benchmark.html">本地模型评测方法</a>」。</p>
+</blockquote>
+<p>点「下载」后显示进度条，可以取消；下完自动启用。同一时间只用一个模型，开了一个就关掉另一个，全部关着就只用内置含章·章句排序。模型同时连 Gitee 与 GitHub，哪边先响应从哪边下，断了换另一边，每一块都核对校验值。模型出了新版时按钮变成「更新」，点了就地换成新版，不用重启输入法。模型列表上方写着列表更新的时间，点「刷新」重新获取，离线时接着用上次取到的列表。Linux 版目前随包提供含章·通变，尚未接入在线下载列表。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

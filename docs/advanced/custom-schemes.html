@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自制方案与码表 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>完整版自带逸码 V20、易码（四二顶／三定）和奕码（四二顶／三定）。在「设置 → 输入 → 形码方案」直接选择，不用先导入码表。要换单字码表，从当前方案的单字码表入口选择文件、设为默认；恢复内置默认只影响当前码表，不会删除其他方案的数据。</p>
+<p>自制方案放在<a href="data-files.html#数据文件">数据文件夹</a>的 <code>custom/schemes</code> 文件夹里，每个方案一个子文件夹，文件夹名就是方案的标识：只能用小写字母、数字、<code>-</code> 与 <code>_</code>，不能与内置方案的写法（如 <code>xiaohe</code>、<code>pinyin</code>）重名。
+子文件夹里必须有一个 <code>scheme.toml</code>，没有它的文件夹不算方案。以下几项各种方案通用，都可省略，分享方案时写上，别人知道是谁的、能不能再分发：</p>
+<pre><code class="language-toml">name = &quot;我的方案&quot;       # 设置与状态条里显示的名字，省略时用文件夹名
+author = &quot;某某&quot;
+version = &quot;1.0&quot;
+description = &quot;一两句话说这套方案是什么&quot;
+license = &quot;CC-BY-4.0&quot;
+</code></pre>
+<p>方案根目录下的 <code>schemes/public/</code> 不属于某个方案。Windows 的各方案共用符号表和对应的 YAML 源文件放在这里；每个方案的源文件和各自生成的缓存仍留在该方案目录。旧版根目录的符号表仍能读取，无需手动搬文件。</p>
+<p>要让多个方案共用一套设置，在 <code>schemes/public/common-input.toml</code> 中写要共享的项目，例如：</p>
+<pre><code class="language-toml">[overlay]
+page_size = 5
+</code></pre>
+<p>然后在方案总目录 <code>schemes/schemes.toml</code> 中明确引用：</p>
+<pre><code class="language-toml">[[scheme]]
+id = &quot;my-shape&quot;
+type = &quot;code&quot;
+defaults = &quot;public/common-input.toml&quot;
+dicts = [&quot;../public/common-words.tsv&quot;] # 可选的共用形码词表
+
+[scheme.overlay]
+page_size = 7  # 仅此方案覆盖共享默认值
+</code></pre>
+<p>未引用的文件不会生效。模板只接受可按方案覆盖的候选数、辅码键和选词键；顶功与自动上屏规则仍由单个方案管理。当前方案、外观、账号和密钥仍在各自的全局设置里。</p>
+<p>自制双拼与形码支持 macOS、Windows 和 Linux；下面的辅码功能仍仅支持 macOS 与 Windows。</p>
+<p>Linux 每秒检查方案与码表变动，个人方案优先于同名随包方案。实际方案变化会取消未上屏输入；配置文件解析失败时保留上次有效配置。码表缺失或不可读时回退到拼音。</p>
+<p>Windows 会在后台检查当前自制方案的配置和引用码表。内容改动后（即使文件大小和时间戳没变），校验成功才在结束组字后应用；源文件损坏时继续使用上一份可用配置。文本形码表会在方案的 <code>build</code> 目录生成可重建的 <code>.ym</code> 缓存，原文件不受影响。</p>
+<p>Windows 用快捷键轮切方案时，若下一套方案的主码表损坏、没有可用条目，或者无法保存选项，仍保留当前方案和正在输入的内容。切换成功后旧候选会关闭，可按新方案重新输入。</p>
+<h2 id="_1">自制双拼方案</h2>
+<p><code>scheme.toml</code> 里写：</p>
+<pre><code class="language-toml">type = &quot;shuangpin&quot;     # 必须写，表示这是双拼方案
+name = &quot;我的小鹤&quot;
+base = &quot;xiaohe&quot;        # 拿哪套内置方案当底子，只写要改的键；省略时从空白开始
+
+[finals]               # 韵母键：键 = 韵母，一个键放几个韵母时写成列表；若同一声母配多个韵母均合法（如 t = [&quot;ui&quot;, &quot;ie&quot;] 下的 dt → dui / die），所有合法音节均展开参与候选与整句竞争
+k = &quot;uai&quot;
+&quot;;&quot; = &quot;ing&quot;            # ; 要加引号
+
+[initials]             # 翘舌声母：键 = zh / ch / sh
+v = &quot;zh&quot;
+
+[zero]                 # 零声母：音节 = 两键写法，几种写法时写成列表，第一种是主写法
+ang = [&quot;ah&quot;, &quot;ag&quot;]
+</code></pre>
+<ul>
+<li><code>base</code> 可以是 <code>xiaohe</code>（小鹤）、<code>ziranma</code>（自然码）、<code>microsoft</code>（微软）、<code>sogou</code>（搜狗）、<code>abc</code>（智能ABC）、<code>xiaolang</code>（小浪）、<code>shoudao</code>（首道）、<code>jiajia</code>（拼音加加）、<code>ziguang</code>（紫光）。</li>
+<li>三张表都按「键」（零声母按音节）整条替换底子里的那一条。要把一个韵母挪到别的键，原来那个键也要重写，否则两个键都能打出它；写成空的（<code>k = ""</code>）就是撤掉这个键上的韵母。</li>
+<li>声母键只放 zh、ch、sh，其余声母就是字母本身，所以不能放在 b、p、m 这类本身就是声母的键上。</li>
+<li><code>;</code> 只能当韵母键（第二个键），和微软双拼的 ing 一样：前面有落单的声母时它是拼音，否则仍是标点。</li>
+<li>写错了（键不是字母、韵母不存在、零声母写法不是两个键）的方案不会出现在设置里；有音节打不出来时照样能用，<a href="data-files.html#运行日志">运行日志</a>里会列出是哪些。</li>
+</ul>
+<p>放好之后切回设置窗口，在「设置 → 输入 → 拼音」里选它，内置双拼排在前面、自己的方案紧随其后。模糊音、「输入框显示按键」与「候选窗显示按键」、键位提示与内置双拼一样可用。</p>
+<h2 id="_2">自制形码方案</h2>
+<pre><code class="language-text">schemes/
+└── huma/
+    ├── scheme.toml   （方案说明，必须有）
+    └── table.tsv     （码表）
+</code></pre>
+<p>码表是纯文本，每行「词、编码、词频」，以 Tab 分隔，词频可省略；<code>#</code> 开头的行是注释：</p>
+<pre><code class="language-text">一   ggll    90000
+开发  gant    900
+</code></pre>
+<ul>
+<li>编码只能是英文字母，不区分大小写；编码里有其他符号的行会被跳过。</li>
+<li>同一单字母编码的词按码表中的行顺序排列，第一行优先，不受词频影响。</li>
+<li>词组编码通常需在码表里写全。明确声明五笔组词规则的方案还可学习连续输入的新词，不会为整份拼音词库自动生成形码。</li>
+<li>满码长度按码表里最常见的编码长度算（五笔是 4），个别更长的编码不影响。</li>
+</ul>
+<p><code>scheme.toml</code> 里除了通用的几项，还可以写：</p>
+<pre><code class="language-toml">table = &quot;table.tsv&quot;   # 码表文件名，省略时为 table.tsv
+auto_commit = true    # 满码唯一自动上屏的缺省值，省略时为开
+top = true            # 顶字的缺省值，省略时为开
+code_length = 4       # 满码几个字母，省略时按码表里最常见的编码长度
+phrase_rule = &quot;wubi86&quot; # 可选：仅兼容 86 五笔取码规则的方案使用；省略时不自动组词
+</code></pre>
+<p><code>auto_commit</code> 与 <code>top</code> 只是缺省值，在设置里改过的以设置为准。空的 <code>scheme.toml</code> 也行。</p>
+<p>随包的 86 五笔自带组词规则。自己导入的方案即使也叫 <code>wubi86</code>，仍须明确填写 <code>phrase_rule</code>，避免给不兼容的码表套用五笔规则。</p>
+<p><code>phrase_rule = "wubi86"</code> 按最长单字编码取码：二字取各前两码，三字取前两字首码与第三字前两码，四至十字取前三字与末字首码。缺少所需单字编码时不造词；五笔组词开关与字数上限由 <code>[auto_phrase]</code> 控制，不影响拼音与双拼学习。</p>
+<p>放好之后重新打开设置，在「设置 → 输入 → 形码」里选它。文件夹名为 <code>wubi86</code> 的方案会替换随包的五笔，可以用来换一份五笔码表。
+只想加几个自己的词，不用换码表，见 <a href="../personalize/dictionaries.html#导入五笔词库">导入五笔词库</a>。</p>
+<h2 id="_3">辅码码表</h2>
+<p>从「设置 → 输入 → 码表 → 导入码表」导入的码表，最小的一份 <code>my.dict.yaml</code>（正文每行是「词、Tab、码」）：</p>
+<pre><code class="language-yaml">---
+name: 我的码表
+version: &quot;1&quot;
+...
+
+开发  kf
+开放  kf
+鹤   hn
+</code></pre>
+<ul>
+<li>码只用小写字母 a–z；同一个词写多行就有多条码，码列里也可用空格分隔多个码。</li>
+<li>头部 <code>---</code> 到 <code>...</code> 之间可写 <code>name</code>（码表列表里显示的名字）、<code>version</code>、<code>columns</code> 列名与 <code>import_tables</code> 合表；没有头、直接每行「词、Tab、码」的纯文本也接受。</li>
+<li>第三方码表（如小鹤形）由用户从其官方渠道取得，按上述格式整理后导入。</li>
+</ul>
+<h3 id="_4">自制辅码方案</h3>
+<p>导入的码表只认码表里写了的词。很多辅码码表只收单字，想让词也能筛，就把它做成方案：</p>
+<pre><code>schemes/
+  shouyou/
+    scheme.toml
+    table.tsv
+</code></pre>
+<pre><code class="language-toml">type = &quot;aux&quot;           # 必须写
+name = &quot;我的首右&quot;
+table = &quot;table.tsv&quot;    # 可省略，缺省 table.tsv；也可以是 .dict.yaml 或导入过的 .qj
+
+[words]
+2 = &quot;AaBa&quot;             # 两字词：每个字各取第一码
+3 = &quot;AaBaCa&quot;
+4 = &quot;AaBaCaZa&quot;         # 四字及更长：前三字与最后一字各取第一码
+</code></pre>
+<ul>
+<li><code>[words]</code> 是词码规则：码表里没有这个词时，按词长挑一条规则，从每个字的码里拼出词的码；最长的那条也管更长的词。码表里写了的词仍用自己的码。</li>
+<li>规则里大写字母选字：<code>A</code> 是第一个字、<code>B</code> 第二个……<code>Z</code> 是最后一个字、<code>Y</code> 倒数第二个；小写字母选这个字码里的第几个字母，<code>a</code> 第一个、<code>z</code> 最后一个。与 Rime 的写法一致。</li>
+<li>字有几条码时，词按各种组合都算，敲哪一条都能筛到。</li>
+<li>不写 <code>[words]</code> 就和导入的码表一样，只认码表里写了的词。</li>
+</ul>
+<p>方案和导入的码表一起列在「码表」组里，在「辅码方案」里选它才生效；不用了直接删掉文件夹。改了方案文件，输入法过一两秒自动重读。</p>
+<h2 id="windows">查看方案附加词库（Windows）</h2>
+<p>在方案清单用 <code>dicts</code> 声明的附加词库，显示在「词库 → 方案附加词库」。
+列表只显示词库名；展开后可查看来源方案、源文件路径和缓存状态。
+文本词库可点「重建缓存」，既不改写原文件，也不会移除上一个可用版本；
+直接使用的已编译词库无需缓存。构建失败时会明确提示，输入法可继续使用同一来源的上一版。
+通过文本方案生成的 <code>build</code> 缓存直接保存在 <code>build/</code>，不再另建版本文件夹。当前版例如 <code>pinyin_simp.ym</code>，历史版例如 <code>pinyin_simp-2026120113.ym</code>（UTC 时间）。同名不同来源会加短标识，同一小时多次生成会加区分尾码；系统不允许的文件名字符会替换。
+每份数据默认保留当前版及最近两份不同内容的有效版本。Windows 若仍占用旧的当前文件，会先使用验证通过的带日期文件，之后再尝试切换；占用或无法验证的文件不会强行删除。原始方案、用户手工词库和发布词库不受缓存清理影响。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

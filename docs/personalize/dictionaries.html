@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>词库 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<h2 id="_1">随包词库</h2>
+<p>随包的是基础词库、通用词库与成语词库，都列在「设置 → 词库 → 随包词库」里，缺省都开着，三本都能开关。</p>
+<ul>
+<li><strong>基础词库</strong>：约 34 万条（13 万常用词加 21 万补充词）。关掉后它的词不再出，单字照常能打，词和整句里的词全靠你导入或下载的词库，适合想整套换用自己词库的时候。</li>
+<li><strong>通用词库</strong>：127 万条，2 到 30 字，从公开语料里整理出来，还在边用边清理。
+  读音一样时，基础词库的词排在它前面；它里面的长词也不会在没敲完时提前出现，比如敲 <code>anzhao</code> 不出「按照相关」，敲全了才出。</li>
+</ul>
+<p><strong>领域词库</strong>在页面下方的下载列表里装：法律、医学、地名、诗词名句、IT、财经、饮食、动物、汽车、历史人物。
+领域词库只决定「有没有这个词」，不改变整句的排法。</p>
+<p>基础词库收了 3.6 万个生僻字（规范字表以外的扩充汉字与台湾罕用字），用拼音能打出，排在同音字最后，不参与整句：
+<code>fiao</code> 出 覅，<code>biangbiangmian</code> 出 𰻝𰻝面。系统字体没有的字会显示成方框。</p>
+<h2 id="_2">下载词库</h2>
+<p>「设置 → 词库」页的下半部分列出逸码词库仓库里能下载的词库与释义表：macOS 与 Windows 上分「可下载的词库」「可下载的释义表」两节，Linux 上用上方的「词库 ｜ 释义表」切换看哪一类；词库有不止一种语言时按语言分组。每本写明简介、作者、大小和许可，作者名能点的点了打开作者主页；别人整理的名称旁标「第三方」。
+列表在打开设置时取一次，没联网时显示上次取到的那份，列表上方写着是什么时候取的，点「刷新」重新取。点「下载」后装进你的数据文件夹，和导入的词库一起列在「我的词库」里，缺省开着，可以开关，也能移除；
+下载列表里装好的那本写着「✓ 已安装」（Linux 不写），旁边的「删除」点两下删掉；词库仓库里有新版本时多一个「更新」。同时点了好几本时依次下载，还没轮到的显示「排队中」，可以取消。</p>
+<p>从旧版本升级上来时，以前随包、你开着的领域词库，以及学习语言用到的释义表，会在打开设置时自动依次下载回来，下完和升级前一样。</p>
+<p>释义表是候选旁译词用的表，「候选 → 译文」正在用的那张标着「当前译文语言」：日语、西班牙语、越南语、德语要下载，英语和英文候选旁的中文随包就有。下载后输入法自动换上，不用重启；它不出现在「我的词库」里，比随包的同一张表新时用下载的。</p>
+<h2 id="_3">自动组词</h2>
+<p>「设置 → 输入 → 五笔自动组词」可开启「自动学习五笔新词」，并选择「最大词长」：2～10 个汉字，默认 4 字。这两个设置只控制五笔连续组词，包括混输中连续选中的五笔词，不改变拼音和双拼的学习规则。</p>
+<ul>
+<li>同一段拼音分次选完一次即学习，整段记忆最多 20 字；由多字词组成、6 字以内的整句一次选中也会记住。分开输入的连续词仍需重复 3 次后学习，不受五笔组词开关和最大词长限制。</li>
+<li>五笔连续上屏的字词首次组合后即记住，按单字全码取词码，不受简码输入影响。最长 10 字的词仍使用 4 码；只组合完整上屏词，不截取词内的字。</li>
+<li>标点、英文、原样上屏、焦点变化或编辑操作打断五笔组词。混输时，拼音与五笔分别学习，不把拼音输入串作为五笔编码。</li>
+<li>关闭不删除已学词，也不关闭词频排序学习。关闭「学习输入习惯」或进入私密输入时，不学习新词。</li>
+</ul>
+<p>自定义形码需明确提供兼容的五笔组词规则。macOS、Windows 与 Linux 提供这组设置。Android 使用相同的学习规则，应用设置暂未提供独立的自动组词控件。</p>
+<h2 id="_4">导入自己的词库</h2>
+<p>从「设置 → 词库 → 导入与管理」按用途选择：</p>
+<ul>
+<li><strong>全局拼音词库</strong>：给全拼、双拼等拼音方案增加普通候选。</li>
+<li><strong>方案形码词库</strong>：给当前形码方案增词，不替换主码表。只想给某个拼音方案指定词库，可到同页「方案词库」查看文件放置和重载说明。</li>
+<li><strong>自定义短语</strong>：让指定输入码给出固定文字，全局使用；仅供当前方案使用时，改用「输入 → 方案简码」。</li>
+<li><strong>辅码表</strong>：用单字辅码筛选已有候选。全局可选，但只有在「输入 → 辅码」启用并选中对应表后才使用。</li>
+</ul>
+<p>「导入全局拼音词库」可一次选多个文件，接受五种：</p>
+<ul>
+<li><strong>文本词库</strong>（<code>.tsv</code> / <code>.txt</code>）：每行「词、拼音、词频」，以 Tab 分隔，拼音音节间以空格分隔：<code>逸码 qing jian   100</code>。拼音可以带数字声调（<code>ni3 hao3</code>，轻声写 5 或 0），也可以不带，打字时一样。ü 写作 <code>v</code>，写成 <code>lue</code> / <code>nue</code> 的也认。</li>
+<li><strong>Rime 词库</strong>（<code>.dict.yaml</code>）：读取名称和词条（每行「词、拼音、可选的权重」）。不支持它引用的其他词库、自定义列顺序或方案配置。只有词、没写拼音的行按下面一条补读音。</li>
+<li><strong>只有词的词表</strong>（<code>.txt</code>，或没写拼音的 Rime 词库）：每行一个词，也可以写「词、词频」；读音按随包的基础词库与领域词库自动补：
+  词表里写明的读音优先，其次是词库里的整词读音，再次按词库切分（<code>中华人民共和国</code> 用「中华」「人民」「共和国」的读音），剩下的单字取最常用的读音。
+  字不在随包词库里的词跳过不导入，结果里会列出跳过了几条、前几个是哪些词。</li>
+<li><strong>搜狗细胞词库</strong>（<code>.scel</code>）：从搜狗词库网站下载的词库，读取词条与拼音，不带词频（统一按 100 算），名称取文件名。</li>
+<li>
+<p><strong>逸码词库</strong>（<code>.ym</code>、旧版 <code>.qj</code>，或压缩过的 <code>.qjz</code>）：别人做好的词库文件，自带名称与许可证；<code>.qjz</code> 导入时自动解开，不用先解压。</p>
+</li>
+<li>
+<p>导入后列在随包词库之下，显示名称、条数、许可证，并自动启用；输入法通常在约一秒内用上，不用重启。</p>
+</li>
+<li>单个文件失败不影响其余文件，完成后显示每个文件的结果；没有可用词条的文件不能导入。</li>
+<li>可单独开关；「移除」只把文件挪到一旁，不删除，彻底删除见 <a href="../help/uninstall.html#只清除一部分">卸载</a>。</li>
+<li>「导出…」把一本存成 TSV（<code>词、拼音、词频</code>，知道声调的带数字调，开头几行注释写名称与许可），可以拿去改了再导入，下载的词库也能导出。</li>
+<li>同名的词库重新导入会替换旧的。Rime 词库要经相应的导入入口转换，直接放进逸码的数据文件夹不会生效。</li>
+</ul>
+<p>Android 的词库在逸码应用里导入，见 <a href="../platforms/android-settings.html#词库">Android：生词本与设置</a>。</p>
+<h2 id="_5">屏蔽词</h2>
+<p>导入的词库里有时会带进一堆用不上的词，而且词频填得很高，打错一两个字母都能顶到第一页。把它们加进屏蔽词，候选里就不再出现。</p>
+<p>最方便的是在设置里加：</p>
+<ul>
+<li>在候选上点右键，选「屏蔽这个词」（Windows 与 macOS 的候选窗都有）</li>
+<li>在「设置 → 词库 → 屏蔽词」最上面的「新增屏蔽词」里输入，按回车添加；下面列着已经屏蔽的词，新加的在前，每条右边有「移除」</li>
+</ul>
+<p>也可以直接改配置文件，在 <code>[dictionaries]</code> 下加一行：</p>
+<pre><code class="language-toml">[dictionaries]
+blocked = [&quot;优惠券&quot;]
+</code></pre>
+<p>按<strong>含有</strong>算：屏蔽「优惠券」，「优惠券领取」「优惠券代码」也一起不出现。
+自定义短语不受影响——那是你自己写下的原文。改完保存就行，输入法约一秒内重新读配置，不用重启。</p>
+<p>「屏蔽这个词」只对词库来的词给，而且只对<strong>三个字以上</strong>的中文候选给：单字和两字词太常用，
+右键点错一下就会连带挡掉一大片；要屏蔽这类词，到设置里手动加。用户词与自定义短语是你自己写下的原文，屏蔽词管不到它们。</p>
+<p>设置页与配置文件在 Windows、macOS、Linux 上都能用；右键「屏蔽这个词」只有 Windows 与 macOS 的候选窗有。安卓还不支持屏蔽词。</p>
+<h2 id="_6">导入五笔词库</h2>
+<p>先在「设置 → 输入 → 形码」选择五笔或其他目标方案，再到「词库 → 导入方案形码词库」。形码第二列是连写编码（如 <code>gant</code>）；带空格的 <code>kai fa</code> 是拼音，请改从「导入全局拼音词库」导入。只有单字的文件不能自动区分，请按用途选择入口。</p>
+<p>五笔词库每行「词、编码、词频」，以 Tab 分隔，词频可省略，<code>#</code> 开头的是注释；Rime 的五笔词库也行：</p>
+<pre><code class="language-text">逸码  getu    100
+</code></pre>
+<ul>
+<li>导入的词与随包五笔码表合在一起用，不用整份替换码表。同一个编码下按词频排，想让自己的词排在前面就把词频写大一些。</li>
+<li>词库记给导入时明确选中的形码方案，未选方案不能导入。换成别的形码方案后它不生效，换回来照常用。若另一方案已用了同名词库，先改源文件名，避免覆盖。</li>
+<li>列表里名字后面带着方案名，例如「我的五笔词（五笔（86））」，和拼音词库一样可以开关、移除。</li>
+<li>macOS、Windows 与 Linux 支持；Android 还不能导入五笔词库。Linux 上导入、修改或删除后约一秒内生效。</li>
+</ul>
+<p>如果只是想敲 <code>eg</code> 输出 <code>e.g.</code>，请到「设置 → 自定义短语」添加，或在那里导入 <code>e.g.&lt;Tab&gt;eg</code>（用真正的 Tab 分隔）。普通拼音词库不能把自定编码变成拼音读音。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

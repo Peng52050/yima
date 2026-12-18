@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日期、算式与特殊字符 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<h2 id="_1">日期、时间、星期</h2>
+<table>
+<thead>
+<tr>
+<th>输入</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>rq</code> / <code>sj</code> / <code>xq</code></td>
+<td>当天日期、当前时间、星期。单独输入时，整组写法排在普通拼音候选前面</td>
+</tr>
+<tr>
+<td><code>jq</code> / <code>jr</code></td>
+<td>未来的节气 / 常见节日，含今天，按日期从近到远排列（1901–2099 年）</td>
+</tr>
+<tr>
+<td><code>riqi</code> / <code>shijian</code> / <code>xingqi</code></td>
+<td>候选里出现「日期」「时间」「星期」时，前三种写法紧跟这个词，其余排在候选末尾</td>
+</tr>
+</tbody>
+</table>
+<p>打「世纪」可用 <code>sji</code>。<code>vnow</code> 及其加减天数写法沿用 <code>rq</code> 的日期格式。常用写法排在前面。</p>
+<table>
+<thead>
+<tr>
+<th>输入</th>
+<th>前三条</th>
+<th>其余（举例）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>rq</code></td>
+<td><code>2026年11月9日</code>、<code>2026-11-09</code>、<code>11月9日</code></td>
+<td><code>2026/11/09</code>、<code>2026.11.09</code>、<code>20261109</code>、<code>26-11-09</code>、<code>09/11/2026</code>（欧式）、<code>11/09/2026</code>（美式）、<code>2026-W45-1</code>、<code>二〇二六年十一月九日</code></td>
+</tr>
+<tr>
+<td><code>sj</code></td>
+<td><code>19:06</code>、<code>19:06:23</code>、<code>19点06分</code></td>
+<td>带毫秒、带日期、12 小时制（<code>下午7:06</code>、<code>7:06 PM</code>）、纯数字（<code>190623</code>、<code>20261109190623</code>）、文件名友好（<code>20261109_190623</code>）</td>
+</tr>
+<tr>
+<td><code>xq</code></td>
+<td><code>星期一</code>、<code>周一</code>、<code>礼拜一</code></td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_2">算式、中文数字与日期</h2>
+<p>以 <code>v</code> 开头：</p>
+<table>
+<thead>
+<tr>
+<th>输入</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>v1+2</code></td>
+<td>算式：出 <code>3</code> 与 <code>1+2=3</code>，支持 <code>+ - * / ^</code>、括号、小数</td>
+</tr>
+<tr>
+<td><code>v123</code></td>
+<td>中文数字：一百二十三 与 壹佰贰拾叁；金额：一百二十三元整 与 壹佰贰拾叁元整</td>
+</tr>
+<tr>
+<td><code>v123.5</code></td>
+<td>小数读法：一百二十三点五 与 壹佰贰拾叁点伍；金额：一百二十三元五角 与 壹佰贰拾叁元伍角（小数最多两位，到分）</td>
+</tr>
+<tr>
+<td><code>v1998-3-8</code></td>
+<td>中文日期：一九九八年三月八日；另有 1998年3月8日 与 1998-03-08，分隔符 <code>-</code> / <code>/</code> / <code>.</code> 都可以</td>
+</tr>
+<tr>
+<td><code>vnow</code></td>
+<td>今天的日期，写法与 <code>rq</code> 相同</td>
+</tr>
+<tr>
+<td><code>vnow+4</code> / <code>vnow-4</code></td>
+<td>四天后 / 四天前。也可以写 <code>vnow;4</code>（分号，或冒号 <code>vnow:4</code>；不带符号按往后算）</td>
+</tr>
+<tr>
+<td><code>v1234.9.9-7</code> / <code>v1234.9.9+30</code></td>
+<td>指定日期往前 7 天 / 往后 30 天。只认完整年月日，且偏移的符号要和日期分隔符不同</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>日期按<strong>四位年份 + 月 + 日</strong>认；年份不是四位（<code>v98-3-8</code>）或月日不合法（<code>v1998-2-30</code>）时按算式算。单年份与年月也要四位（<code>v1632</code> 查崇祯五年，<code>v123</code> 仍按算式），三段完整日期放宽到三位（<code>v755.4.1</code> 是天宝十四年）。</li>
+<li><code>-</code> 与 <code>/</code> 既可以是日期分隔符也可以是减号：<code>v1998-3-8</code> 同时给日期写法与算式结果，日期在前、算式在后，由用户挑。认不出来的写法（<code>v1-2-3</code>）按算式算。</li>
+<li>以 <code>v</code> 开头后，数字与运算符都进算式，不再用于选词或翻页；选第二项用 <code>↑</code> / <code>↓</code> 加 <code>Space</code>，<code>Enter</code> 将所敲内容原样输出。</li>
+<li>以 <code>v</code> 开头的英文词（<code>very</code>）不受影响，仍给出英文候选。</li>
+</ul>
+<h2 id="_3">时间戳</h2>
+<p><code>vts</code> 出四个候选：Unix 秒、UTC（RFC 3339，<code>2026-09-03T11:06:23Z</code>）、Unix 毫秒、带时区的 ISO 8601（<code>2026-09-03T19:06:23+08:00</code>）。数字键照常选词；值取自敲下 <code>vts</code> 那一刻，选词前不会变。</p>
+<p>分号后面写时刻，按那个时刻算：<code>vts;2024-03-04</code> 是那天的本地零点，<code>vts;2024-03-04.12:09:38</code> 是那一刻。分隔符 <code>.</code> <code>-</code> <code>/</code> <code>:</code> 都认，可以混着用，<strong>段数决定精度</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>段数</th>
+<th>写法</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3</td>
+<td><code>vts;2024.3.4</code></td>
+<td>年月日（本地零点）</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>vts;2024.3.4.12</code></td>
+<td>到小时</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>vts;2024.3.4.12.9</code></td>
+<td>到分</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>vts;2024.3.4.12.9.59</code></td>
+<td>到秒</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>vts;2024.3.4.12.9.59.383</code></td>
+<td>到毫秒</td>
+</tr>
+</tbody>
+</table>
+<p>参数里只能敲数字和 <code>.</code> <code>-</code> <code>/</code> <code>:</code> <code>;</code>；空格是上屏键，分段请用上面几种符号。数不合法（<code>2024.2.30</code>、<code>12.9.60</code>）就不出候选。</p>
+<h2 id="_4">位运算与子模式</h2>
+<p><code>v&lt;名字&gt;:&lt;语句&gt;</code>：名字后面接冒号（中英文都行，分号也认），再写语句。</p>
+<table>
+<thead>
+<tr>
+<th>子模式</th>
+<th>写法</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>vbit:</code></td>
+<td><code>vbit:1&lt;&lt;3</code></td>
+<td>64 位有符号位运算，出十进制 / 十六进制 / 二进制 / 中文数字</td>
+</tr>
+<tr>
+<td><code>vbitu:</code></td>
+<td><code>vbitu:1&lt;&lt;3</code></td>
+<td>64 位无符号</td>
+</tr>
+<tr>
+<td><code>vbit8:</code> <code>vbit16:</code> <code>vbit32:</code> <code>vbit64:</code> <code>vbit128:</code></td>
+<td><code>vbit8:0xff</code></td>
+<td>指定位宽，按补码解释（<code>vbit8:0xff</code> 是 -1）</td>
+</tr>
+<tr>
+<td>加 <code>u</code> 后缀</td>
+<td><code>vbit8u:0xff</code>、<code>vbit128u:not0</code></td>
+<td>无符号</td>
+</tr>
+</tbody>
+</table>
+<p>运算符照 C++：<code>&lt;&lt;</code> <code>&gt;&gt;</code> <code>&amp;</code> <code>|</code> <code>^</code> <code>~</code> <code>%</code> <code>+ - * /</code>，也认写出来的英文 <code>shl</code> <code>shr</code> <code>and</code> <code>or</code> <code>xor</code> <code>not</code>（<code>1shl10</code>、<code>0xffand3</code>）。十六进制写 <code>0x</code>，二进制写 <code>0b</code>。</p>
+<p>输入法里没有空格，运算符要和数字连写。</p>
+<p>名字认不出来时（<code>vfoo:bar</code>）走原来的算式，不报错。</p>
+<h2 id="_5">进制转换与统计</h2>
+<table>
+<thead>
+<tr>
+<th>子模式</th>
+<th>写法</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>vbase;</code></td>
+<td><code>vbase;128;16</code></td>
+<td>把 128 从十进制换成十六进制：<code>80</code>、<code>128(10) = 80(16)</code>、<code>0x80</code></td>
+</tr>
+<tr>
+<td><code>vbase;</code></td>
+<td><code>vbase;255;2</code></td>
+<td>换二进制：<code>11111111</code>、<code>0b11111111</code></td>
+</tr>
+<tr>
+<td><code>vstat;</code></td>
+<td><code>vstat;1;2;3;4</code></td>
+<td>一串数的统计量</td>
+</tr>
+<tr>
+<td><code>vtrans;</code></td>
+<td><code>vtrans;sort;3;1;2</code></td>
+<td>对一串数做变换：<code>1 2 3</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>vbase</code> 的名写在前、进制写在后，支持 2–36 进制；参数认不出来就不出候选。</p>
+<p><code>vstat</code> 出来的是<strong>纯数字</strong>，按这个顺序给：</p>
+<pre><code>平均 → 中位数 → 众数 → 方差 → 样本方差 → 标准差 → 极差 → 最小与最大 → 总和 → 个数 → 排序
+</code></pre>
+<p>众数（每个数都只出现一次时没有）与样本方差（只有一个数时没有）<strong>缺了就不占位</strong>，后面的往前挪。
+所以 <code>vstat;1;2;3;4</code> 出来是 <code>2.5</code>、<code>2.5</code>、<code>1.25</code>、<code>1.666667</code>…，第三位是方差不是众数。</p>
+<p>参数里<strong>有一个认不出来的就整条不出候选</strong>（<code>vstat;1;2;x</code> 不会悄悄按 1、2 算）。</p>
+<p><code>vtrans</code> 第一个参数写算子，后面是要处理的那串数。出来的也是一串数，用半角空格隔开，候选旁标出算子的名字。</p>
+<table>
+<thead>
+<tr>
+<th>算子（别名）</th>
+<th>做什么</th>
+<th><code>3;1;2</code> 的结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sort</code>（<code>asc</code>）</td>
+<td>升序</td>
+<td><code>1 2 3</code></td>
+</tr>
+<tr>
+<td><code>desc</code>（<code>rsort</code>）</td>
+<td>降序</td>
+<td><code>3 2 1</code></td>
+</tr>
+<tr>
+<td><code>reverse</code>（<code>rev</code>）</td>
+<td>原序倒过来，不比大小</td>
+<td><code>2 1 3</code></td>
+</tr>
+<tr>
+<td><code>minmax</code>（<code>norm</code> <code>mm</code>）</td>
+<td>最小最大归一化到 0～1</td>
+<td><code>1 0 0.5</code></td>
+</tr>
+<tr>
+<td><code>z</code>（<code>std</code> <code>zscore</code>）</td>
+<td>标准化（z 分数，按总体标准差）</td>
+<td></td>
+</tr>
+<tr>
+<td><code>log</code>（<code>ln</code>）、<code>log10</code>（<code>lg</code>）、<code>sqrt</code></td>
+<td>自然对数、常用对数、平方根</td>
+<td></td>
+</tr>
+<tr>
+<td><code>diff</code>（<code>d</code>）</td>
+<td>一阶差分，结果比原来少一个数</td>
+<td><code>-2 1</code></td>
+</tr>
+<tr>
+<td><code>smooth</code>（<code>ma</code>）</td>
+<td>三点滑动平均</td>
+<td><code>2 2 1.5</code></td>
+</tr>
+<tr>
+<td><code>median</code>（<code>med</code>）</td>
+<td>中值滤波，窗口 3</td>
+<td></td>
+</tr>
+<tr>
+<td><code>low</code>（<code>lowpass</code>）</td>
+<td>低通：指数平滑，α = 0.5</td>
+<td></td>
+</tr>
+<tr>
+<td><code>high</code>（<code>highpass</code>）</td>
+<td>高通：原值减低通</td>
+<td></td>
+</tr>
+<tr>
+<td><code>bin</code>（<code>bin5</code>）</td>
+<td>等宽分 5 箱，给出每个数在第几箱（从 1 数）</td>
+<td></td>
+</tr>
+<tr>
+<td><code>uniq</code></td>
+<td>去重，保留第一次出现的顺序</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>滑动平均和中值滤波在两端窗口放不下三个数，<strong>只用还在范围里的两个数</strong>算：<code>vtrans;smooth;3;1;2</code> 的第一个数是 3 和 1 的平均 <code>2</code>。所以两端的值跟中间算法不一样，两个数取中值也就是取平均。</li>
+<li>对数和平方根遇到不能算的数（取对数时有零或负数，开方时有负数）<strong>整条不出</strong>，不会给 NaN。差分只有一个数时也不出。</li>
+<li>不写算子（<code>vtrans;2;3;4</code>）就把能算的都给一遍：升序、归一化、z 分数、差分、滑动平均、中值滤波、分箱，再加上能算的对数与平方根。</li>
+<li>参数里有一个认不出来的，整条不出候选，跟 <code>vstat</code> 一样。</li>
+</ul>
+<p>参数之间用分号（全角也认）。<strong>逗号不行</strong> —— 中文模式下逗号敲下去是标点，会直接上屏，进不了缓冲区。</p>
+<h2 id="uuid">UUID</h2>
+<p><code>vuuid</code> 出四个候选：随机的 UUID v4、按时间排序的 v7，以及同一个 v4 的全大写与去掉连字符两种写法。数字键照常选词。
+全拼下直接敲 <code>uuid</code> 也行，UUID 跟在英文词 uuid 之后。每次重新输入都是一组新的值。</p>
+<h2 id="_6">按部件拆字</h2>
+<p>不会读的字，<code>u</code> 后依次打各部件的拼音：<code>umumu</code> 出「林」，<code>uniuniuniu</code> 出「犇」，<code>uyanshe</code> 出「话」「谢」。候选旁标出这个字的读音（林 lín），数字键选中上屏。</p>
+<ul>
+<li>部件按从左到右、从上到下的顺序打；偏旁按它本来的字读，讠 读 yan、氵 读 shui、扌 读 shou。
+  个别部件按日常叫法认：<code>囗</code> 形同口，按 kou 打（<code>ukoumu</code> 出「困」），按它本来的 wéi 读也认。</li>
+<li>双拼方案下按 <code>Shift + U</code> 进入问字后，可直接按当前双拼方案敲各部件读音（例如小鹤双拼 <code>Uhoho</code> 出「炎」、<code>Uujuj</code> 出「出」「屾」），同时兼容全拼部件与笔画输入。</li>
+<li>打到一半就出候选，整串对上的排在前面，同样对上的按常用程度排。</li>
+<li>不需要 AI 服务。开着 AI 服务时，同一串拼音还会照常发去问字（见下一节）。</li>
+<li>拆法来自<a href="http://kaifangcidian.com/">開放詞典網</a>的漢語拆字字典（CC BY 3.0）。</li>
+</ul>
+<h2 id="_7">按笔顺找字</h2>
+<p>知道怎么写、不知道读什么、也拆不成部件时，<code>u</code> 后直接打笔顺。五个键代替五种笔画：</p>
+<table>
+<thead>
+<tr>
+<th>键</th>
+<th>笔画</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>h</code></td>
+<td>横</td>
+</tr>
+<tr>
+<td><code>s</code></td>
+<td>竖</td>
+</tr>
+<tr>
+<td><code>p</code></td>
+<td>撇</td>
+</tr>
+<tr>
+<td><code>n</code></td>
+<td>点、捺</td>
+</tr>
+<tr>
+<td><code>z</code></td>
+<td>折</td>
+</tr>
+</tbody>
+</table>
+<p><code>uhspn</code> 出「木」（横竖撇捺），<code>uhspnhspn</code> 出「林」。打几笔就出几笔的候选，打得越全越准，第一个是笔顺刚好对上的那个。</p>
+<p><strong>倒着打也行</strong>：从最后一笔往前，<code>unpsh</code> 同样出「木」。</p>
+<h2 id="_8">部件与笔画混着打</h2>
+<p>一半拆得出、一半只记得笔顺时，两种连着打，不用加分隔：</p>
+<table>
+<thead>
+<tr>
+<th>输入</th>
+<th>拆法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>umuhspn</code></td>
+<td>木(mu) + 木的笔顺</td>
+</tr>
+<tr>
+<td><code>uheszh</code></td>
+<td>禾(he) + 口(szh)</td>
+</tr>
+<tr>
+<td><code>uphspnkou</code></td>
+<td>禾的笔顺 + 口(kou)</td>
+</tr>
+</tbody>
+</table>
+<p>不用记规则：同一串会按「全读音」「混合」「全笔画」排成三档，对得越全的越靠前。</p>
+<h2 id="_9">按编号输入字符</h2>
+<p><code>u</code> 后接十六进制的字符编号（Unicode 码点），得到对应的字符：<code>u4e00</code> 出「一」，<code>u+1f600</code> 出 😀。</p>
+<p><code>u</code> 后接拼音是问字，答案需开启 AI 服务，见 <a href="../cloud/question-and-translate.html#问字">问字与翻译</a>。</p>
+<h2 id="_10">换前缀字母</h2>
+<p><code>v</code> 与 <code>u</code> 可在「设置 → 快捷键」的「表达式」「问字」里改，只能是 v、u、i 三个字母（它们不作为任何拼音的开头）；选了另一个正在用的字母，两者对调。</p>
+<p>双拼与五笔拼音混输下 v / u / i 都是编码键，改为按住 <code>Shift</code> 输入：<code>Shift + V</code> 后接算式（<code>V1+2</code>），<code>Shift + U</code> 后接拼音或编号（<code>U4e00</code>），与搜狗、微软双拼一致。只在还没打拼音时生效；改过前缀字母的，按改后的字母加 <code>Shift</code>。
+单用五笔时没有这些前缀。</p>
+<h2 id="windows">当前方案简码（Windows）</h2>
+<p>在“设置 → 输入 → 方案简码”选择“导入当前方案简码”。导入 UTF-8 文本，每行用制表符分开编码与词条，也可选择 Rime 词典。选完文件仍可操作设置窗口。若两列都像编码，先在“方案简码”下确认这些行的列序；然后在原页查看目标方案、条数、重复与无效行，并选择合并、替换本方案或取消。合并会保留现有同码词的顺序。混输时绑定当前形码方案。“词库置顶”按方案保存，默认开启。关闭后简码仍可参与候选。屏蔽词不因置顶重现。</p>
+<p>源表保存在 <code>user/schemes/&lt;方案&gt;/shortcodes.source</code>，导入前将上一版保存在同目录的 <code>shortcodes.previous</code>，可通过“恢复上一个简码表”撤销本次导入。Windows 输入法在结束组字后自动加载，不必重启。缓存位于该方案的 <code>build/shortcodes.ymsc</code>，可由源表重建。旧版按方案保存的文本在首次导入前仍能读取。旧全局表不再自动加载，文件保留，可选择它导入需要的方案。</p>
+<h3 id="_11">奕码切换顶功</h3>
+<p>Windows 的 <code>Ctrl+Shift+D</code> 只在明确支持配对切换的奕码方案中生效。在四二顶和三定之间切换，再按一次恢复原模式和个人规则。这个快捷键不修改方案文件或配置，需先结束组字。标准逸码、易码、全拼、五笔和未声明支持的方案不占用此键。</p>
+<h3 id="v20">逸码 V20 二码顶</h3>
+<p>项目自带逸码 V20 使用 <code>AU</code> 后跟零个或多个小码：首键为大码、第二键大小码皆可，之后小码继续。当前高亮词若已经完整，下一大码会顶出该词并起下一段。四键不是上限，例如 <code>wjii</code> 仍可继续为 <code>wjiii</code>；<code>hkouuu</code> 是六码。默认不自动提交，启用后只在精确唯一且没有更长候选时提交。一简用空格确认。旧方案中显式设置的 <code>AUBU</code> 或 <code>AUBB</code> 规则不会被改写。</p>
+<h3 id="42">易码和奕码 42 顶</h3>
+<p>支持 42 顶的方案在第四个连续字母到达时，若前两个键只有一个完整词可选，提交它并保留第三、四键；如果在二码时用方向键明确选中一个完整词，第四键仍按那次选择顶出；未明确选择的重码或前缀词不会被自动提交。第三键后可按空格确认三码词，也可重新移动高亮，不会被早先的二码选择覆盖。易码的独立分号词组通道还未开放。</p>
+<h3 id="windows_1">引导造词（Windows）</h3>
+<p>默认按反引号键（<code>`</code>），输入拼音后选词。可以逐段选字词，选完整段才会收录，不会和上一段已经上屏的内容拼在一起。再按一次引导键取消；组字时按 Esc 放弃也不会收录。只接受带有读音的多字词。私密输入和关闭造词时不会收录。</p>
+<p>如果引导键已经被当前方案用作编码键，请在「设置 → 快捷键 → 造词引导键」改用其他标点。正在用 Rime 导入的同一标点时，两项可分开设置。</p>
+<h3 id="windows_2">显式造词（Windows）</h3>
+<p>拼音或注音组字时，用 <code>Shift + Space</code> 把暂存的字词和当前高亮候选一起上屏并收录。须选到整段末尾，且至少有两个带完整读音的汉字。收录成功时，在显示候选窗的布局中会短暂提示词条和编码；未收录时原输入不变，可以继续选字。</p>
+<p>引导造词是先按引导键、选完整段才保存；显式造词是已经选好时用快捷键一次确认。两者都不依赖自动连选造词，但关闭学习、关闭造词或输入框未确认非私密时不保存词条。Hook 模式不能验证输入框是否私密，仍可正常打字，但不能造词。若应用暂不允许确认输入范围，可先开始拼音组字，再按引导键。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>

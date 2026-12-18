@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>五笔与混输 · 逸码 Yima 文档</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e5e5e5;--acc:#2b6cb0;--nav:#f7f8fa}
+@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e8e8e8;--mut:#9aa0a6;--bd:#333;--acc:#63a4e0;--nav:#1e2026}}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg);line-height:1.7}
+header{padding:14px 24px;border-bottom:1px solid var(--bd);font-weight:600}
+header a{color:var(--acc);text-decoration:none}
+.wrap{display:flex;max-width:1100px;margin:0 auto}
+nav{width:230px;flex:none;padding:20px 16px;border-right:1px solid var(--bd);background:var(--nav);font-size:14px;max-height:calc(100vh - 53px);overflow:auto;position:sticky;top:0}
+nav .grp{font-weight:600;margin:14px 0 6px;color:var(--mut)}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 0}
+nav a:hover{color:var(--acc)}
+main{padding:28px 36px;flex:1;min-width:0}
+h1{font-size:26px;margin:0 0 16px}
+h2{font-size:20px;margin:28px 0 12px;border-bottom:1px solid var(--bd);padding-bottom:6px}
+h3{font-size:17px;margin:20px 0 8px}
+a{color:var(--acc)}
+code{background:var(--nav);padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:var(--nav);padding:14px;border-radius:8px;overflow:auto}
+pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;margin:14px 0}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left}
+th{background:var(--nav)}
+blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:6px 14px;color:var(--mut)}
+.foot{margin-top:40px;padding-top:16px;border-top:1px solid var(--bd);color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header><a href="/docs/index.html">逸码 Yima</a> · 使用文档</header>
+<div class="wrap">
+<nav><div class="grp">开始使用</div>
+<a href="/docs/getting-started/index.html">开始使用</a>
+<a href="/docs/getting-started/install.html">安装</a>
+<a href="/docs/getting-started/first-input.html">第一次输入</a>
+<a href="/docs/getting-started/keys.html">按键速查</a>
+<a href="/docs/getting-started/portable.html">Windows 便携版</a>
+<a href="/docs/getting-started/settings.html">设置窗口</a>
+<div class="grp">打字</div>
+<a href="/docs/input/sentence.html">整句、简拼与纠错</a>
+<a href="/docs/input/english-mode.html">中英文</a>
+<a href="/docs/input/index.html">打字</a>
+<a href="/docs/input/punctuation.html">标点、符号与表情</a>
+<a href="/docs/input/shortcuts.html">日期、算式与特殊字符</a>
+<a href="/docs/input/fuzzy-and-shuangpin.html">拼音方案与模糊音</a>
+<a href="/docs/input/wubi.html">五笔与混输</a>
+<a href="/docs/input/aux-code.html">辅码</a>
+<a href="/docs/input/traditional.html">繁体输出</a>
+<a href="/docs/input/model-benchmark.html">本地模型评测方法</a>
+<a href="/docs/input/vietnamese.html">越南语 Telex</a>
+<div class="grp">学语言</div>
+<a href="/docs/learning/translation.html">候选旁的译词</a>
+<a href="/docs/learning/vocabulary.html">生词本</a>
+<a href="/docs/learning/index.html">学语言</a>
+<a href="/docs/learning/statistics.html">统计</a>
+<div class="grp">个性化</div>
+<a href="/docs/personalize/appearance.html">外观与主题</a>
+<a href="/docs/personalize/keys-settings.html">改按键</a>
+<a href="/docs/personalize/phrases.html">自定义短语</a>
+<a href="/docs/personalize/dictionaries.html">词库</a>
+<a href="/docs/personalize/index.html">个性化</a>
+<a href="/docs/personalize/habits.html">输入习惯</a>
+<a href="/docs/personalize/clipboard-sync.html">局域网同步剪贴板</a>
+<div class="grp">AI 服务</div>
+<a href="/docs/cloud/predict.html">云联想与整句补全</a>
+<a href="/docs/cloud/question-and-translate.html">问字与翻译</a>
+<a href="/docs/cloud/sentence-translation.html">AI 补译</a>
+<a href="/docs/cloud/index.html">AI 服务（可选）</a>
+<div class="grp">各平台</div>
+<a href="/docs/platforms/differences.html">平台差异</a>
+<a href="/docs/platforms/linux.html">Linux</a>
+<a href="/docs/platforms/android.html">Android：键盘与打字</a>
+<a href="/docs/platforms/android-tools.html">Android：工具与 AI</a>
+<a href="/docs/platforms/android-settings.html">Android：生词本与设置</a>
+<a href="/docs/platforms/index.html">各平台</a>
+<div class="grp">隐私与帮助</div>
+<a href="/docs/help/privacy.html">隐私</a>
+<a href="/docs/help/faq.html">常见问题</a>
+<a href="/docs/help/feedback.html">反馈问题</a>
+<a href="/docs/help/uninstall.html">卸载</a>
+<a href="/docs/help/index.html">隐私与帮助</a>
+<div class="grp">进阶</div>
+<a href="/docs/advanced/config-file.html">直接编辑配置文件</a>
+<a href="/docs/advanced/data-files.html">数据文件与日志</a>
+<a href="/docs/advanced/custom-themes.html">自制主题</a>
+<a href="/docs/advanced/custom-schemes.html">自制方案与码表</a>
+<a href="/docs/advanced/index.html">进阶</a></nav>
+<main>
+<p>macOS、Windows 与 Linux 支持形码（Android 另有五笔键盘）。Linux 的 Fcitx5、Fcitx4 与 IBus 共用方案与按键规则。</p>
+<h2 id="_1">开启</h2>
+<p>「设置 → 输入 → 形码」选「五笔（86）」。随包只有 86 版五笔，也可以放入自己的形码方案，见 <a href="../advanced/custom-schemes.html#自制形码方案">自制方案与码表</a>。</p>
+<ul>
+<li><strong>单用五笔</strong>：把同一页的「拼音」设为「关」。</li>
+<li><strong>五笔拼音混输</strong>：拼音方案保持开着，见下文<a href="#混输">混输</a>。</li>
+</ul>
+<p>Linux 上修改方案、码表或已启用的五笔词库后约一秒内生效；实际方案变化会取消各输入框尚未上屏的编码，不会把旧编码写入正文。其他设置不取消输入。方案缺失或不可读时回退到拼音。</p>
+<h2 id="_2">自动组词</h2>
+<p>「设置 → 输入 → 五笔自动组词」可开关五笔新词学习，并设置最大 2～10 个汉字（默认 4 字）。五笔连续输入的新词首次即记住，取码不受输入时使用简码的影响；四字及以上取前三字与末字的首码。开关与长度不影响拼音和双拼的学习规则，见 <a href="../personalize/dictionaries.html#自动组词">自动组词</a>。</p>
+<h2 id="_3">打字</h2>
+<p>敲的是编码而不是读音：<code>ggll</code> 出 一，<code>khlg</code> 出 中国，<code>gant</code> 出 开发。候选窗口顶部原样显示敲的编码。</p>
+<ul>
+<li>编码打到哪儿算哪儿，按已敲的部分查词。单字母码的候选按码表中的顺序排列；其他编码打全的词排在更长编码的词前面，这就是二级 / 三级简码。</li>
+<li>空格上屏高亮候选，数字键选词，翻页、删除、上屏与拼音一致；左右键按单个字母移动光标。候选旁的译词、输入习惯与生词本也照常。</li>
+<li>打出的字词后面照样跟着它的 emoji（<code>ga</code> 的 开 后面是 🔓）。<code>rq</code>、<code>sj</code>、<code>xq</code> 出今天的日期、现在的时间和星期几，排在编码正好是这两码的字词后面，不占首选。</li>
+<li>拼音才有的功能在五笔下没有：整句输入、简拼、模糊音、拼写纠错，以及 <code>v</code> / <code>u</code> 开头的<a href="shortcuts.html">算式与特殊字符</a>。</li>
+</ul>
+<p>单用五笔时另有几条规则：</p>
+<ul>
+<li><strong>满码唯一自动上屏</strong>：编码敲满 4 码，而且只对应一个词时，不用按空格，直接上屏。例如 <code>trwu</code> 直接上屏 我们；<code>khlg</code> 对应 中国、跑车、跨国 三个词，停下等待选择。</li>
+<li><strong>顶字</strong>：编码已经敲满时再敲一个字母，先把高亮的候选上屏，这个字母作为下一个词的第一码。例如 <code>khlg</code> 之后接着敲 <code>trwu</code>，依次上屏 中国、我们。</li>
+<li><strong>标点上屏</strong>：敲逗号、句号这类标点，先上屏高亮候选，再接全角标点。</li>
+<li><strong>空码清除</strong>：编码查不到任何词时，按空格或标点只清掉编码，不把字母打进正文；需要字母时按 <code>Enter</code>。开启「空码续输自动清码」后，敲满 4 码且无候选时再敲字母，也会直接清掉错码并从新字母重新起码（默认关闭，免得打断回车输英文）。</li>
+<li><strong>临时拼音反查</strong>：单用 86 五笔时，以 <code>z</code> 开头直接打拼音（如 <code>zzhongguo</code>、<code>zhao</code>）即可临时查拼音，候选旁会直接标出对应的五笔全码或词码，方便遇到不会拆的字时即打即学；选完前段字词后会自动保留 <code>z</code> 继续反查剩余拼音。</li>
+<li><strong>候选显示编码</strong>：在「设置 → 输入 → 形码」打开「候选显示编码」后，纯五笔和五笔拼音混输下都会在候选旁标出对应的形码编码，每个方案分别保存，默认关闭。</li>
+</ul>
+<p>满码唯一自动上屏、顶字、空码续输自动清码和候选显示编码都在「设置 → 输入 → 形码」下面独立开关，每个形码方案分别记住。Android 的五笔键盘在「设置 → 输入」选五笔后也有「空码续输自动清码」，缺省关。</p>
+<h3 id="_4">字根图</h3>
+<p>仅 macOS 与 Windows 支持；Linux 不显示字根图与键位提示。</p>
+<p>形码选了五笔（86）时，「设置 → 输入」里同样有「键位提示」：候选窗口旁边显示 86 版字根图，每个键上是它的全部字根，底下一行是键名与区位号。
+弹出时机、大小与不透明度和双拼的键位提示是同一组设置，见 <a href="fuzzy-and-shuangpin.html#键位提示">键位提示</a>。自己放入的形码方案没有字根图。</p>
+<h2 id="_5">混输</h2>
+<p>拼音方案与形码同时开着时，敲编码与敲拼音都认，五笔打不出的字直接打拼音。默认规则如下：</p>
+<pre><code class="language-text">gant     → 开发          （编码）
+nihao    → 你好          （编码查不到，用拼音）
+ggll     → 一            （拼不成音节，只剩编码）
+woxiangxuehao → 我想学好  （第 5 个字母起五笔已经查不到，只剩拼音）
+</code></pre>
+<ul>
+<li><strong>编码打全的五笔词排在最前，其次是拼音候选，只敲了编码前一部分的五笔词排在拼音之后</strong>：<code>g</code> 的一级简码按码表顺序排在最前，<code>ga</code> 第一个是 开，<code>kai</code> 第一个仍是拼音的 开。</li>
+<li>五笔编码最长 4 码，所以<strong>敲到第 5 个字母时自动只剩拼音</strong>，不用手动切。</li>
+<li>同一个词两边都命中时只出现一次。</li>
+<li>句末夹英文词只在拼音那边有效；超过 4 码的输入只可能是拼音，拼写纠错照常。</li>
+<li>算式与问字改用 <code>Shift + V</code>、<code>Shift + U</code> 开头，见 <a href="shortcuts.html#换前缀字母">日期、算式与特殊字符</a>。</li>
+<li>默认不自动上屏或顶字：满码之后的字母可能是在接着打拼音。空码清除只用于单用形码。</li>
+</ul>
+<p>混输时，「设置 → 输入 → 形码」下面另有两个独立开关，每个方案分别保存，默认关闭：</p>
+<ul>
+<li><strong>混输时满码唯一自动上屏</strong>：五笔只在恰好敲满 <strong>4 码</strong>且只有一个五笔候选时自动上屏；1～3 码即使唯一也不上屏，4 码重码仍等选择。</li>
+<li><strong>混输时形码优先续输</strong>：形码候选（包括未打全编码的候选）优先于拼音。已有 4 码且命中五笔时，再敲第 5 个字母，先上屏高亮候选，新字母作为下一词首码继续查五笔，不把它拼成 5 码。空码不会顶字。</li>
+</ul>
+<p>这两个开关不影响单用五笔的开关或拼音学习规则。但打开后，恰好命中五笔的拼音可能被提前上屏或分段；需要连续输入长拼音时请关闭它们。</p>
+<p>反过来主要用拼音、偶尔用五笔也行，只是一级 / 二级简码（五笔里 <code>wo</code> 是 伙）会排在拼音首选前面；不想要就把形码关掉。</p>
+<h2 id="_6">加自己的五笔词</h2>
+<p>不用换整份码表：把词写成文件，从「设置 → 词库 → 导入方案形码词库」导入即可，见 <a href="../personalize/dictionaries.html#导入五笔词库">词库</a>。</p>
+<h3 id="_7">查看顶功方案的逐键示意</h3>
+<p>在「设置 → 输入 → 形码方案 → 顶功逐键示意」可以查看当前方案的大小码键集、位置模板和一条合法的示意轨迹。这里区分三码定长与三码顶；示意不向应用上屏，也不会把缺少码表的预设当作可用方案。</p>
+<h3 id="windows-tsf">删除当前个人造词（Windows TSF）</h3>
+<p>在纯形码中打全编码并高亮该个人词，按 <code>Ctrl+Shift+S</code>。只删除当前方案、当前全码且已保存、来源唯一的记录，不动其他方案、词库或词频。候选若只有前缀、与其他词库的词目混在一起，或显示经过简繁转换，则不删除，也不抢占应用的「另存为」。成功后，保持当前组字不变，再按原快捷键可撤销。可在「设置 → 快捷键 → 删除当前造词」重新录制或清除。免注册键盘模式不确认输入范围，始终放行此键。</p>
+<div class="foot">逸码 Yima 使用文档 · 由仓库 docs/user 自动生成</div>
+</main>
+</div>
+</body>
+</html>
