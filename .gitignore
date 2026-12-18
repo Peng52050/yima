@@ -1,5 +1,7 @@
 # Build, temp, and runtime artifacts
 /target
+tools/docs/_site/
+tools/docs/__pycache__/
 /logs
 *.log
 *.tmp
