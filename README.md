@@ -37,19 +37,19 @@ https://github.com/user-attachments/assets/d145fde9-a641-4543-8b15-dd7a2685de3d
 - **整句与温和纠错**：整句输入、简拼、温和拼写纠错、模糊音、中英混输自动补空格（密码框防误补）与万象带调词库去调归一导入。
 - **全方案与顶功生态**：全拼、九套双拼、大千注音、五笔、双拼×辅码正交组合、通用简码最高优，以及完整《顶功·集萃》7 大分类支持（默认内置逸码 / 奕码 / 易码方案配置）。
 - **轻量 Windows 便携版**：无需 `portable` 标记文件即自动便携运行，`yima_tsf.dll` 经 `yima-ipc` 拆分瘦身至 `< 2 MB`，支持「键入字母」内嵌/盲打模式、21 种来源标记与轻液态高光玻璃态主题。
-- **记住你的习惯**：选过的词、自己造的词与常用的搭配会排到前面，见[输入习惯](https://github.com/Peng52050/yima/docs/personalize/habits)。
-- **电脑与手机互传**：同一网络的设备之间同步复制的文字和图片，不经过服务器，见[局域网同步剪贴板](https://github.com/Peng52050/yima/docs/personalize/clipboard-sync)。
-- **候选旁的译词**：候选右侧附一条英语、日语、西班牙语、越南语或德语的译词，也可以选不显示，见[候选旁的译词](https://github.com/Peng52050/yima/docs/learning/translation)。
+- **记住你的习惯**：选过的词、自己造的词与常用的搭配会排到前面，见[输入习惯](https://github.com/Peng52050/yima/blob/main/docs/user/personalize/habits.md)。
+- **电脑与手机互传**：同一网络的设备之间同步复制的文字和图片，不经过服务器，见[局域网同步剪贴板](https://github.com/Peng52050/yima/blob/main/docs/user/personalize/clipboard-sync.md)。
+- **候选旁的译词**：候选右侧附一条英语、日语、西班牙语、越南语或德语的译词，也可以选不显示，见[候选旁的译词](https://github.com/Peng52050/yima/blob/main/docs/user/learning/translation.md)。
 
 ## 下载与开始使用
 
 | 平台 | 安装 |
 |---|---|
-| macOS 13+、Windows 10 / 11 | [下载安装包](https://github.com/Peng52050/yima/download)，安装步骤见[安装](https://github.com/Peng52050/yima/docs/getting-started/install) |
-| Linux | deb / rpm 包、AppImage 或源码安装，候选使用 Fcitx5、IBus 或 Fcitx4 的候选面板，见 [Linux](https://github.com/Peng52050/yima/docs/platforms/linux) |
-| Android 8.0+ | 预览版，arm64 的 APK 在 [GitHub Releases](https://github.com/Peng52050/yima/releases/latest) 下载，启用步骤见 [Android](https://github.com/Peng52050/yima/docs/platforms/android)，从源码构建见 [apps/android](apps/android/README.md) |
+| macOS 13+、Windows 10 / 11 | [下载安装包](https://github.com/Peng52050/yima/download)，安装步骤见[安装](https://github.com/Peng52050/yima/blob/main/docs/user/getting-started/install.md) |
+| Linux | deb / rpm 包、AppImage 或源码安装，候选使用 Fcitx5、IBus 或 Fcitx4 的候选面板，见 [Linux](https://github.com/Peng52050/yima/blob/main/docs/user/platforms/linux.md) |
+| Android 8.0+ | 预览版，arm64 的 APK 在 [GitHub Releases](https://github.com/Peng52050/yima/releases/latest) 下载，启用步骤见 [Android](https://github.com/Peng52050/yima/blob/main/docs/user/platforms/android.md)，从源码构建见 [apps/android](apps/android/README.md) |
 
-各平台有哪些功能见[平台差异](https://github.com/Peng52050/yima/docs/platforms/differences)。装好后在系统的输入法里选中逸码就能打字，第一次使用可从[第一次输入](https://github.com/Peng52050/yima/docs/getting-started/first-input)读起。不想安装的话，Windows 还有[免安装便携版](docs/user/getting-started/portable.md)，解压即用、数据自包含。
+各平台有哪些功能见[平台差异](https://github.com/Peng52050/yima/blob/main/docs/user/platforms/differences.md)。装好后在系统的输入法里选中逸码就能打字，第一次使用可从[第一次输入](https://github.com/Peng52050/yima/blob/main/docs/user/getting-started/first-input.md)读起。不想安装的话，Windows 还有[免安装便携版](docs/user/getting-started/portable.md)，解压即用、数据自包含。
 
 **官方发布渠道**：目前只有以下几个，其他地方的「逸码」都不是官方发布的。
 
@@ -80,11 +80,12 @@ https://github.com/user-attachments/assets/d145fde9-a641-4543-8b15-dd7a2685de3d
 - 检查更新会向官网请求版本列表，可以在设置中关闭。
 - **AI 服务缺省关闭**。开启后，逸码把当前输入和附近的文字直接发给你自行填写的服务商，不经过逸码；密码框中从不发送。
 
-联网做什么、在本机记了什么，见[隐私](https://github.com/Peng52050/yima/docs/help/privacy)。
+联网做什么、在本机记了什么，见[隐私](https://github.com/Peng52050/yima/blob/main/docs/user/help/privacy.md)。
 
 ## 文档、反馈与参与开发
 
-- [使用文档](https://github.com/Peng52050/yima/docs)：安装、设置、输入、卸载与常见问题。
+- [使用文档](https://github.com/Peng52050/yima/blob/main/docs/user/index.md)：安装、设置、输入、卸载与常见问题。
+- [帮助中心](https://github.com/Peng52050/yima/blob/main/docs/user/help/index.md)：遇到问题时的快速自查、隐私与数据、反馈与卸载。
 - [反馈问题或建议](https://github.com/Peng52050/yima/issues/new/choose)；也可以加入 [QQ 内测交流群](https://qm.qq.com/q/jBvn2gGTxm)。
 - 想参与开发？从[开发文档](docs/)和[开发约定](docs/contributing.md)开始。
 

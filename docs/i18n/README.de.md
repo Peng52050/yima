@@ -14,10 +14,10 @@
   <a href="https://github.com/Peng52050/yima/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/Peng52050/yima/ci.yml?branch=main&amp;label=CI" alt="CI"></a>
   <a href="https://github.com/Peng52050/yima/stargazers"><img src="https://img.shields.io/github/stars/Peng52050/yima?style=flat&amp;label=Stars" alt="GitHub Stars"></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
-  <a href="https://github.com/Peng52050/yima/docs/getting-started/install"><img src="https://img.shields.io/badge/macOS-13%2B-blue?logo=apple&amp;logoColor=white" alt="macOS 13+"></a>
-  <a href="https://github.com/Peng52050/yima/docs/getting-started/install"><img src="https://img.shields.io/badge/Windows-10%2F11-blue?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg==" alt="Windows 10/11"></a>
-  <a href="https://github.com/Peng52050/yima/docs/platforms/linux"><img src="https://img.shields.io/badge/Linux-Fcitx5%20%7C%20IBus%20%7C%20Fcitx4-blue?logo=linux&amp;logoColor=white" alt="Linux: Fcitx5, IBus, Fcitx4"></a>
-  <a href="https://github.com/Peng52050/yima/docs/platforms/android"><img src="https://img.shields.io/badge/Android-8.0%2B%20preview-lightgrey?logo=android&amp;logoColor=white" alt="Android 8.0+: Vorschau"></a>
+  <a href="https://github.com/Peng52050/yima/blob/main/docs/user/getting-started/install.md"><img src="https://img.shields.io/badge/macOS-13%2B-blue?logo=apple&amp;logoColor=white" alt="macOS 13+"></a>
+  <a href="https://github.com/Peng52050/yima/blob/main/docs/user/getting-started/install.md"><img src="https://img.shields.io/badge/Windows-10%2F11-blue?logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0wIDBoMTEuNHYxMS40SDB6TTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6TTEyLjYgMTIuNkgyNFYyNEgxMi42eiIvPjwvc3ZnPg==" alt="Windows 10/11"></a>
+  <a href="https://github.com/Peng52050/yima/blob/main/docs/user/platforms/linux.md"><img src="https://img.shields.io/badge/Linux-Fcitx5%20%7C%20IBus%20%7C%20Fcitx4-blue?logo=linux&amp;logoColor=white" alt="Linux: Fcitx5, IBus, Fcitx4"></a>
+  <a href="https://github.com/Peng52050/yima/blob/main/docs/user/platforms/android.md"><img src="https://img.shields.io/badge/Android-8.0%2B%20preview-lightgrey?logo=android&amp;logoColor=white" alt="Android 8.0+: Vorschau"></a>
 </p>
 
 <p align="center">
@@ -33,22 +33,22 @@ Das Video zeigt, wie Yima unter macOS lange Sätze mit einem lokalen Satzmodell 
 
 ## Funktionen
 
-- **Satzmodelle auf dem Gerät**: zwei Modelle, die vollständig offline laufen und sich in den Einstellungen unter „Experimentell“ herunterladen lassen. Zhiyi, trainiert und lizenziert vom Autor von [Zhiyi IME](https://github.com/dd1000001000/zhiyi_ime), liest den Text vor dem Cursor und wählt danach den ersten Kandidaten; Hanzhang Tongbian, von Yima selbst trainiert, erzeugt ganze Sätze direkt aus dem Pinyin. Siehe [Sätze, Abkürzungen und Korrektur](https://github.com/Peng52050/yima/docs/input/sentence).
+- **Satzmodelle auf dem Gerät**: zwei Modelle, die vollständig offline laufen und sich in den Einstellungen unter „Experimentell“ herunterladen lassen. Zhiyi, trainiert und lizenziert vom Autor von [Zhiyi IME](https://github.com/dd1000001000/zhiyi_ime), liest den Text vor dem Cursor und wählt danach den ersten Kandidaten; Hanzhang Tongbian, von Yima selbst trainiert, erzeugt ganze Sätze direkt aus dem Pinyin. Siehe [Sätze, Abkürzungen und Korrektur](https://github.com/Peng52050/yima/blob/main/docs/user/input/sentence.md).
 - **Sätze und Korrektur**: Satzeingabe, abgekürztes Pinyin, Rechtschreibkorrektur und unscharfes Pinyin.
-- **Viele Eingabearten**: volles Pinyin, neun Shuangpin-Schemata, Dachen-Zhuyin, Wubi und Hilfscodes. Siehe [Pinyin-Schemata und unscharfes Pinyin](https://github.com/Peng52050/yima/docs/input/fuzzy-and-shuangpin) und [Wubi und gemischte Eingabe](https://github.com/Peng52050/yima/docs/input/wubi).
-- **Lernt Ihre Gewohnheiten**: gewählte Wörter, selbst angelegte Wörter und häufige Wortverbindungen rücken nach vorn. Siehe [Tippgewohnheiten](https://github.com/Peng52050/yima/docs/personalize/habits).
-- **Vom Computer aufs Handy**: kopierter Text und Bilder werden zwischen Geräten im selben Netzwerk synchronisiert, ohne Umweg über einen Server. Siehe [Zwischenablage im lokalen Netzwerk synchronisieren](https://github.com/Peng52050/yima/docs/personalize/clipboard-sync).
-- **Übersetzungen neben den Kandidaten**: rechts neben jedem Kandidaten kann eine Übersetzung auf Englisch, Japanisch, Spanisch, Vietnamesisch oder Deutsch stehen – oder keine. Siehe [Übersetzungen neben den Kandidaten](https://github.com/Peng52050/yima/docs/learning/translation).
+- **Viele Eingabearten**: volles Pinyin, neun Shuangpin-Schemata, Dachen-Zhuyin, Wubi und Hilfscodes. Siehe [Pinyin-Schemata und unscharfes Pinyin](https://github.com/Peng52050/yima/blob/main/docs/user/input/fuzzy-and-shuangpin.md) und [Wubi und gemischte Eingabe](https://github.com/Peng52050/yima/blob/main/docs/user/input/wubi.md).
+- **Lernt Ihre Gewohnheiten**: gewählte Wörter, selbst angelegte Wörter und häufige Wortverbindungen rücken nach vorn. Siehe [Tippgewohnheiten](https://github.com/Peng52050/yima/blob/main/docs/user/personalize/habits.md).
+- **Vom Computer aufs Handy**: kopierter Text und Bilder werden zwischen Geräten im selben Netzwerk synchronisiert, ohne Umweg über einen Server. Siehe [Zwischenablage im lokalen Netzwerk synchronisieren](https://github.com/Peng52050/yima/blob/main/docs/user/personalize/clipboard-sync.md).
+- **Übersetzungen neben den Kandidaten**: rechts neben jedem Kandidaten kann eine Übersetzung auf Englisch, Japanisch, Spanisch, Vietnamesisch oder Deutsch stehen – oder keine. Siehe [Übersetzungen neben den Kandidaten](https://github.com/Peng52050/yima/blob/main/docs/user/learning/translation.md).
 
 ## Herunterladen und loslegen
 
 | Plattform | Installation |
 |---|---|
-| macOS 13+, Windows 10 / 11 | [Installationsprogramm herunterladen](https://github.com/Peng52050/yima/download); die Schritte stehen unter [Installation](https://github.com/Peng52050/yima/docs/getting-started/install) |
-| Linux | deb- / rpm-Pakete, AppImage oder Installation aus dem Quellcode; die Kandidaten nutzen das Kandidatenfenster von Fcitx5, IBus oder Fcitx4. Siehe [Linux](https://github.com/Peng52050/yima/docs/platforms/linux) |
-| Android 8.0+ | Vorschau. Die arm64-APK gibt es unter [GitHub Releases](https://github.com/Peng52050/yima/releases/latest); zum Aktivieren siehe [Android](https://github.com/Peng52050/yima/docs/platforms/android), zum Bauen aus dem Quellcode [apps/android](../../apps/android/README.md) |
+| macOS 13+, Windows 10 / 11 | [Installationsprogramm herunterladen](https://github.com/Peng52050/yima/download); die Schritte stehen unter [Installation](https://github.com/Peng52050/yima/blob/main/docs/user/getting-started/install.md) |
+| Linux | deb- / rpm-Pakete, AppImage oder Installation aus dem Quellcode; die Kandidaten nutzen das Kandidatenfenster von Fcitx5, IBus oder Fcitx4. Siehe [Linux](https://github.com/Peng52050/yima/blob/main/docs/user/platforms/linux.md) |
+| Android 8.0+ | Vorschau. Die arm64-APK gibt es unter [GitHub Releases](https://github.com/Peng52050/yima/releases/latest); zum Aktivieren siehe [Android](https://github.com/Peng52050/yima/blob/main/docs/user/platforms/android.md), zum Bauen aus dem Quellcode [apps/android](../../apps/android/README.md) |
 
-Was jede Plattform unterstützt, steht unter [Unterschiede zwischen den Plattformen](https://github.com/Peng52050/yima/docs/platforms/differences). Wählen Sie nach der Installation Yima in den Eingabequellen des Systems aus und tippen Sie los; für den Einstieg lesen Sie [Die erste Eingabe](https://github.com/Peng52050/yima/docs/getting-started/first-input).
+Was jede Plattform unterstützt, steht unter [Unterschiede zwischen den Plattformen](https://github.com/Peng52050/yima/blob/main/docs/user/platforms/differences.md). Wählen Sie nach der Installation Yima in den Eingabequellen des Systems aus und tippen Sie los; für den Einstieg lesen Sie [Die erste Eingabe](https://github.com/Peng52050/yima/blob/main/docs/user/getting-started/first-input.md).
 
 **Offizielle Veröffentlichungskanäle**: Derzeit gibt es nur diese; ein „Yima“ von anderswo ist keine offizielle Veröffentlichung.
 
@@ -65,11 +65,11 @@ Yima ist bisher in keinem Paketmanager veröffentlicht.
 - Die Update-Prüfung fragt die Versionsliste bei der Website ab und lässt sich in den Einstellungen ausschalten.
 - **KI-Dienste sind standardmäßig aus.** Wenn Sie sie einschalten, sendet Yima Ihre aktuelle Eingabe und den umgebenden Text direkt an den Anbieter, den Sie selbst eingerichtet haben – nie über Yima; aus Passwortfeldern wird nie etwas gesendet.
 
-Was über das Netzwerk geht und was auf diesem Rechner gespeichert wird, steht unter [Datenschutz](https://github.com/Peng52050/yima/docs/help/privacy).
+Was über das Netzwerk geht und was auf diesem Rechner gespeichert wird, steht unter [Datenschutz](https://github.com/Peng52050/yima/blob/main/docs/user/help/privacy.md).
 
 ## Dokumentation, Feedback und Mitwirken
 
-- [Benutzerdokumentation](https://github.com/Peng52050/yima/docs): Installation, Einstellungen, Eingabe, Deinstallation und häufige Fragen.
+- [Benutzerdokumentation](https://github.com/Peng52050/yima/blob/main/docs/user/index.md): Installation, Einstellungen, Eingabe, Deinstallation und häufige Fragen.
 - [Ein Problem melden oder einen Vorschlag machen](https://github.com/Peng52050/yima/issues/new/choose); Sie können auch der [QQ-Testgruppe](https://qm.qq.com/q/jBvn2gGTxm) beitreten.
 - Sie möchten mitwirken? Beginnen Sie mit der [Entwicklerdokumentation](../) und den [Beitragsregeln](../contributing.md).
 
