@@ -113,6 +113,12 @@ pub fn phrases(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderE
     }
     let rows = with_actions(rows, actions);
     out.push(section_title(ui, theme, tr("phrases.section_phrases"))?);
+    out.push(paragraph(
+        ui,
+        theme,
+        tr("dictionaries.priority_hint"),
+        Some(theme.colors.secondary),
+    )?);
     out.push(group(ui, theme, &rows)?);
 
     if Feature::SystemTextReplacements.here() {

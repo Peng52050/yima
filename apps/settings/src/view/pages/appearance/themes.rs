@@ -18,7 +18,7 @@ use crate::i18n::{tr, tr_args};
 use crate::message::{FieldId, Message, SizeKind, ThemeFilter, ThemeViewMode};
 use crate::view::Page;
 
-const THEME_CARD_PAGE_SIZE: usize = 24;
+const THEME_CARD_PAGE_SIZE: usize = 16;
 const THEME_LIST_PAGE_SIZE: usize = 60;
 const THEME_SEARCH_WIDTH: f32 = 160.0;
 

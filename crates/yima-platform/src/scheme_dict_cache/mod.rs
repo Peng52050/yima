@@ -1,6 +1,7 @@
 //! 内容寻址的方案附加词库缓存；保留同源的上个可用版本。
 
 pub(crate) mod managed;
+pub mod rime_tree;
 
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -61,26 +62,50 @@ impl Source {
             .is_some_and(yima_format::is_dict_ext)
     }
 
-    fn managed(&self) -> ManagedCache {
-        let name = display_name(&self.scheme_dir, &self.scheme_name, "scheme");
-        ManagedCache::new(&self.scheme_dir, &self.source, "dict", &name)
+    #[cfg(test)]
+    pub(crate) fn managed(&self) -> ManagedCache {
+        self.managed_in(None)
     }
 
-    fn legacy_directory(&self) -> PathBuf {
+    fn managed_in(&self, build_dir: Option<&Path>) -> ManagedCache {
+        let name = display_name(&self.scheme_dir, &self.scheme_name, "scheme");
+        match build_dir {
+            Some(build) => {
+                ManagedCache::with_build_dir(build.to_path_buf(), &self.scheme_dir, &self.source, "dict", &name)
+            }
+            None => ManagedCache::new(&self.scheme_dir, &self.source, "dict", &name),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn legacy_directory(&self) -> PathBuf {
+        self.legacy_directory_in(None)
+    }
+
+    fn legacy_directory_in(&self, build_dir: Option<&Path>) -> PathBuf {
         let identity = self
             .source
             .canonicalize()
             .unwrap_or_else(|_| self.source.clone());
         let identifier = yima_format::hash::stable_hash(&identity.to_string_lossy());
-        self.scheme_dir
-            .join("build")
-            .join(format!(
-                "scheme-dict-v{LEGACY_CACHE_REVISION}-qj{FORMAT_VERSION}"
-            ))
-            .join(format!("{identifier:016x}"))
+        let base = build_dir
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| self.scheme_dir.join("build"));
+        base.join(format!(
+            "scheme-dict-v{LEGACY_CACHE_REVISION}-qj{FORMAT_VERSION}"
+        ))
+        .join(format!("{identifier:016x}"))
     }
 
     pub fn status(&self) -> CacheState {
+        self.status_with_build(None)
+    }
+
+    pub fn status_in(&self, build_dir: &Path) -> CacheState {
+        self.status_with_build(Some(build_dir))
+    }
+
+    fn status_with_build(&self, build_dir: Option<&Path>) -> CacheState {
         if self.is_precompiled() {
             return if Dictionary::open_qj(&self.source).is_ok() {
                 CacheState::Direct
@@ -89,16 +114,16 @@ impl Source {
             };
         }
         let Ok(content) = content_fingerprint(&self.source) else {
-            return if self.last_valid().is_some() {
+            return if self.last_valid_in(build_dir).is_some() {
                 CacheState::Previous
             } else {
                 CacheState::Invalid
             };
         };
-        let files = self.managed().versions(Some(content));
+        let files = self.managed_in(build_dir).versions(Some(content));
         if load_valid(&files).is_some() {
             CacheState::Ready
-        } else if self.last_valid().is_some() {
+        } else if self.last_valid_in(build_dir).is_some() {
             CacheState::Previous
         } else if files.is_empty() {
             CacheState::Missing
@@ -109,28 +134,47 @@ impl Source {
 
     /// 优先装同内容的版本；若构建失败，保留并只回退这个源路径的上版。
     pub fn load(&self) -> Result<Dictionary, DictionaryError> {
+        self.load_with_build(None)
+    }
+
+    pub fn load_in(&self, build_dir: &Path) -> Result<Dictionary, DictionaryError> {
+        self.load_with_build(Some(build_dir))
+    }
+
+    fn load_with_build(&self, build_dir: Option<&Path>) -> Result<Dictionary, DictionaryError> {
         if self.is_precompiled() {
             return Dictionary::open_qj(&self.source);
         }
-        self.load_current()
-            .or_else(|error| self.last_valid().ok_or(error))
+        self.load_current_with_build(build_dir)
+            .or_else(|error| self.last_valid_in(build_dir).ok_or(error))
     }
 
     /// 整套方案后台热重载时不能将单个旧版回退视为构建成功。
     pub fn load_current(&self) -> Result<Dictionary, DictionaryError> {
+        self.load_current_with_build(None)
+    }
+
+    pub fn load_current_in(&self, build_dir: &Path) -> Result<Dictionary, DictionaryError> {
+        self.load_current_with_build(Some(build_dir))
+    }
+
+    fn load_current_with_build(
+        &self,
+        build_dir: Option<&Path>,
+    ) -> Result<Dictionary, DictionaryError> {
         if self.is_precompiled() {
             return open_nonempty(&self.source);
         }
         content_fingerprint(&self.source)
             .map_err(DictionaryError::from)
             .and_then(|content| {
-                if let Some((path, dict)) = self.managed().load_current(content, |path| {
+                if let Some((path, dict)) = self.managed_in(build_dir).load_current(content, |path| {
                     open_nonempty(path).map(|dict| (path.to_owned(), dict))
                 }) {
-                    self.cleanup_legacy(content, &path);
+                    self.cleanup_legacy_in(build_dir, content, &path);
                     Ok(dict)
                 } else {
-                    self.build(content)
+                    self.build_in(build_dir, content)
                 }
             })
     }
@@ -140,11 +184,24 @@ impl Source {
         if self.is_precompiled() {
             return Ok(());
         }
-        self.build(content_fingerprint(&self.source)?).map(drop)
+        self.build_in(None, content_fingerprint(&self.source)?).map(drop)
     }
 
-    fn build(&self, content: u64) -> Result<Dictionary, DictionaryError> {
-        let (dict, path) = self.managed().publish(
+    /// 在指定的 `build_dir`（如本地 `user/schemes/<id>/build`）中重建缓存，避免写入外部方案目录。
+    pub fn rebuild_in(&self, build_dir: &Path) -> Result<(), DictionaryError> {
+        if self.is_precompiled() {
+            return Ok(());
+        }
+        self.build_in(Some(build_dir), content_fingerprint(&self.source)?)
+            .map(drop)
+    }
+
+    fn build_in(
+        &self,
+        build_dir: Option<&Path>,
+        content: u64,
+    ) -> Result<Dictionary, DictionaryError> {
+        let (dict, path) = self.managed_in(build_dir).publish(
             content,
             |staging| {
                 let imported = yima_dictionary::import::import(&self.source, staging)?;
@@ -155,18 +212,18 @@ impl Source {
             },
             |path| open_nonempty(path).map(|dict| (dict, path.to_owned())),
         )?;
-        self.cleanup_legacy(content, &path);
+        self.cleanup_legacy_in(build_dir, content, &path);
         Ok(dict)
     }
 
-    fn cleanup_legacy(&self, content: u64, published: &Path) {
-        let dir = self.legacy_directory();
+    fn cleanup_legacy_in(&self, build_dir: Option<&Path>, content: u64, published: &Path) {
+        let dir = self.legacy_directory_in(build_dir);
         // 不跟随符号链接或 Windows junction；用户的独立 .qj 不在这个精确的目录与版本路径。
         if !dir.ancestors().take(4).all(real_dir) {
             return;
         }
         let stem = format!("src-{content:016x}");
-        for legacy in self.legacy_versions() {
+        for legacy in self.legacy_versions_in(build_dir) {
             let owned = legacy
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -193,12 +250,13 @@ impl Source {
         }
     }
 
-    fn last_valid(&self) -> Option<Dictionary> {
-        load_valid(&self.managed().versions(None)).or_else(|| load_valid(&self.legacy_versions()))
+    fn last_valid_in(&self, build_dir: Option<&Path>) -> Option<Dictionary> {
+        load_valid(&self.managed_in(build_dir).versions(None))
+            .or_else(|| load_valid(&self.legacy_versions_in(build_dir)))
     }
 
-    fn legacy_versions(&self) -> Vec<PathBuf> {
-        let Ok(entries) = fs::read_dir(self.legacy_directory()) else {
+    fn legacy_versions_in(&self, build_dir: Option<&Path>) -> Vec<PathBuf> {
+        let Ok(entries) = fs::read_dir(self.legacy_directory_in(build_dir)) else {
             return Vec::new();
         };
         let mut candidates = Vec::new();
@@ -286,29 +344,56 @@ fn display_name(dir: &Path, manifest_name: &str, id: &str) -> String {
 
 /// 从当前可见方案清单读取有效路径；源词库不在 build 目录里。
 pub fn list(root: &Path) -> Vec<Source> {
-    crate::scheme_manifest::SchemeManifest::load(root)
-        .schemes
-        .iter()
-        .filter(|scheme| {
-            scheme.matches_kind(crate::aux_schemes::KIND)
-                || scheme.matches_kind(crate::shuangpin_schemes::KIND)
-        })
-        .flat_map(|scheme| {
-            let dir = scheme
+    list_with_local(root, root)
+        .into_iter()
+        .map(|(source, _)| source)
+        .collect()
+}
+
+/// 读取当前方案与局部覆写下的全部附加词库，并返回各条对应的状态。
+pub fn list_with_local(root: &Path, local_schemes_root: &Path) -> Vec<(Source, CacheState)> {
+    crate::scheme_manifest::SchemeManifest::load_with_local_overrides(
+        root,
+        Some(local_schemes_root),
+    )
+    .schemes
+    .iter()
+    .filter(|scheme| {
+        scheme.matches_kind(crate::aux_schemes::KIND)
+            || scheme.matches_kind(crate::shuangpin_schemes::KIND)
+    })
+    .flat_map(|scheme| {
+        let id = scheme.id.trim();
+        let dir = if crate::code_schemes::is_single_scheme_root(root, Some(local_schemes_root)) {
+            crate::code_schemes::unwrap_single_scheme_dir(root)
+        } else {
+            scheme
                 .resolve_path(root)
                 .filter(|p| p.is_dir())
-                .unwrap_or_else(|| root.join(scheme.id.trim()));
-            let scheme_name = display_name(&dir, &scheme.name, &scheme.id);
-            scheme
-                .resolve_dict_paths(root)
-                .into_iter()
-                .map(move |source| Source {
+                .map(|p| crate::code_schemes::unwrap_single_scheme_dir(&p))
+                .unwrap_or_else(|| root.join(id))
+        };
+        let external = !crate::user_dirs::UserDirs::same_path(root, local_schemes_root);
+        let build_dir = if external {
+            local_schemes_root.join(id).join("build")
+        } else {
+            dir.join("build")
+        };
+        let scheme_name = display_name(&dir, &scheme.name, &scheme.id);
+        scheme
+            .resolve_dict_paths(root)
+            .into_iter()
+            .map(move |source| {
+                let src = Source {
                     scheme_name: scheme_name.clone(),
                     scheme_dir: dir.clone(),
                     source,
-                })
-        })
-        .collect()
+                };
+                let state = src.status_in(&build_dir);
+                (src, state)
+            })
+    })
+    .collect()
 }
 
 #[cfg(test)]

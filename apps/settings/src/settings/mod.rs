@@ -3,6 +3,7 @@
 
 mod app;
 pub(crate) mod aux_preview;
+pub(crate) mod backup;
 mod clear;
 mod clipboard;
 mod config;
@@ -104,6 +105,9 @@ pub struct Settings {
     pub armed: Option<Action>,
     pub clear_armed: Option<(ClearTarget, std::time::Instant)>,
     undo_clear: Option<clear::UndoSnapshot>,
+    pub backup_layers: [bool; 3],
+    pub backup_snapshots: Vec<backup::BackupSnapshot>,
+    pub backup_selected: usize,
 
     /// 配置文件读不了时的错误：这时界面按缺省值显示，每页顶上都提示，改好了重读成功就清掉。
     pub config_error: Option<String>,
@@ -121,6 +125,8 @@ pub struct Settings {
     pub rime_punctuation_editor: Option<TextEdit>,
     pub rime_import: Option<yima_platform::rime_config::RimeImportReport>,
     pub semicolon_split_shortcodes: Option<(String, String, usize)>,
+    pub scheme_dict_plan: Option<yima_platform::scheme_dict_cache::rime_tree::SchemeDictPlan>,
+    pub dirty_deploy: Vec<String>,
 
     pub cloud_test: CloudTest,
 
@@ -214,6 +220,20 @@ pub struct Settings {
 
     /// Windows 的系统 Ctrl + Space 开着；别的平台总是 `false`。打开窗口时读一次，改了再读。
     pub ctrl_space: bool,
+
+    /// 缓存的符号表状态（仅在启动、切方案、导入/恢复/清除时刷新，避免 `view()` 每帧同步读盘）。
+    pub symbol_guide_status: Option<yima_core::SymbolGuideStatus>,
+    pub semicolon_status: Option<yima_core::SemicolonStatus>,
+
+    /// 缓存的 WebDAV 密码是否已保存状态（避免高级页 `view()` 每帧读 `.env`）。
+    pub has_webdav_password: bool,
+
+    /// 切页懒刷新脏标记：未发生导入/改目录/重载时切回「词库」「输入」直接复用内存，避免每次换页同步扫盘。
+    pub(super) library_dirty: bool,
+    pub(super) schemes_dirty: bool,
+
+    /// 仅记录实际被用户编辑过的输入框，切页时按需提交而非空转遍历全量 `FieldId::ALL`。
+    pub(super) dirty_fields: std::collections::HashSet<FieldId>,
 }
 
 #[cfg(windows)]
@@ -271,6 +291,14 @@ impl Settings {
             spelling::SpellingKind::Tolerant,
             &config.tolerant_spelling_rules.rules,
         );
+        let backup_snapshots = crate::system::paths::user_dir()
+            .as_deref()
+            .map(backup::list_snapshots)
+            .unwrap_or_default();
+        let dirty_deploy = crate::system::paths::user_dirs()
+            .map(|u| yima_platform::deploy::check_dirty_for(&u, &config).dirty_items)
+            .unwrap_or_default();
+        let library = Library::scan_for(&config);
         Self {
             path,
             config,
@@ -294,6 +322,9 @@ impl Settings {
             armed: None,
             clear_armed: None,
             undo_clear: None,
+            backup_layers: [true, true, false],
+            backup_snapshots,
+            backup_selected: 0,
             notice: None,
             sources_open: false,
             expanded: Vec::new(),
@@ -304,13 +335,15 @@ impl Settings {
             rime_punctuation_editor: None,
             rime_import: None,
             semicolon_split_shortcodes: None,
+            scheme_dict_plan: None,
+            dirty_deploy,
             cloud_test: CloudTest::default(),
             ollama,
             octagram_status,
             webdav: WebDavJob::default(),
             update: UpdateCheck::load(),
             recording: None,
-            library: Library::scan(),
+            library,
             dictionary_removal: None,
             removed_dictionary: None,
             import: ImportJob::default(),
@@ -340,13 +373,51 @@ impl Settings {
             window: None,
             search: Search::default(),
             ctrl_space: system_ctrl_space(),
+            symbol_guide_status: None,
+            semicolon_status: None,
+            has_webdav_password: false,
+            library_dirty: false,
+            schemes_dirty: false,
+            dirty_fields: std::collections::HashSet::new(),
         }
         .with_fields()
+        .with_cached_statuses()
+    }
+
+    fn with_cached_statuses(mut self) -> Self {
+        self.refresh_symbol_statuses();
+        self.refresh_webdav_password_status();
+        self
+    }
+
+    /// 刷新缓存的 `/` 与 `;` 引导符号状态，确保 `view()` 渲染热路径零磁盘 I/O。
+    pub(super) fn refresh_symbol_statuses(&mut self) {
+        let scope = self.config.shortcode_scope();
+        if let Some(schemes) = crate::system::paths::user_dir().map(|d| d.join("schemes")) {
+            self.symbol_guide_status = Some(yima_core::symbol_guide_status(&schemes, &scope));
+            self.semicolon_status = Some(yima_core::semicolon_status(&schemes, &scope));
+        } else {
+            self.symbol_guide_status = None;
+            self.semicolon_status = None;
+        }
+    }
+
+    /// 刷新缓存的 WebDAV 密码存在状态，避免渲染热路径每帧读取 `.env`。
+    pub(super) fn refresh_webdav_password_status(&mut self) {
+        self.has_webdav_password = crate::system::paths::user_dir()
+            .as_deref()
+            .and_then(yima_platform::load_webdav_password)
+            .is_some();
     }
 
     /// 刷新万象 `.gram` 语法模型目录状态。
     pub(super) fn refresh_octagram_status(&mut self) {
         self.octagram_status = inspect_octagram(&self.config.model.octagram_dir);
+    }
+
+    /// 通过 IPC 通知运行中的 `YimaServer` 立即热重载已编译二进制资源与词库/符号缓存。
+    pub(super) fn notify_server_reload(&self) {
+        let _ = yima_platform::deploy::send_reload_binaries();
     }
 
     /// 新建一个挂在设置主窗口下的系统文件对话框。

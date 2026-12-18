@@ -180,6 +180,19 @@ impl TextPainter {
         self.clear_shaped();
     }
 
+    /// 释放整形、字形位图与 gamma 查找表缓存（空闲内存裁剪时调用）。
+    pub fn clear_cache(&mut self) {
+        self.shaped.clear();
+        self.shaped_count = 0;
+        self.gamma_tables.clear();
+        self.cache.clear();
+    }
+
+    /// 共享内部只读系统字体库句柄，避免设置页或预览各自重复扫描系统字体。
+    pub fn library(&self) -> Arc<FontLibrary> {
+        Arc::clone(&self.library)
+    }
+
     /// 一段文字的宽高（像素），一行到底。高度就是行高。
     pub fn measure(&mut self, text: &str, style: &TextStyle) -> TextSize {
         self.measure_within(text, style, None)

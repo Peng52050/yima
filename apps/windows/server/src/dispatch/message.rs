@@ -13,6 +13,13 @@ use super::session::SessionInfo;
 
 impl Router {
     pub(super) fn dispatch(&mut self, message: ClientMessage) -> Option<ServerMessage> {
+        if matches!(
+            message,
+            ClientMessage::Key { .. } | ClientMessage::OpenSession { .. }
+        ) {
+            self.last_activity = Instant::now();
+            self.idle_trimmed = false;
+        }
         match message {
             ClientMessage::OpenSession {
                 session,
@@ -38,7 +45,7 @@ impl Router {
                     session,
                     SessionInfo {
                         app,
-                        private: true,
+                        privacy: yima_core::InputPrivacy::Password,
                         english: None,
                         vietnamese: None,
                         protocol,
@@ -70,7 +77,7 @@ impl Router {
                 if self
                     .sessions
                     .get(&session)
-                    .is_some_and(|info| !info.private)
+                    .is_some_and(|info| !info.privacy.mutes_background())
                 {
                     self.set_surrounding(session, text);
                 }
@@ -79,6 +86,11 @@ impl Router {
             ClientMessage::Privacy { session, private } => {
                 tracing::debug!(?session, private, "输入框私密状态");
                 self.set_privacy(session, private);
+                None
+            }
+            ClientMessage::PrivacyLevel { session, level } => {
+                tracing::debug!(?session, ?level, "输入框三级隐私级别");
+                self.set_privacy_level(session, level);
                 None
             }
             ClientMessage::Selection {
@@ -141,6 +153,10 @@ impl Router {
                 tracing::debug!(?session, ?command, "任务栏图标菜单");
                 self.activate_mode(session);
                 self.handle_indicator(command);
+                None
+            }
+            ClientMessage::ReloadBinaries { .. } => {
+                self.reload_all_binaries();
                 None
             }
             ClientMessage::CloseSession { session } => {

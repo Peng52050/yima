@@ -27,6 +27,10 @@ pub struct UserDirs {
 }
 
 impl UserDirs {
+    pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
+        normalize_for_compare(a) == normalize_for_compare(b)
+    }
+
     pub fn new(root: PathBuf, local: PathBuf) -> Self {
         Self { root, local }
     }
@@ -131,6 +135,51 @@ impl UserDirs {
         self.custom().join("reverse")
     }
 
+    /// 解析当前生效的自定义方案目录：
+    /// `override_dir` 为空时返回本地 `user/schemes/`；非空时支持绝对路径或相对便携根目录的路径。
+    /// 注：`public/`（全局符号/短语/简码/反查）与 `user/schemes/scheme.toml` 模板始终留在本地 `user/schemes/`。
+    pub fn schemes_dir(&self, override_dir: &str) -> PathBuf {
+        let trimmed = override_dir.trim();
+        if trimmed.is_empty() {
+            return self.custom().join("schemes");
+        }
+        let path = PathBuf::from(trimmed);
+        if path.is_absolute() {
+            path
+        } else if let Some(portable) = crate::dirs::portable_root() {
+            portable.join(path)
+        } else {
+            self.root.parent().unwrap_or(&self.root).join(path)
+        }
+    }
+
+    /// 判断某方案目录是否位于本地 `user/schemes/` 之外（即外部只读方案源）。
+    pub fn is_external_scheme_dir(&self, scheme_dir: &Path) -> bool {
+        let local_schemes = normalize_for_compare(&self.custom().join("schemes"));
+        let target = normalize_for_compare(scheme_dir);
+        !target.starts_with(&local_schemes)
+    }
+
+    /// 返回某方案的 `build/` 编译缓存目录：
+    /// 若方案位于外部目录，统一归口到本地 `user/schemes/<scheme_id>/build/`，保证外部源码目录零污染。
+    pub fn scheme_build_dir(&self, scheme_id: &str, scheme_dir: &Path) -> PathBuf {
+        if self.is_external_scheme_dir(scheme_dir) {
+            self.custom().join("schemes").join(scheme_id).join("build")
+        } else {
+            scheme_dir.join("build")
+        }
+    }
+
+    /// 返回保存方案 `scheme.toml` 局部覆写（如勾选词库、`independent_dict`）的目标目录：
+    /// 若方案位于外部目录，局部配置同样写回本地 `user/schemes/<scheme_id>/scheme.toml`，避免改动外部文件夹。
+    pub fn scheme_override_toml_dir(&self, scheme_id: &str, scheme_dir: &Path) -> PathBuf {
+        if self.is_external_scheme_dir(scheme_dir) {
+            self.custom().join("schemes").join(scheme_id)
+        } else {
+            scheme_dir.to_path_buf()
+        }
+    }
+
     /// 建好各分类目录，把旧版本平铺在根目录的文件搬进来。输入法与设置程序启动时各调一次；
     /// 两边同时跑也没事，搬过的不会再搬，出错只记日志。
     pub fn prepare(&self) {
@@ -154,6 +203,15 @@ impl UserDirs {
         }
         migrate::run(self);
         migrate::rename_models(self);
+        let sample_scheme = self.custom().join("schemes").join("scheme.toml");
+        if !sample_scheme.exists() {
+            let content = crate::scheme_dict_cache::rime_tree::YONG_SCHEME_TOML_TEMPLATE
+                .replace("{id}", "custom")
+                .replace("{name}", "自定义方案范例");
+            if let Err(error) = std::fs::write(&sample_scheme, content) {
+                tracing::warn!(%error, path = %sample_scheme.display(), "scheme.toml guide template not written");
+            }
+        }
         if fresh && let Err(error) = std::fs::write(self.restore_list(), "") {
             tracing::warn!(%error, "restore list not written");
         }
@@ -162,3 +220,31 @@ impl UserDirs {
 
 #[cfg(test)]
 mod tests;
+
+fn normalize_for_compare(path: &Path) -> PathBuf {
+    let mut existing = path.to_path_buf();
+    let mut tail = Vec::new();
+    while !existing.exists() {
+        let Some(name) = existing.file_name() else {
+            break;
+        };
+        tail.push(name.to_os_string());
+        if !existing.pop() {
+            break;
+        }
+    }
+    let mut base = std::fs::canonicalize(&existing).unwrap_or(existing);
+    for seg in tail.into_iter().rev() {
+        base.push(seg);
+    }
+    #[cfg(windows)]
+    {
+        let s = base.to_string_lossy();
+        if let Some(stripped) = s.strip_prefix(r"\\?\") {
+            return PathBuf::from(stripped.to_ascii_lowercase());
+        }
+        return PathBuf::from(s.to_ascii_lowercase());
+    }
+    #[cfg(not(windows))]
+    base
+}

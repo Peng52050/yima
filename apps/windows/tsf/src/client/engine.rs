@@ -1,8 +1,8 @@
 use std::io::{Read, Write};
 
 use yima_ipc::protocol::{
-    ClientMessage, Frame, IndicatorCommand, InputSettings, KeyEvent, PROTOCOL_VERSION, ScreenRect,
-    ServerMessage, SessionId, read_message, write_message,
+    ClientMessage, Frame, IndicatorCommand, InputPrivacy, InputSettings, KeyEvent,
+    PROTOCOL_VERSION, ScreenRect, ServerMessage, SessionId, read_message, write_message,
 };
 
 use super::{KeyReply, KeyResponse, ModeSyncReply};
@@ -16,8 +16,8 @@ pub struct EngineClient<S> {
     /// 本会话标识，随每条消息带上。
     session: SessionId,
 
-    /// 上次报给 Server 的私密状态；`None` 是还没报过（Server 按不私密起算）。
-    private: Option<bool>,
+    /// 上次报给 Server 的三级隐私状态；`None` 是还没报过（Server 按密码隔离起算）。
+    privacy: Option<InputPrivacy>,
 }
 
 impl<S: Read + Write> EngineClient<S> {
@@ -44,7 +44,7 @@ impl<S: Read + Write> EngineClient<S> {
             Self {
                 stream,
                 session,
-                private: None,
+                privacy: None,
             },
             input,
         ))
@@ -149,17 +149,26 @@ impl<S: Read + Write> EngineClient<S> {
         })
     }
 
-    /// 起组句前同步输入框隐私状态；只有明确确认才离开私密模式。不回话。
-    pub fn set_private(&mut self, private: bool) -> Result<(), ClientError> {
-        if self.private == Some(private) {
+    /// 起组句前同步输入框三级隐私状态；相同级别不重复发送。不回话。
+    pub fn set_privacy(&mut self, level: InputPrivacy) -> Result<(), ClientError> {
+        if self.privacy == Some(level) {
             return Ok(());
         }
-        self.send(&ClientMessage::Privacy {
+        self.send(&ClientMessage::PrivacyLevel {
             session: self.session,
-            private,
+            level,
         })?;
-        self.private = Some(private);
+        self.privacy = Some(level);
         Ok(())
+    }
+
+    /// 兼容调用方按布尔切换私密（`true -> Password`、`false -> Standard`）。
+    pub fn set_private(&mut self, private: bool) -> Result<(), ClientError> {
+        self.set_privacy(if private {
+            InputPrivacy::Password
+        } else {
+            InputPrivacy::Standard
+        })
     }
 
     /// 报组句范围的屏幕矩形，Server 据此摆候选窗口。不回话。

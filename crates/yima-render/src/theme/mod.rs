@@ -34,7 +34,7 @@ pub struct PanelCorners {
 pub use error::ThemeError;
 use font::FontFamilies;
 pub use keyboard::KeyboardColors;
-pub use library::ThemeLibrary;
+pub use library::{ThemeIndex, ThemeLibrary, ThemeMeta};
 pub use text_sizes::TextSizes;
 
 use assets::Assets;

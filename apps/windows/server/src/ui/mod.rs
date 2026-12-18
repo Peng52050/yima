@@ -167,6 +167,10 @@ impl CandidateSink for UiHandle {
         self.post(UiCommand::MenuClose);
     }
 
+    fn trim_idle(&self) {
+        self.post(UiCommand::TrimIdle);
+    }
+
     fn reversed(&self) -> bool {
         self.reversed.load(Ordering::Relaxed)
     }
@@ -331,6 +335,7 @@ fn apply(
             candidate_editor::open(offset, &current)
         }
         UiCommand::MenuClose => window.close_menu(),
+        UiCommand::TrimIdle => Painter::trim_idle(painter),
         UiCommand::PanelShow(payload) => {
             let (frame, rect) = *payload;
             if let Some(panel) = panel {

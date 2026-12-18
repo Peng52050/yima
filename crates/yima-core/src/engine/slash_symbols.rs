@@ -149,82 +149,14 @@ impl SymbolGuide {
     }
 
     pub(super) fn decode_bin(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() < 12 || &bytes[..8] != SYMBOLS_BIN_MAGIC {
-            return None;
-        }
-        let mut pos = 8usize;
-        let count = u32::from_le_bytes(bytes[pos..pos + 4].try_into().ok()?) as usize;
-        pos += 4;
-        let mut entries: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for _ in 0..count {
-            if pos + 2 > bytes.len() {
-                return None;
-            }
-            let klen = u16::from_le_bytes(bytes[pos..pos + 2].try_into().ok()?) as usize;
-            pos += 2;
-            if pos + klen + 2 > bytes.len() {
-                return None;
-            }
-            let key = std::str::from_utf8(&bytes[pos..pos + klen])
-                .ok()?
-                .to_owned();
-            pos += klen;
-            let vcount = u16::from_le_bytes(bytes[pos..pos + 2].try_into().ok()?) as usize;
-            pos += 2;
-            if bytes.len().saturating_sub(pos) < vcount.saturating_mul(2) {
-                return None;
-            }
-            let mut vals = Vec::with_capacity(vcount.min(256));
-            for _ in 0..vcount {
-                if pos + 2 > bytes.len() {
-                    return None;
-                }
-                let vlen = u16::from_le_bytes(bytes[pos..pos + 2].try_into().ok()?) as usize;
-                pos += 2;
-                if pos + vlen > bytes.len() {
-                    return None;
-                }
-                vals.push(
-                    std::str::from_utf8(&bytes[pos..pos + vlen])
-                        .ok()?
-                        .to_owned(),
-                );
-                pos += vlen;
-            }
-            if key.is_empty()
-                || vals.is_empty()
-                || vals.iter().any(String::is_empty)
-                || entries.insert(key, vals).is_some()
-            {
-                return None;
-            }
-        }
-        if pos != bytes.len() || entries.is_empty() {
-            return None;
-        }
-        Some(Self {
+        decode_entries_bin(bytes).map(|entries| Self {
             entries,
             trigger: Some('/'),
         })
     }
 
     pub(super) fn encode_bin(&self) -> std::io::Result<Vec<u8>> {
-        let mut buf = Vec::with_capacity(4096);
-        buf.extend_from_slice(SYMBOLS_BIN_MAGIC);
-        buf.extend_from_slice(&(self.entries.len() as u32).to_le_bytes());
-        for (key, vals) in &self.entries {
-            let klen = u16::try_from(key.len()).map_err(|_| oversized_entry())?;
-            buf.extend_from_slice(&klen.to_le_bytes());
-            buf.extend_from_slice(key.as_bytes());
-            let vcount = u16::try_from(vals.len()).map_err(|_| oversized_entry())?;
-            buf.extend_from_slice(&vcount.to_le_bytes());
-            for v in vals {
-                let vlen = u16::try_from(v.len()).map_err(|_| oversized_entry())?;
-                buf.extend_from_slice(&vlen.to_le_bytes());
-                buf.extend_from_slice(v.as_bytes());
-            }
-        }
-        Ok(buf)
+        encode_entries_bin(&self.entries)
     }
 
     pub(super) fn load(path: &Path) -> Self {
@@ -302,17 +234,10 @@ impl SymbolGuide {
                     continue;
                 }
             }
-            // 兼容 TSV：`符号\t/编码` 或 `符号\t;编码`
-            let mut cols = line.split('\t');
-            if let (Some(sym), Some(code_raw)) = (cols.next(), cols.next()) {
-                let sym = sym.trim();
-                let code_raw = code_raw.trim();
-                if let Some(code) = normalize_symbol_key(code_raw)
-                    .or_else(|| (!code_raw.is_empty()).then(|| code_raw.to_ascii_lowercase()))
-                    && !sym.is_empty()
-                {
-                    push_unique_items(&mut entries, &code, vec![sym.to_owned()]);
-                }
+            // 兼容自定义文本：TSV（`符号\t/编码` / `/编码\t符号` / `符号\t;编码` / `;编码\t符号`）、
+            // 空白分隔（带显式 `/` 或 `;` 编码前缀）以及 `key=value` 格式
+            if let Some((sym, code)) = parse_plain_symbol_line(line) {
+                push_unique_items(&mut entries, &code, vec![sym]);
             }
         }
         Self {
@@ -357,9 +282,33 @@ impl SymbolGuide {
         !self.entries.is_empty() && keys.starts_with(t)
     }
 
-    pub(super) fn lookup(&self, keys: &str) -> Vec<Candidate> {
+    pub(super) fn accepts_next_char(&self, keys: &str, c: char) -> bool {
+        if !c.is_ascii_graphic() {
+            return false;
+        }
         let Some(t) = self.trigger else {
-            return vec![make_candidate(keys, None)];
+            return false;
+        };
+        let Some(body) = keys.strip_prefix(t) else {
+            return false;
+        };
+        let allow_semicolon_key = t == ';';
+        if !c.is_ascii_digit() {
+            return true;
+        }
+        let next = format!("{}{}", body.to_ascii_lowercase(), c.to_ascii_lowercase());
+        self.entries.keys().any(|k| {
+            if !allow_semicolon_key && k.starts_with(';') {
+                return false;
+            }
+            let display_key = k.strip_prefix(';').unwrap_or(k);
+            display_key.starts_with(&next)
+        })
+    }
+
+    pub(super) fn lookup_entries(&self, keys: &str) -> Vec<Candidate> {
+        let Some(t) = self.trigger else {
+            return Vec::new();
         };
         let body = keys.strip_prefix(t).unwrap_or(keys).to_ascii_lowercase();
         let allow_semicolon_key = t == ';';
@@ -403,14 +352,35 @@ impl SymbolGuide {
                 }
             }
         }
-        if items.is_empty() {
-            items.push(make_candidate(keys, None));
-        }
         items
     }
 
     pub(super) fn has_semicolon_entries(&self) -> bool {
         self.entries.keys().any(|k| k.starts_with(';'))
+    }
+
+    pub(super) fn is_semicolon_only(&self) -> bool {
+        !self.entries.is_empty() && self.entries.keys().all(|k| k.starts_with(';'))
+    }
+
+    /// 将同一份源表中的 `/` 引导条目与 `;` 分号条目拆分，避免导入彼此覆盖。
+    pub(super) fn split_semicolon(self) -> (Self, SemicolonPhrases) {
+        let mut slash = BTreeMap::new();
+        let mut semi = BTreeMap::new();
+        for (k, v) in self.entries {
+            if k.starts_with(';') {
+                semi.insert(k, v);
+            } else {
+                slash.insert(k, v);
+            }
+        }
+        (
+            Self {
+                entries: slash,
+                trigger: self.trigger,
+            },
+            SemicolonPhrases { entries: semi },
+        )
     }
 
     pub(super) fn semicolon_exact_unique(&self, keys: &str) -> Option<&str> {
@@ -476,7 +446,48 @@ fn push_unique_items(
     }
 }
 
-fn find_closing_bracket(text: &str) -> Option<usize> {
+fn parse_plain_symbol_line(line: &str) -> Option<(String, String)> {
+    if line.contains('\t') {
+        let mut cols = line.split('\t');
+        let a = cols.next()?.trim();
+        let b = cols.next()?.trim();
+        if a.is_empty() || b.is_empty() {
+            return None;
+        }
+        if let Some(code) = normalize_symbol_key(b) {
+            return Some((a.to_owned(), code));
+        }
+        if let Some(code) = normalize_symbol_key(a) {
+            return Some((b.to_owned(), code));
+        }
+        return Some((a.to_owned(), b.to_ascii_lowercase()));
+    }
+    if let Some((lhs, rhs)) = line.split_once('=') {
+        let a = lhs.trim();
+        let b = rhs.trim();
+        if !a.is_empty() && !b.is_empty() {
+            if let Some(code) = normalize_symbol_key(a) {
+                return Some((unquote_scalar(b), code));
+            }
+            if let Some(code) = normalize_symbol_key(b) {
+                return Some((unquote_scalar(a), code));
+            }
+        }
+    }
+    let cols: Vec<&str> = line.split_whitespace().collect();
+    if cols.len() >= 2 {
+        let (a, b) = (cols[0], cols[1]);
+        if let Some(code) = normalize_symbol_key(b) {
+            return Some((a.to_owned(), code));
+        }
+        if let Some(code) = normalize_symbol_key(a) {
+            return Some((b.to_owned(), code));
+        }
+    }
+    None
+}
+
+pub(super) fn find_closing_bracket(text: &str) -> Option<usize> {
     let mut quote: Option<char> = None;
     let mut chars = text.char_indices().peekable();
     while let Some((idx, ch)) = chars.next() {
@@ -598,12 +609,114 @@ fn parse_yaml_value(val: &str) -> Vec<String> {
     items
 }
 
+fn decode_entries_bin(bytes: &[u8]) -> Option<BTreeMap<String, Vec<String>>> {
+    if bytes.len() < 12 || &bytes[..8] != SYMBOLS_BIN_MAGIC {
+        return None;
+    }
+    let mut pos = 8usize;
+    let count = u32::from_le_bytes(bytes[pos..pos + 4].try_into().ok()?) as usize;
+    pos += 4;
+    let mut entries: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for _ in 0..count {
+        if pos + 2 > bytes.len() {
+            return None;
+        }
+        let klen = u16::from_le_bytes(bytes[pos..pos + 2].try_into().ok()?) as usize;
+        pos += 2;
+        if pos + klen + 2 > bytes.len() {
+            return None;
+        }
+        let key = std::str::from_utf8(&bytes[pos..pos + klen])
+            .ok()?
+            .to_owned();
+        pos += klen;
+        let vcount = u16::from_le_bytes(bytes[pos..pos + 2].try_into().ok()?) as usize;
+        pos += 2;
+        if bytes.len().saturating_sub(pos) < vcount.saturating_mul(2) {
+            return None;
+        }
+        let mut vals = Vec::with_capacity(vcount.min(256));
+        for _ in 0..vcount {
+            if pos + 2 > bytes.len() {
+                return None;
+            }
+            let vlen = u16::from_le_bytes(bytes[pos..pos + 2].try_into().ok()?) as usize;
+            pos += 2;
+            if pos + vlen > bytes.len() {
+                return None;
+            }
+            vals.push(
+                std::str::from_utf8(&bytes[pos..pos + vlen])
+                    .ok()?
+                    .to_owned(),
+            );
+            pos += vlen;
+        }
+        if key.is_empty()
+            || vals.is_empty()
+            || vals.iter().any(String::is_empty)
+            || entries.insert(key, vals).is_some()
+        {
+            return None;
+        }
+    }
+    if pos != bytes.len() || entries.is_empty() {
+        return None;
+    }
+    Some(entries)
+}
+
+fn encode_entries_bin(entries: &BTreeMap<String, Vec<String>>) -> std::io::Result<Vec<u8>> {
+    let mut buf = Vec::with_capacity(4096);
+    buf.extend_from_slice(SYMBOLS_BIN_MAGIC);
+    buf.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    for (key, vals) in entries {
+        let klen = u16::try_from(key.len()).map_err(|_| oversized_entry())?;
+        buf.extend_from_slice(&klen.to_le_bytes());
+        buf.extend_from_slice(key.as_bytes());
+        let vcount = u16::try_from(vals.len()).map_err(|_| oversized_entry())?;
+        buf.extend_from_slice(&vcount.to_le_bytes());
+        for v in vals {
+            let vlen = u16::try_from(v.len()).map_err(|_| oversized_entry())?;
+            buf.extend_from_slice(&vlen.to_le_bytes());
+            buf.extend_from_slice(v.as_bytes());
+        }
+    }
+    Ok(buf)
+}
+
 impl SemicolonPhrases {
+    pub(super) fn encode_bin(&self) -> std::io::Result<Vec<u8>> {
+        encode_entries_bin(&self.entries)
+    }
+
+    pub(super) fn decode_bin(bytes: &[u8]) -> Option<Self> {
+        let entries = decode_entries_bin(bytes)?;
+        entries
+            .keys()
+            .all(|k| k.starts_with(';'))
+            .then_some(Self { entries })
+    }
+
+    pub(super) fn decode_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.starts_with(SYMBOLS_BIN_MAGIC) {
+            return Self::decode_bin(bytes);
+        }
+        let text = std::str::from_utf8(bytes).ok()?;
+        let parsed = Self::parse(text);
+        (!parsed.is_empty()).then_some(parsed)
+    }
+
     pub(super) fn load(path: &Path) -> Self {
-        let Ok(text) = std::fs::read_to_string(path) else {
+        let Ok(bytes) = std::fs::read(path) else {
             return Self::default();
         };
-        Self::parse(&text)
+        if bytes.starts_with(SYMBOLS_BIN_MAGIC) {
+            return Self::decode_bin(&bytes).unwrap_or_default();
+        }
+        String::from_utf8(bytes)
+            .map(|text| Self::parse(&text))
+            .unwrap_or_default()
     }
 
     /// 双作用域加载：`全局通用`（`public/pinyin_phrase.txt` 或兼容 `schemes/pinyin_phrase.txt`）打底，
@@ -617,13 +730,11 @@ impl SemicolonPhrases {
         if let Some(id) = scope
             && super::ShortcodeTable::valid_scope(id)
             && !id.eq_ignore_ascii_case(super::SYMBOLS_SHARED_DIR)
+            && let Some(scoped_path) = super::symbol_files::semicolon_scoped_read_path(schemes_dir, id)
         {
-            let scoped_path = schemes_dir.join(id).join(super::SEMICOLON_PHRASE_FILE);
-            if scoped_path.is_file() {
-                let scoped = Self::load(&scoped_path);
-                for (code, words) in scoped.entries {
-                    table.entries.insert(code, words);
-                }
+            let scoped = Self::load(&scoped_path);
+            for (code, words) in scoped.entries {
+                table.entries.insert(code, words);
             }
         }
         table
@@ -644,19 +755,6 @@ impl SemicolonPhrases {
         }
     }
 
-    pub(super) fn canonical_tsv(&self) -> String {
-        let mut out = String::new();
-        for (code, words) in &self.entries {
-            for word in words {
-                out.push_str(word);
-                out.push('\t');
-                out.push_str(code);
-                out.push('\n');
-            }
-        }
-        out
-    }
-
     pub(super) fn parse(text: &str) -> Self {
         let mut entries: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let body = text.trim_start_matches('\u{feff}');
@@ -672,24 +770,66 @@ impl SemicolonPhrases {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            let mut cols = line.split('\t');
-            let (Some(a), Some(b)) = (cols.next(), cols.next()) else {
-                continue;
-            };
-            let a = a.trim();
-            let b = b.trim();
-            let (word, code) = if b.starts_with(';') && b.len() >= 2 && !a.is_empty() {
-                (a, b)
-            } else if a.starts_with(';') && a.len() >= 2 && !b.is_empty() {
-                (b, a)
+            if let Some((lhs, rhs)) =
+                crate::punctuation::split_unquoted(crate::punctuation::strip_comment(line), ':')
+            {
+                let key_raw = lhs.trim().trim_matches(|c| c == '\'' || c == '"');
+                if key_raw.starts_with(';') && key_raw.len() >= 2 {
+                    let items = parse_yaml_value(rhs.trim());
+                    if !items.is_empty() {
+                        let key = key_raw.to_ascii_lowercase();
+                        let slot = entries.entry(key).or_default();
+                        for word in items {
+                            if !word.is_empty() && !slot.contains(&word) {
+                                slot.push(word);
+                            }
+                        }
+                        continue;
+                    }
+                }
+            }
+            let (word, code) = if line.contains('\t') {
+                let mut cols = line.split('\t');
+                let (Some(a), Some(b)) = (cols.next(), cols.next()) else {
+                    continue;
+                };
+                let a = a.trim();
+                let b = b.trim();
+                if b.starts_with(';') && b.len() >= 2 && !a.is_empty() {
+                    (a.to_owned(), b.to_owned())
+                } else if a.starts_with(';') && a.len() >= 2 && !b.is_empty() {
+                    (b.to_owned(), a.to_owned())
+                } else {
+                    continue;
+                }
+            } else if let Some((lhs, rhs)) = line.split_once('=') {
+                let a = lhs.trim();
+                let b = rhs.trim();
+                if a.starts_with(';') && a.len() >= 2 && !b.is_empty() {
+                    (unquote_scalar(b), a.to_owned())
+                } else if b.starts_with(';') && b.len() >= 2 && !a.is_empty() {
+                    (unquote_scalar(a), b.to_owned())
+                } else {
+                    continue;
+                }
             } else {
-                continue;
+                let cols: Vec<&str> = line.split_whitespace().collect();
+                if cols.len() < 2 {
+                    continue;
+                }
+                let (a, b) = (cols[0], cols[1]);
+                if b.starts_with(';') && b.len() >= 2 && !a.is_empty() {
+                    (a.to_owned(), b.to_owned())
+                } else if a.starts_with(';') && a.len() >= 2 && !b.is_empty() {
+                    (b.to_owned(), a.to_owned())
+                } else {
+                    continue;
+                }
             };
             let key = code.to_ascii_lowercase();
             let slot = entries.entry(key).or_default();
-            let owned = word.to_owned();
-            if !slot.contains(&owned) {
-                slot.push(owned);
+            if !word.is_empty() && !slot.contains(&word) {
+                slot.push(word);
             }
         }
         Self { entries }
@@ -897,8 +1037,34 @@ impl Engine {
         self.has_symbol_guide() && self.symbol_guide.is_active(self.composition.scope())
     }
 
+    /// 引导符态下下一字符是否应当继续进入缓冲区（如 `/1`、`/10`，而非把 `1` 当选词键）。
+    pub fn symbol_guide_accepts_next_char(&self, c: char) -> bool {
+        self.in_symbol_guide()
+            && self
+                .symbol_guide
+                .accepts_next_char(self.composition.scope(), c)
+    }
+
     pub(super) fn query_symbol_guide(&self, keys: &str, rest: String, start: Instant) -> Query {
-        let items = self.symbol_guide.lookup(keys);
+        let mut items = self.symbol_guide.lookup_entries(keys);
+        if self.slash_dynamic_time
+            && let Some(t) = self.symbol_guide.trigger()
+            && let Some(body) = keys.strip_prefix(t)
+            && !body.is_empty()
+        {
+            let lower = body.to_ascii_lowercase();
+            let now = jiff::ZonedDateTime::now();
+            if let Some(forms) = crate::shortcut::calendar_forms(&lower, &now) {
+                for form in forms {
+                    if !items.iter().any(|c| c.text == form) {
+                        items.push(make_candidate(&form, Some(format!("{t}{lower}"))));
+                    }
+                }
+            }
+        }
+        if items.is_empty() {
+            items.push(make_candidate(keys, None));
+        }
         self.build_shortcut_query(keys, rest, items, start)
     }
 
@@ -1074,5 +1240,33 @@ symbols:
         assert_eq!(guide.entries["zxh"], ["*", "＊", ",", "\""]);
         assert_eq!(guide.entries["bd"], ["，", "。"]);
         assert!(!guide.entries.contains_key(""));
+    }
+
+    #[test]
+    fn slash_guide_accepts_digit_keys_and_prioritizes_imported_over_dynamic() {
+        let mut engine = Engine::new(yima_dictionary::Dictionary::parse("你\tni\t10\n").unwrap());
+        engine.symbol_guide = SymbolGuide::parse(
+            "'/0': ['零', '〇']\n'/1': ['①', '②']\n'/10': ['⑩']\n'/sj': ['⚡']\n",
+        );
+        engine.push('/');
+        assert!(engine.symbol_guide_accepts_next_char('1'));
+        assert!(engine.symbol_guide_accepts_next_char('0'));
+        assert!(!engine.symbol_guide_accepts_next_char('9'));
+
+        engine.push('1');
+        let q = engine.query().unwrap();
+        assert_eq!(q.candidates.items[0].text, "①");
+        assert_eq!(q.candidates.items[1].text, "②");
+        assert_eq!(q.candidates.items[2].text, "⑩");
+        assert!(engine.symbol_guide_accepts_next_char('0'));
+        assert!(!engine.symbol_guide_accepts_next_char('2'));
+
+        engine.clear();
+        engine.push('/');
+        engine.push('s');
+        engine.push('j');
+        let q_sj = engine.query().unwrap();
+        assert_eq!(q_sj.candidates.items[0].text, "⚡");
+        assert!(q_sj.candidates.items.len() >= 2);
     }
 }

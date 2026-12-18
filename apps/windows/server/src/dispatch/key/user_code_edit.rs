@@ -16,7 +16,7 @@ impl Router {
             self.user_code_undo = None;
             return None;
         }
-        if self.is_private()
+        if self.engine.privacy() == yima_core::InputPrivacy::Password
             || event.modifiers.english_mode
             || event.modifiers.vietnamese_mode
             || !self.vietnamese.is_empty()

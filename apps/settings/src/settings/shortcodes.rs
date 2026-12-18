@@ -64,7 +64,16 @@ impl ImportTarget {
             }
             return Err(tr("shortcodes.no_entries").to_owned());
         }
-        let target = self.root.join(&self.scope).join("shortcodes.source");
+        let file_name = if self.scope.eq_ignore_ascii_case(yima_core::SYMBOLS_SHARED_DIR) {
+            "public_simp.source".to_owned()
+        } else {
+            format!("{}_simp.source", self.scope)
+        };
+        let target = if self.scope.eq_ignore_ascii_case(yima_core::SYMBOLS_SHARED_DIR) {
+            self.root.join(&self.scope).join(file_name)
+        } else {
+            self.root.join(&self.scope).join("build").join(file_name)
+        };
         let examples = preview.table.preview(8);
         let baseline =
             ShortcodeTable::source_stamp(&self.root, &self.scope).map_err(|e| e.to_string())?;
@@ -335,7 +344,11 @@ impl Settings {
     fn show_shortcode_result(&mut self, result: Result<Option<String>, String>) {
         match result {
             Ok(None) => {}
-            Ok(Some(text)) | Err(text) => self.notice = Some(("shortcodes", text)),
+            Ok(Some(text)) => {
+                self.notify_server_reload();
+                self.notice = Some(("shortcodes", text));
+            }
+            Err(text) => self.notice = Some(("shortcodes", text)),
         }
     }
 }

@@ -23,6 +23,10 @@ pub struct DictionariesConfig {
     /// 打 `sougo` 这种错拼都能顶到第一页。自定义短语不受影响：那是用户自己写下的原文。
     #[serde(default)]
     pub blocked: Vec<String>,
+
+    /// 独立主词库模式：开启后跳过随包及通用大词库（64 MB `general.ym` 及随包领域词库），仅加载方案与个人词库。
+    #[serde(default)]
+    pub independent_main_dict: bool,
 }
 
 /// 缺省打开的随包领域词库：成语四字全拼几乎不歧义，收益稳；其余按需打开。
@@ -35,6 +39,7 @@ impl Default for DictionariesConfig {
             base: true,
             disabled: Vec::new(),
             blocked: Vec::new(),
+            independent_main_dict: false,
         }
     }
 }

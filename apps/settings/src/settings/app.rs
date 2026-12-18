@@ -43,6 +43,11 @@ impl App for Settings {
                 | Message::ImportTheme
                 | Message::ImportConfig
                 | Message::ExportConfig
+                | Message::ToggleBackupLayer(_)
+                | Message::CreateBackupSnapshot
+                | Message::SelectBackupSnapshot(_)
+                | Message::RestoreBackupSnapshot
+                | Message::MigrateLegacySchemes
                 | Message::TestCloud
                 | Message::CancelCloudTest
                 | Message::ApplyLlmPreset(_, _)
@@ -63,18 +68,28 @@ impl App for Settings {
                 | Message::ImportSemicolonShortcodesSplit
                 | Message::ImportRimeConfig
                 | Message::RestoreRimeBackup
+                | Message::ToggleSchemeDictItem(_)
+                | Message::MoveSchemeDictUp(_)
+                | Message::ToggleSchemeIndependentDict
+                | Message::SaveAndDeploySchemeDicts
+                | Message::ResetSchemeDictsDefault
+                | Message::WriteYongSampleSchemeToml
+                | Message::DeployAllBinaries
                 | Message::Clear(_)
                 | Message::UndoClear
                 | Message::ImportShortcodes
                 | Message::ManageSingleCodes(..)
                 | Message::ExportSystemWords { .. }
                 | Message::ImportTips
-                | Message::ImportReverse
+                | Message::ImportReverse { .. }
                 | Message::WebDav(_)
                 | Message::ExportPhrases
                 | Message::ImportOfflineModel
                 | Message::ImportOfflineModelDir
                 | Message::OpenModelsDir
+                | Message::OpenSchemesDir
+                | Message::PickSchemesDir
+                | Message::ClearSchemesDir
         ) {
             self.notice = None;
         }
@@ -177,6 +192,30 @@ impl App for Settings {
             }
             Message::ImportRimeConfig => self.import_rime_config(),
             Message::RestoreRimeBackup => self.restore_rime_backup(),
+            Message::ToggleSchemeDictItem(rel) => {
+                if let Some(plan) = self.scheme_dict_plan.as_mut()
+                    && let Some(item) = plan.items.iter_mut().find(|item| item.rel_path == rel)
+                {
+                    item.enabled = !item.enabled;
+                }
+            }
+            Message::MoveSchemeDictUp(idx) => {
+                if let Some(plan) = self.scheme_dict_plan.as_mut()
+                    && idx > 0
+                    && idx < plan.items.len()
+                {
+                    plan.items.swap(idx - 1, idx);
+                }
+            }
+            Message::ToggleSchemeIndependentDict => {
+                if let Some(plan) = self.scheme_dict_plan.as_mut() {
+                    plan.independent_dict = !plan.independent_dict;
+                }
+            }
+            Message::SaveAndDeploySchemeDicts => self.save_and_deploy_scheme_dicts(),
+            Message::ResetSchemeDictsDefault => self.reset_scheme_dicts_default(),
+            Message::WriteYongSampleSchemeToml => self.write_yong_sample_scheme_toml(),
+            Message::DeployAllBinaries => self.deploy_all_binaries(),
             Message::ImportSemicolon { global } => self.import_semicolon(global),
             Message::RestoreSemicolon { global } => self.restore_semicolon(global),
             Message::ImportSemicolonShortcodesSplit => self.import_semicolon_split_shortcodes(),
@@ -341,13 +380,17 @@ impl App for Settings {
             }
             Message::CheckSymbols | Message::RestoreSymbols => {
                 let Some(dir) = crate::system::paths::user_dir().map(|d| d.join("schemes")) else {
-                    self.notice = Some(("symbol_guide", tr("common.no_data_dir").to_owned()));
+                    self.notice = Some(("semicolon-guide", tr("common.no_data_dir").to_owned()));
                     return true;
                 };
                 let mut lines = Vec::new();
                 if matches!(message, Message::RestoreSymbols) {
                     match yima_core::restore_symbols_backup(&dir) {
-                        Ok(()) => lines.push(tr("input.symbol_restored").to_owned()),
+                        Ok(()) => {
+                            self.notify_server_reload();
+                            self.refresh_symbol_statuses();
+                            lines.push(tr("input.symbol_restored").to_owned());
+                        }
                         Err(err) => lines.push(tr_args(
                             "input.symbol_restore_failed",
                             &[
@@ -379,7 +422,7 @@ impl App for Settings {
                 if lines.is_empty() {
                     lines.push(tr("input.symbol_diagnostic_ok").to_owned());
                 }
-                self.notice = Some(("symbol_guide", lines.join("\n")));
+                self.notice = Some(("semicolon-guide", lines.join("\n")));
             }
             Message::ImportTips => {
                 let mut dialog = self
@@ -397,10 +440,13 @@ impl App for Settings {
                         self.notice = Some(("super_tips", tr("common.no_data_dir").to_owned()));
                         return true;
                     };
-                    let dst = schemes.join(yima_core::TIPS_BIN_FILE);
+                    let dst = schemes
+                        .join(yima_core::SYMBOLS_SHARED_DIR)
+                        .join(yima_core::TIPS_BIN_FILE);
                     match yima_core::compile_tips_to_bin(&src, &dst) {
                         Ok(count) => {
                             self.write("super_tips", "enabled", true);
+                            self.notify_server_reload();
                             self.notice = Some((
                                 "super_tips",
                                 tr_args(
@@ -418,7 +464,7 @@ impl App for Settings {
                     }
                 }
             }
-            Message::ImportReverse => {
+            Message::ImportReverse { global } => {
                 let mut dialog = self
                     .file_dialog()
                     .set_title(tr("notice.import_reverse_title"))
@@ -429,8 +475,7 @@ impl App for Settings {
                     dialog = dialog.set_directory(schemes);
                 }
                 if let Some(src) = dialog.pick_file() {
-                    let Some(rev_dir) = crate::system::paths::user_dir().map(|d| d.join("reverse"))
-                    else {
+                    let Some(user_dir) = crate::system::paths::user_dir() else {
                         self.notice = Some(("reverse_lookup", tr("common.no_data_dir").to_owned()));
                         return true;
                     };
@@ -446,16 +491,40 @@ impl App for Settings {
                         .or_else(|| raw_name.strip_suffix(".txt"))
                         .unwrap_or(raw_name);
                     let stem = if stem.is_empty() { "reverse" } else { stem };
-                    let dst = rev_dir.join(format!("{stem}.ymrev"));
+                    let (dst, rel_path) = if global {
+                        (
+                            user_dir
+                                .join("schemes")
+                                .join(yima_core::SYMBOLS_SHARED_DIR)
+                                .join(format!("{stem}.ymrev")),
+                            format!("schemes\\{}\\{stem}.ymrev", yima_core::SYMBOLS_SHARED_DIR),
+                        )
+                    } else {
+                        let scope = self.config.shortcode_scope();
+                        if !yima_core::ShortcodeTable::valid_scope(&scope) {
+                            self.notice =
+                                Some(("reverse_lookup", tr("shortcodes.invalid_scope").to_owned()));
+                            return true;
+                        }
+                        (
+                            user_dir
+                                .join("schemes")
+                                .join(&scope)
+                                .join("build")
+                                .join(format!("{stem}.ymrev")),
+                            format!("schemes\\{scope}\\build\\{stem}.ymrev"),
+                        )
+                    };
                     match yima_core::compile_reverse_to_bin(&src, &dst) {
                         Ok(count) => {
                             self.reverse_pool.invalidate();
                             self.write("reverse_lookup", "enabled", true);
+                            self.notify_server_reload();
                             self.notice = Some((
                                 "reverse_lookup",
                                 tr_args(
-                                    "notice.import_reverse_ok",
-                                    &[("count", &count), ("stem", &stem)],
+                                    "notice.import_reverse_scope_ok",
+                                    &[("count", &count), ("path", &rel_path)],
                                 ),
                             ));
                         }
@@ -472,6 +541,32 @@ impl App for Settings {
             Message::ImportTheme => self.import_theme(),
             Message::ImportConfig => self.import_config(),
             Message::ExportConfig => self.export_config(),
+            Message::ToggleBackupLayer(idx) => {
+                if let Some(slot) = self.backup_layers.get_mut(idx) {
+                    *slot = !*slot;
+                }
+            }
+            Message::CreateBackupSnapshot => self.create_backup_snapshot(),
+            Message::SelectBackupSnapshot(idx) => {
+                if idx < self.backup_snapshots.len() {
+                    self.backup_selected = idx;
+                }
+            }
+            Message::RestoreBackupSnapshot => self.restore_selected_snapshot(),
+            Message::MigrateLegacySchemes => {
+                if let Some(schemes) = crate::system::paths::user_dir().map(|d| d.join("schemes")) {
+                    let count = yima_core::migrate_legacy_scheme_files(&schemes).unwrap_or(0);
+                    let msg = if count > 0 {
+                        self.notify_server_reload();
+                        self.refresh_symbol_statuses();
+                        self.schemes_dirty = true;
+                        tr_args("language.migrate_legacy_ok", &[("count", &count)])
+                    } else {
+                        tr("language.migrate_legacy_none").to_owned()
+                    };
+                    self.notice = Some(("migrate-schemes", msg));
+                }
+            }
             Message::Import(kind) => {
                 match self.import.start(
                     kind,
@@ -492,7 +587,7 @@ impl App for Settings {
                     if let Err(error) = library::remove(kind, &stem) {
                         self.notice = Some((kind.slot(), error));
                     }
-                    self.library = Library::scan();
+                    self.library = Library::scan_for(&self.config);
                 } else {
                     self.preview_dictionary_removal(kind, &stem, false);
                 }
@@ -508,7 +603,7 @@ impl App for Settings {
                                 ));
                             }
                             self.removed_dictionary = Some(removed);
-                            self.library = Library::scan();
+                            self.library = Library::scan_for(&self.config);
                         }
                         Err(error) => self.notice = Some(("dict-removal", error)),
                     }
@@ -531,7 +626,8 @@ impl App for Settings {
                                 tr_args("library.restore_verified", &[("count", &count)]),
                             ));
                             self.removed_dictionary = None;
-                            self.library = Library::scan();
+                            self.library = Library::scan_for(&self.config);
+                            self.notify_server_reload();
                         }
                         Err(error) => self.notice = Some(("dict-removal", error)),
                     }
@@ -547,10 +643,22 @@ impl App for Settings {
                 {
                     let (send, receive) = std::sync::mpsc::channel();
                     let waker = self.waker.clone();
+                    let build_dir = crate::system::paths::user_dirs().map(|dirs| {
+                        let sid = source
+                            .scheme_dir
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or(&source.scheme_name);
+                        dirs.scheme_build_dir(sid, &source.scheme_dir)
+                    });
                     let started = std::thread::Builder::new()
                         .name("yima-scheme-cache".to_owned())
                         .spawn(move || {
-                            let result = source.rebuild().map_err(|error| error.to_string());
+                            let result = match build_dir {
+                                Some(dir) => source.rebuild_in(&dir),
+                                None => source.rebuild(),
+                            }
+                            .map_err(|error| error.to_string());
                             let _ = send.send((source.name().to_owned(), result));
                             if let Some(waker) = waker {
                                 waker.wake();
@@ -658,6 +766,7 @@ impl App for Settings {
                 self.notice = Some(("marker-copy", feedback));
             }
             Message::Edit(id, edit) => {
+                self.dirty_fields.insert(id);
                 if id == FieldId::VocabularySearch
                     && let Some(vocabulary) = self.vocabulary.as_mut()
                 {
@@ -745,7 +854,7 @@ impl App for Settings {
                         if let Err(error) = library::remove_glossary(&entry.stem()) {
                             self.notice = Some(("dicts_download", error));
                         }
-                        self.library = Library::scan();
+                        self.library = Library::scan_for(&self.config);
                     }
                 }
             }
@@ -1009,7 +1118,48 @@ impl App for Settings {
                     self.theme_preview_id = None;
                     self.migrate_legacy_font();
                 }
-                self.write(section, key, value);
+                self.write(section, key, value.clone());
+                if section == "reverse_lookup" && value.as_bool() == Some(true) {
+                    let default_prefix = match key {
+                        "chaizi_enabled" if self.config.reverse_lookup.chaizi_prefix.trim().is_empty() => {
+                            Some(("chaizi_prefix", FieldId::ReverseChaiziPrefix, "`"))
+                        }
+                        "stroke_enabled" if self.config.reverse_lookup.stroke_prefix.trim().is_empty() => {
+                            Some(("stroke_prefix", FieldId::ReverseStrokePrefix, "`b"))
+                        }
+                        "shape_enabled" if self.config.reverse_lookup.shape_prefix.trim().is_empty() => {
+                            Some(("shape_prefix", FieldId::ReverseShapePrefix, "`x"))
+                        }
+                        "standalone_pinyin_enabled"
+                            if self
+                                .config
+                                .reverse_lookup
+                                .standalone_pinyin_prefix
+                                .trim()
+                                .is_empty() =>
+                        {
+                            Some((
+                                "standalone_pinyin_prefix",
+                                FieldId::ReverseStandalonePinyinPrefix,
+                                "`y",
+                            ))
+                        }
+                        "pinyin_enabled" if self.config.reverse_lookup.pinyin_prefix.trim().is_empty() => {
+                            Some(("pinyin_prefix", FieldId::ReversePinyinPrefix, "z"))
+                        }
+                        _ => None,
+                    };
+                    if let Some((prefix_key, field_id, fallback)) = default_prefix {
+                        self.write("reverse_lookup", prefix_key, fallback);
+                        self.fields
+                            .insert(field_id, bamboo_slip::TextEdit::new(fallback));
+                    }
+                }
+                if section == "general" && matches!(key, "scheme" | "code_scheme" | "custom_scheme")
+                {
+                    self.refresh_scheme_dict_plan();
+                    self.refresh_symbol_statuses();
+                }
             }
             Message::SetList(section, key, values) => self.write_list(section, key, &values),
             Message::SetCodeRule(key, value) => {
@@ -1138,12 +1288,58 @@ impl App for Settings {
             }
             Message::OpenSchemesDir => {
                 if let Some(dirs) = crate::system::paths::user_dirs() {
-                    let dir = dirs.custom().join("schemes");
-                    let _ = std::fs::create_dir_all(&dir);
+                    let dir = dirs.schemes_dir(&self.config.general.schemes_dir);
+                    if self.config.general.schemes_dir.trim().is_empty() {
+                        let _ = std::fs::create_dir_all(&dir);
+                    }
                     if let Err(error) = action::open(&dir.to_string_lossy()) {
                         tracing::warn!(%error, path = %dir.display(), "打开方案目录失败");
                     }
                 }
+            }
+            Message::PickSchemesDir => {
+                if let Some(dir) = self
+                    .file_dialog()
+                    .set_title(tr("input.schemes_dir_pick_title"))
+                    .pick_folder()
+                {
+                    let dir_str = dir.to_string_lossy().into_owned();
+                    self.write("general", "schemes_dir", dir_str.as_str());
+                    self.library.rescan_schemes_for(&self.config);
+                    if let Some(dirs) = crate::system::paths::user_dirs() {
+                        self.dirty_deploy =
+                            yima_platform::deploy::check_dirty_for(&dirs, &self.config).dirty_items;
+                    }
+                    self.refresh_scheme_dict_plan();
+                    self.notify_server_reload();
+                    self.notice = Some((
+                        "schemes_dir",
+                        tr_args("input.schemes_dir_saved", &[("dir", &dir_str)]),
+                    ));
+                }
+            }
+            Message::ClearSchemesDir => {
+                self.write("general", "schemes_dir", "");
+                self.library.rescan_schemes_for(&self.config);
+                if let Some(dirs) = crate::system::paths::user_dirs() {
+                    self.dirty_deploy =
+                        yima_platform::deploy::check_dirty_for(&dirs, &self.config).dirty_items;
+                }
+                self.refresh_scheme_dict_plan();
+                self.notify_server_reload();
+                self.notice = Some((
+                    "schemes_dir",
+                    tr("input.schemes_dir_reset_done").to_owned(),
+                ));
+            }
+            Message::ActivateCustomScheme { id, is_code } => {
+                if is_code {
+                    self.write("general", "code", id.as_str());
+                } else {
+                    self.write("general", "scheme", id.as_str());
+                }
+                self.refresh_scheme_dict_plan();
+                self.notify_server_reload();
             }
             Message::ApplyAndReloadSchemes => {
                 // 提交输入页待定字段并刷新方案库，再写回配置时间戳通知 YimaServer 立即重载
@@ -1154,7 +1350,12 @@ impl App for Settings {
                 ] {
                     self.commit(field);
                 }
-                self.library.rescan_schemes();
+                self.library.rescan_schemes_for(&self.config);
+                if let Some(dirs) = crate::system::paths::user_dirs() {
+                    self.dirty_deploy =
+                        yima_platform::deploy::check_dirty_for(&dirs, &self.config).dirty_items;
+                }
+                self.refresh_scheme_dict_plan();
                 if let Ok(raw) = std::fs::read_to_string(&self.path) {
                     let _ = yima_core::storage::write_atomic(&self.path, |w| {
                         std::io::Write::write_all(w, raw.as_bytes())
@@ -1236,6 +1437,7 @@ impl App for Settings {
     }
 
     fn setup(&mut self, text: &mut TextPainter) {
+        self.previews.borrow_mut().init_library(text.library());
         let mut table = FamilyTable::new(FamilyList::system());
         self.serif = table.intern(&FamilyList(vec![
             "Songti SC".to_owned(),
@@ -1290,7 +1492,7 @@ impl App for Settings {
             match job.try_recv() {
                 Ok((name, result)) => {
                     self.scheme_dict_rebuild = None;
-                    self.library = Library::scan();
+                    self.library = Library::scan_for(&self.config);
                     let text = match result {
                         Ok(()) => tr_args("dictionaries.cache_rebuilt", &[("name", &name)]),
                         Err(error) => tr_args("dictionaries.cache_failed", &[("error", &error)]),
@@ -1319,7 +1521,7 @@ impl App for Settings {
             }
             // 下好的词库和导入的一样缺省开着，重扫清单显示出来
             Some(Item::Dict(id)) => {
-                self.library = Library::scan();
+                self.library = Library::scan_for(&self.config);
                 self.restore.done(&id);
                 self.restore_next();
             }
@@ -1398,7 +1600,7 @@ impl App for Settings {
     /// 切回设置窗口时重扫输入方案：用户多半是刚在访达 / 资源管理器里往 `schemes/` 放了方案。
     fn set_active(&mut self, active: bool) {
         if active {
-            self.library.rescan_schemes();
+            self.library.rescan_schemes_for(&self.config);
         }
     }
 

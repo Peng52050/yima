@@ -8,6 +8,7 @@ pub mod candidate_menu;
 pub mod code_schemes;
 pub mod code_tables;
 mod config;
+pub mod deploy;
 pub mod dirs;
 mod error;
 pub mod extra_dictionaries;

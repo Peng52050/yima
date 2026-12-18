@@ -1,7 +1,7 @@
 //! 配置热加载记的状态。
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, atomic::AtomicBool, mpsc};
+use std::sync::{Arc, atomic::AtomicBool};
 use std::time::{Instant, SystemTime};
 
 use yima_core::Language;
@@ -30,144 +30,7 @@ pub struct DataDirs {
     pub bundled_schemes: Option<PathBuf>,
 }
 
-type SymbolFiles = Option<yima_core::SymbolFileSnapshot>;
-
-pub(super) struct SymbolProbe {
-    pub(super) files: SymbolFiles,
-    pub(super) guide: Option<yima_core::PreparedSymbolGuide>,
-    pub(super) punctuation: Option<yima_core::punctuation::RimePunctuation>,
-    pub(super) punctuation_watcher: yima_core::SharedPunctuationWatcher,
-    pub(super) semicolon_files: SymbolFiles,
-    pub(super) semicolon_changed: bool,
-}
-
-pub(super) struct SymbolWatchJob {
-    pub(super) dirs: DataDirs,
-    pub(super) previous: SymbolFiles,
-    pub(super) previous_semicolon: SymbolFiles,
-    pub(super) scope: String,
-    pub(super) recompiler: Arc<
-        Mutex<(
-            yima_core::SharedSymbolRecompiler,
-            yima_core::SharedSymbolRecompiler,
-        )>,
-    >,
-    pub(super) punctuation_watcher: yima_core::SharedPunctuationWatcher,
-    pub(super) reply: mpsc::SyncSender<SymbolProbe>,
-}
-
-/// 常驻后台符号监听线程：按需唤醒，避免每秒创建/销毁线程。
-#[derive(Default)]
-pub(super) struct SymbolWatchWorker {
-    sender: Option<mpsc::SyncSender<SymbolWatchJob>>,
-}
-
-impl SymbolWatchWorker {
-    pub(super) fn submit(&mut self, job: SymbolWatchJob) -> bool {
-        if let Some(tx) = &self.sender {
-            match tx.try_send(job) {
-                Ok(()) => return true,
-                Err(mpsc::TrySendError::Full(_)) => return false,
-                Err(mpsc::TrySendError::Disconnected(_)) => {
-                    self.sender = None;
-                    return false;
-                }
-            }
-        }
-        let (tx, rx) = mpsc::sync_channel::<SymbolWatchJob>(2);
-        let Ok(_) = std::thread::Builder::new()
-            .name("yima-symbol-watch".into())
-            .spawn(move || {
-                while let Ok(job) = rx.recv() {
-                    let Some(user) = &job.dirs.user else {
-                        continue;
-                    };
-                    let schemes = user.root().join("schemes");
-                    let mut punctuation_watcher = job.punctuation_watcher;
-                    let punctuation = punctuation_watcher.refresh(&schemes).unwrap_or_else(|error| {
-                        tracing::debug!(%error, "Punctuation file refresh failed; keeping the current rules");
-                        None
-                    });
-                    let (global, scoped) = {
-                        let mut pair = job
-                            .recompiler
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        (
-                            pair.0.refresh(&schemes),
-                            pair.1.refresh_for_scheme(&schemes, &job.scope),
-                        )
-                    };
-                    let refresh = [global, scoped]
-                        .into_iter()
-                        .try_fold(false, |any, result| result.map(|rebuilt| any || rebuilt));
-                    if refresh
-                        .as_ref()
-                        .is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock)
-                    {
-                        let _ = job.reply.send(SymbolProbe {
-                            files: job.previous,
-                            guide: None,
-                            punctuation,
-                            punctuation_watcher,
-                            semicolon_files: job.previous_semicolon,
-                            semicolon_changed: false,
-                        });
-                        continue;
-                    }
-                    let current = job.dirs.symbol_snapshot(&job.scope);
-                    let semicolon_current = job.dirs.semicolon_snapshot(&job.scope);
-                    let semicolon_changed = semicolon_current != job.previous_semicolon;
-                    let prepared = match refresh {
-                        Ok(rebuilt) if rebuilt || current != job.previous => {
-                            Some(yima_core::PreparedSymbolGuide::load_for_scheme(
-                                &schemes,
-                                &job.scope,
-                            ))
-                        }
-                        Ok(_) => None,
-                        Err(error) => {
-                            tracing::debug!(%error, "Shared symbol refresh failed; keeping the current table");
-                            None
-                        }
-                    };
-                    let _ = job.reply.send(SymbolProbe {
-                        files: current,
-                        guide: prepared,
-                        punctuation,
-                        punctuation_watcher,
-                        semicolon_files: semicolon_current,
-                        semicolon_changed,
-                    });
-                }
-            })
-        else {
-            return false;
-        };
-        let sent = tx.try_send(job).is_ok();
-        self.sender = Some(tx);
-        sent
-    }
-}
-
 impl DataDirs {
-    /// 观察共用目录和旧位置；读取与摘要计算由后台线程执行。
-    pub(super) fn symbol_snapshot(&self, scope: &str) -> SymbolFiles {
-        let user = self.user.as_ref()?;
-        Some(yima_core::symbol_files_for_scheme(
-            &user.root().join("schemes"),
-            scope,
-        ))
-    }
-
-    pub(super) fn semicolon_snapshot(&self, scope: &str) -> SymbolFiles {
-        let user = self.user.as_ref()?;
-        Some(yima_core::semicolon_file_snapshot(
-            &user.root().join("schemes"),
-            scope,
-        ))
-    }
-
     /// 辅码码表从哪几处找。
     pub(in crate::dispatch) fn aux_sources(&self) -> AuxCodeSources {
         AuxCodeSources {
@@ -175,6 +38,22 @@ impl DataDirs {
             user_codes: self.user.as_ref().map(UserDirs::code_tables),
             bundled_schemes: self.bundled_schemes.clone(),
             user_dir: self.user.as_ref().map(UserDirs::custom),
+            schemes_dir: None,
+        }
+    }
+
+    pub(in crate::dispatch) fn aux_sources_for(
+        &self,
+        config: &yima_platform::Config,
+    ) -> AuxCodeSources {
+        let schemes_dir = self
+            .user
+            .as_ref()
+            .filter(|_| !config.general.schemes_dir.trim().is_empty())
+            .map(|u| u.schemes_dir(&config.general.schemes_dir));
+        AuxCodeSources {
+            schemes_dir,
+            ..self.aux_sources()
         }
     }
 
@@ -228,19 +107,6 @@ pub(crate) struct ConfigReload {
     /// 随包与用户数据目录。
     pub(in crate::dispatch) dirs: DataDirs,
 
-    pub(super) symbol_files: SymbolFiles,
-    pub(super) semicolon_files: SymbolFiles,
-
-    /// 符号重编只在后台线程使用；跨轮询保留已判定的 YAML 内容。
-    pub(super) symbol_recompiler: Arc<
-        Mutex<(
-            yima_core::SharedSymbolRecompiler,
-            yima_core::SharedSymbolRecompiler,
-        )>,
-    >,
-
-    pub(super) symbol_probe: Option<mpsc::Receiver<SymbolProbe>>,
-    pub(super) symbol_worker: SymbolWatchWorker,
     pub(super) punctuation_watcher: yima_core::SharedPunctuationWatcher,
 
     /// 上次看到的形码词库快照：变了就按当前配置重装形码方案。

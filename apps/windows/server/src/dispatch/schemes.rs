@@ -18,7 +18,17 @@ pub fn find_bundled_schemes(bundled_root: &Path) -> Option<PathBuf> {
     dir.is_dir().then_some(dir)
 }
 
+/// 随包的内置反查词典目录（`data/reverse/`）；不在为 `None`。
+pub fn find_bundled_reverse(bundled_root: &Path) -> Option<PathBuf> {
+    let dir = bundled_root.join("data/reverse");
+    dir.is_dir().then_some(dir)
+}
+
 impl Router {
+    pub fn set_bundled_reverse(&mut self, bundled_reverse: Option<PathBuf>) {
+        self.bundled_reverse = bundled_reverse;
+    }
+
     fn resolve_user_dirs(&self) -> Option<yima_platform::UserDirs> {
         self.reload
             .as_ref()
@@ -107,8 +117,14 @@ impl Router {
             return;
         };
         let custom_root = user_dirs.custom();
-        let schemes_dir = custom_root.join("schemes");
-        let manifest = yima_platform::scheme_manifest::SchemeManifest::load(&schemes_dir);
+        let local_schemes_dir = custom_root.join("schemes");
+        let schemes_dir = user_dirs.schemes_dir(&config.general.schemes_dir);
+        let schemes_override = (!config.general.schemes_dir.trim().is_empty())
+            .then(|| schemes_dir.as_path());
+        let manifest = yima_platform::scheme_manifest::SchemeManifest::load_with_local_overrides(
+            &schemes_dir,
+            Some(&local_schemes_dir),
+        );
 
         // 双拼/主方案轴与独立辅码轴正交解耦：显式注册为 `kind = "aux"` 的 Rime 辅码方案优先挂载自身辅码表，
         // 其余方案仅在 `[aux_code]` 未显式指定时兼容 `scheme = "<rime_aux_id>"`。
@@ -120,19 +136,31 @@ impl Router {
         let has_explicit_aux =
             !manifest_aux && config.aux_code.enabled && !config.aux_code.scheme.trim().is_empty();
         if !has_explicit_aux && let Some(custom_id) = config.general.custom_shuangpin() {
-            let scheme_dir = manifest
-                .find(&custom_id, yima_platform::aux_schemes::KIND)
-                .and_then(|m| m.resolve_path(&schemes_dir))
-                .unwrap_or_else(|| schemes_dir.join(&custom_id));
+            let scheme_dir = if yima_platform::code_schemes::is_single_scheme_root(
+                &schemes_dir,
+                Some(&local_schemes_dir),
+            ) && schemes_dir.file_name().and_then(|n| n.to_str())
+                == Some(custom_id.as_str())
+            {
+                yima_platform::code_schemes::unwrap_single_scheme_dir(&schemes_dir)
+            } else {
+                manifest
+                    .find(&custom_id, yima_platform::aux_schemes::KIND)
+                    .and_then(|m| m.resolve_path(&schemes_dir))
+                    .map(|p| yima_platform::code_schemes::unwrap_single_scheme_dir(&p))
+                    .unwrap_or_else(|| schemes_dir.join(&custom_id))
+            };
             let has_rime_aux = yima_platform::aux_schemes::from_dir(&scheme_dir).is_some()
                 || scheme_dir.join(format!("{custom_id}.dict.yaml")).is_file()
-                || scheme_dir.join("dicts").is_dir();
+                || scheme_dir.join("dicts").is_dir()
+                || scheme_dir.join("cn_dicts").is_dir();
             if has_rime_aux {
                 let sources = yima_platform::code_tables::AuxCodeSources {
                     bundled_codes: None,
                     user_codes: Some(user_dirs.code_tables()),
                     bundled_schemes: self.bundled_schemes.clone(),
                     user_dir: Some(custom_root.clone()),
+                    schemes_dir: schemes_override.map(Path::to_path_buf),
                 };
                 if sources.options().iter().any(|(id, _)| id == &custom_id) {
                     let mut aux_cfg = config.aux_code.clone();
@@ -178,21 +206,79 @@ impl Router {
                     })
                 })
         {
-            let dict_paths = m.resolve_dict_paths(&schemes_dir);
-            if !dict_paths.is_empty() {
-                let dict_dir = m
-                    .resolve_path(&schemes_dir)
+            let dict_dir = if yima_platform::code_schemes::is_single_scheme_root(
+                &schemes_dir,
+                Some(&local_schemes_dir),
+            ) && schemes_dir.file_name().and_then(|n| n.to_str())
+                == Some(active_scheme_id.as_str())
+            {
+                yima_platform::code_schemes::unwrap_single_scheme_dir(&schemes_dir)
+            } else {
+                m.resolve_path(&schemes_dir)
                     .filter(|path| path.is_dir())
-                    .unwrap_or_else(|| schemes_dir.join(&active_scheme_id));
-                let scheme_dicts = load_scheme_extra_dicts(&dict_dir, &m.name, &dict_paths);
-                if !scheme_dicts.is_empty() {
-                    let mut all = self.load_base_dictionaries(config, &user_dirs);
-                    let scheme_count = scheme_dicts.len();
-                    all.extend(scheme_dicts);
-                    self.engine
-                        .set_extra_dictionaries_with_scheme_tail(all, scheme_count);
-                    attached_scheme_dicts = true;
+                    .map(|p| yima_platform::code_schemes::unwrap_single_scheme_dir(&p))
+                    .unwrap_or_else(|| schemes_dir.join(&active_scheme_id))
+            };
+            let build_dir = user_dirs.scheme_build_dir(&active_scheme_id, &dict_dir);
+            let override_dir = user_dirs
+                .is_external_scheme_dir(&dict_dir)
+                .then(|| user_dirs.scheme_override_toml_dir(&active_scheme_id, &dict_dir));
+            let compiled_lexicon = build_dir
+                .join(yima_platform::scheme_dict_cache::rime_tree::COMPILED_LEXICON_FILE);
+            let plan =
+                yima_platform::scheme_dict_cache::rime_tree::discover_scheme_dict_plan_with_override(
+                    &dict_dir,
+                    override_dir.as_deref(),
+                );
+            let independent = m.independent_dict || plan.independent_dict;
+
+            let scheme_dicts = if compiled_lexicon.is_file() {
+                match yima_dictionary::Dictionary::open_qj(&compiled_lexicon) {
+                    Ok(mut dict) => {
+                        dict.set_user(true);
+                        vec![dict]
+                    }
+                    Err(_) => Vec::new(),
                 }
+            } else if !plan.items.is_empty() {
+                if let Ok(_) =
+                    yima_platform::scheme_dict_cache::rime_tree::compile_scheme_rime_bundle_in(
+                        &local_schemes_dir,
+                        &dict_dir,
+                        &build_dir,
+                        override_dir.as_deref(),
+                        &active_scheme_id,
+                    )
+                    && compiled_lexicon.is_file()
+                    && let Ok(mut dict) = yima_dictionary::Dictionary::open_qj(&compiled_lexicon)
+                {
+                    dict.set_user(true);
+                    vec![dict]
+                } else {
+                    let dict_paths = m.resolve_dict_paths(&schemes_dir);
+                    load_scheme_extra_dicts(&dict_dir, &build_dir, &m.name, &dict_paths)
+                }
+            } else {
+                let dict_paths = m.resolve_dict_paths(&schemes_dir);
+                if !dict_paths.is_empty() {
+                    load_scheme_extra_dicts(&dict_dir, &build_dir, &m.name, &dict_paths)
+                } else {
+                    Vec::new()
+                }
+            };
+
+            if !scheme_dicts.is_empty() {
+                let mut all = if independent {
+                    self.engine.set_base_words(false);
+                    Vec::new()
+                } else {
+                    self.load_base_dictionaries(config, &user_dirs)
+                };
+                let scheme_count = scheme_dicts.len();
+                all.extend(scheme_dicts);
+                self.engine
+                    .set_extra_dictionaries_with_scheme_tail(all, scheme_count);
+                attached_scheme_dicts = true;
             }
         }
         if let Some(reload) = &mut self.reload {
@@ -340,6 +426,7 @@ impl Router {
         self.config = super::RouterConfig::from(config);
         self.config.themes_stamp = themes_stamp;
 
+        self.engine.set_base_words(config.dictionaries.base);
         self.engine.set_aux_mode(config.general.aux_code_mode());
         self.engine.set_aux_gather_key(
             config.general.aux_code_gather_key(),
@@ -355,13 +442,15 @@ impl Router {
         self.engine.set_aux_enabled(config.aux_code.enabled);
         self.engine.set_aux_alphabet(&config.aux_code.alphabet);
         let tables = if let Some(reload) = &self.reload {
-            reload.dirs.aux_sources().load(&config.aux_code)
+            reload.dirs.aux_sources_for(config).load(&config.aux_code)
         } else {
             yima_platform::code_tables::AuxCodeSources {
                 bundled_codes: None,
                 user_codes: Some(user_dirs.code_tables()),
                 bundled_schemes: self.bundled_schemes.clone(),
                 user_dir: Some(user_dirs.custom()),
+                schemes_dir: (!config.general.schemes_dir.trim().is_empty())
+                    .then(|| user_dirs.schemes_dir(&config.general.schemes_dir)),
             }
             .load(&config.aux_code)
         };
@@ -396,11 +485,21 @@ impl Router {
             is_code: bool,
         }
 
+        let current_cfg = Config::load(cfg_path).ok()?;
         let custom = user_dirs.custom();
-        let manifest =
-            yima_platform::scheme_manifest::SchemeManifest::load(&custom.join("schemes"));
-        let code_schemes =
-            yima_platform::code_schemes::list(Some(&custom), self.bundled_schemes.as_deref());
+        let local_schemes_dir = custom.join("schemes");
+        let schemes_dir = user_dirs.schemes_dir(&current_cfg.general.schemes_dir);
+        let schemes_override = (!current_cfg.general.schemes_dir.trim().is_empty())
+            .then(|| schemes_dir.as_path());
+        let manifest = yima_platform::scheme_manifest::SchemeManifest::load_with_local_overrides(
+            &schemes_dir,
+            Some(&local_schemes_dir),
+        );
+        let code_schemes = yima_platform::code_schemes::list_in(
+            Some(&custom),
+            schemes_override,
+            self.bundled_schemes.as_deref(),
+        );
         let mut ring: Vec<RingEntry> = vec![RingEntry {
             id: "pinyin".to_owned(),
             label: "全拼".to_owned(),
@@ -458,7 +557,6 @@ impl Router {
         if ring.len() <= 1 {
             return None;
         }
-        let current_cfg = Config::load(cfg_path).ok()?;
         let current_code = current_cfg.general.code().unwrap_or_default();
         let current_scheme = current_cfg.general.scheme.trim();
         let current_scheme = if current_scheme.is_empty() {
@@ -506,6 +604,7 @@ impl Router {
                         user_codes: Some(user_dirs.code_tables()),
                         bundled_schemes: self.bundled_schemes.clone(),
                         user_dir: Some(custom.clone()),
+                        schemes_dir: schemes_override.map(Path::to_path_buf),
                     };
                     prepared.pinyin().is_on()
                         && sources.options().iter().any(|(id, _)| id == &next.id)
@@ -538,6 +637,7 @@ impl Router {
 /// 拼音/辅码方案的 `dicts` 使用与设置页相同的内容寻址缓存。
 fn load_scheme_extra_dicts(
     scheme_dir: &Path,
+    build_dir: &Path,
     scheme_name: &str,
     dict_paths: &[PathBuf],
 ) -> Vec<yima_dictionary::Dictionary> {
@@ -547,7 +647,7 @@ fn load_scheme_extra_dicts(
             scheme_dir: scheme_dir.to_owned(),
             source: source.clone(),
         };
-        match request.load() {
+        match request.load_in(build_dir) {
             Ok(mut dict) => {
                 dict.set_user(true);
                 Some(dict)
@@ -578,12 +678,22 @@ impl super::Router {
             return;
         }
         let Some(user_dirs) = user_dirs.cloned().or_else(|| self.resolve_user_dirs()) else {
+            let mut bundled_paths = Vec::new();
+            if let Some(bundled) = &self.bundled_reverse {
+                collect_ymrev_sorted(bundled, &mut bundled_paths);
+            }
+            let tables = self.load_reverse_paths(&bundled_paths);
+            self.engine.set_reverse_tables(tables);
             return;
         };
         let rev_dir = user_dirs.reverse();
         let _ = std::fs::create_dir_all(&rev_dir);
+        let schemes_dir = user_dirs.custom().join("schemes");
+        let public_rev_dir = schemes_dir.join(yima_core::SYMBOLS_SHARED_DIR);
+        let active_id = config.general.scheme.trim();
+        let active_build_dir = (!active_id.is_empty()).then(|| schemes_dir.join(active_id).join("build"));
 
-        // 1) 收集需增量编译的反查词典源：`user/reverse/*` 与 `user/schemes/*/dicts/*reverse*.dict.yaml`
+        // 1) 收集需增量编译的反查词典源：`user/reverse/*` -> `user/reverse/`，方案内 `dicts/*reverse*` -> `schemes/<id>/build/`
         let mut sources: Vec<(PathBuf, PathBuf)> = Vec::new();
         if let Ok(entries) = std::fs::read_dir(&rev_dir) {
             for entry in entries.flatten() {
@@ -594,18 +704,19 @@ impl super::Router {
                 }
             }
         }
-        let schemes_dir = user_dirs.custom().join("schemes");
         if let Ok(scheme_dirs) = std::fs::read_dir(&schemes_dir) {
             for entry in scheme_dirs.flatten() {
-                let dicts_dir = entry.path().join("dicts");
+                let scheme_root = entry.path();
+                let dicts_dir = scheme_root.join("dicts");
                 if !dicts_dir.is_dir() {
                     continue;
                 }
+                let build_dir = scheme_root.join("build");
                 if let Ok(dict_files) = std::fs::read_dir(&dicts_dir) {
                     for df in dict_files.flatten() {
                         let p = df.path();
                         if p.is_file() && is_reverse_source_file(&p, true) {
-                            let dst = rev_dir.join(format!("{}.ymrev", strip_reverse_ext(&p)));
+                            let dst = build_dir.join(format!("{}.ymrev", strip_reverse_ext(&p)));
                             sources.push((p, dst));
                         }
                     }
@@ -613,7 +724,7 @@ impl super::Router {
             }
         }
 
-        // 2) 若缓存有效且源文件时间戳未变则跳过读盘/重编；否则增量编译到 user/reverse/<stem>.ymrev
+        // 2) 若缓存有效且源文件时间戳未变则跳过读盘/重编；否则增量编译
         for (src, dst) in sources {
             let cached_fresh = self
                 .reverse_cache
@@ -629,7 +740,7 @@ impl super::Router {
                         src = %src.display(),
                         dst = %dst.display(),
                         entries = table.len(),
-                        "公共反查词典已就绪"
+                        "反查词典已就绪"
                     );
                     self.reverse_cache
                         .insert(dst, (len, mtime, std::sync::Arc::new(table)));
@@ -640,9 +751,8 @@ impl super::Router {
             }
         }
 
-        // 3) 按「当前方案 manifest.reverse -> [reverse_lookup] tables -> user/reverse/*.ymrev 全量」顺序装配
+        // 3) 按「当前方案 <active>/build/*.ymrev > 全局 public/*.ymrev + user/reverse/*.ymrev > 内置 data/reverse/*.ymrev」顺序装配
         let manifest = yima_platform::scheme_manifest::SchemeManifest::load(&schemes_dir);
-        let active_id = config.general.scheme.trim();
         let mut requested: Vec<String> = Vec::new();
         if let Some(m) = manifest.schemes.iter().find(|s| s.id.trim() == active_id) {
             requested.extend(m.reverse.iter().cloned());
@@ -651,18 +761,14 @@ impl super::Router {
 
         let mut target_paths: Vec<PathBuf> = Vec::new();
         if requested.is_empty() {
-            if let Ok(entries) = std::fs::read_dir(&rev_dir) {
-                for entry in entries.flatten() {
-                    let p = entry.path();
-                    if p.is_file()
-                        && p.extension()
-                            .is_some_and(|e| e.eq_ignore_ascii_case("ymrev"))
-                    {
-                        target_paths.push(p);
-                    }
-                }
+            if let Some(build_dir) = &active_build_dir {
+                collect_ymrev_sorted(build_dir, &mut target_paths);
             }
-            target_paths.sort();
+            collect_ymrev_sorted(&public_rev_dir, &mut target_paths);
+            collect_ymrev_sorted(&rev_dir, &mut target_paths);
+            if let Some(bundled) = &self.bundled_reverse {
+                collect_ymrev_sorted(bundled, &mut target_paths);
+            }
         } else {
             for item in requested {
                 let t = item.trim();
@@ -670,17 +776,35 @@ impl super::Router {
                     continue;
                 }
                 let p = Path::new(t);
+                let filename = if t.to_ascii_lowercase().ends_with(".ymrev") {
+                    t.to_owned()
+                } else {
+                    format!("{}.ymrev", strip_reverse_ext(p))
+                };
                 let resolved = if p.is_absolute() {
                     p.to_path_buf()
-                } else if t.to_ascii_lowercase().ends_with(".ymrev") {
-                    let direct = rev_dir.join(t);
-                    if direct.is_file() {
-                        direct
-                    } else {
-                        schemes_dir.join(active_id).join(t)
-                    }
+                } else if let Some(found) = active_build_dir
+                    .as_ref()
+                    .map(|d| d.join(&filename))
+                    .filter(|cand| cand.is_file())
+                    .or_else(|| {
+                        let cand = public_rev_dir.join(&filename);
+                        cand.is_file().then_some(cand)
+                    })
+                    .or_else(|| {
+                        let cand = rev_dir.join(&filename);
+                        cand.is_file().then_some(cand)
+                    })
+                    .or_else(|| {
+                        self.bundled_reverse
+                            .as_ref()
+                            .map(|d| d.join(&filename))
+                            .filter(|cand| cand.is_file())
+                    })
+                {
+                    found
                 } else {
-                    rev_dir.join(format!("{}.ymrev", strip_reverse_ext(p)))
+                    schemes_dir.join(active_id).join(&filename)
                 };
                 if resolved.is_file() && !target_paths.contains(&resolved) {
                     target_paths.push(resolved);
@@ -688,25 +812,51 @@ impl super::Router {
             }
         }
 
+        let tables = self.load_reverse_paths(&target_paths);
+        tracing::info!(count = tables.len(), "多路反查池已挂载");
+        self.engine.set_reverse_tables(tables);
+    }
+
+    fn load_reverse_paths(&mut self, target_paths: &[PathBuf]) -> Vec<std::sync::Arc<yima_core::ReverseTable>> {
         let mut tables = Vec::with_capacity(target_paths.len());
         for path in target_paths {
-            let (len, mtime) = file_stamp(&path);
-            if let Some((c_len, c_mtime, tbl)) = self.reverse_cache.get(&path)
+            let (len, mtime) = file_stamp(path);
+            if let Some((c_len, c_mtime, tbl)) = self.reverse_cache.get(path)
                 && *c_len == len
                 && *c_mtime == mtime
             {
                 tables.push(std::sync::Arc::clone(tbl));
                 continue;
             }
-            if let Some(tbl) = yima_core::ReverseTable::load_bin(&path) {
+            if let Some(tbl) = yima_core::ReverseTable::load_bin(path) {
                 let arc = std::sync::Arc::new(tbl);
                 self.reverse_cache
-                    .insert(path, (len, mtime, std::sync::Arc::clone(&arc)));
+                    .insert(path.clone(), (len, mtime, std::sync::Arc::clone(&arc)));
                 tables.push(arc);
             }
         }
-        tracing::info!(count = tables.len(), "公共反查池已挂载");
-        self.engine.set_reverse_tables(tables);
+        tables
+    }
+}
+
+fn collect_ymrev_sorted(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut found: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("ymrev"))
+        })
+        .collect();
+    found.sort();
+    for path in found {
+        if !out.contains(&path) {
+            out.push(path);
+        }
     }
 }
 

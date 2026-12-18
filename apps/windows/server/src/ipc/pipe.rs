@@ -173,15 +173,19 @@ pub fn serve_pipe(
                 if binding.current() {
                     guarded("hook_open", || {
                         let session = binding.session();
+                        let level = if binding.target().control_is_password()
+                            || crate::hook::binding::is_password_manager_exe(app.as_deref())
+                        {
+                            yima_core::InputPrivacy::Password
+                        } else {
+                            yima_core::InputPrivacy::Incognito
+                        };
                         router.handle(ClientMessage::OpenSession {
                             session,
                             app,
                             protocol: yima_platform::protocol::PROTOCOL_VERSION,
                         });
-                        router.handle(ClientMessage::Privacy {
-                            session,
-                            private: true,
-                        });
+                        router.handle(ClientMessage::PrivacyLevel { session, level });
                     });
                 }
             }

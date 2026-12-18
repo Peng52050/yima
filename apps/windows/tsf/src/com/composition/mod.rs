@@ -106,11 +106,11 @@ pub(crate) fn apply(
         super::log::log(&format!("inline preedit failed, candidates go on: {error}"));
     }
     shared.set_preedit(preedit);
-    if let Some(InputContext { private, before }) = input
+    if let Some(InputContext { privacy, before }) = input
         && shared.privacy_context_current(context, epoch)
     {
-        shared.set_private(private);
-        report_privacy(engine, private);
+        shared.set_privacy(privacy);
+        report_privacy(engine, privacy);
         if let Some(before) = before {
             report_surrounding(engine, before);
         }
@@ -132,13 +132,13 @@ fn move_caret(shared: &Shared, context: &ITfContext, ec: u32, delta: i32) -> Res
     Ok(())
 }
 
-/// 告诉 Server 输入框私密与否（客户端只在变了时真发）；引擎正被别处借着（罕见）就算了，下段组句再报。
-fn report_privacy(engine: &SharedClient, private: bool) {
+/// 告诉 Server 输入框三级隐私级别（客户端只在变了时真发）；引擎正被别处借着就算了，下段组句再报。
+fn report_privacy(engine: &SharedClient, privacy: yima_ipc::protocol::InputPrivacy) {
     if let Ok(mut guard) = engine.try_borrow_mut()
         && let Some(client) = guard.as_mut()
-        && let Err(error) = client.set_private(private)
+        && let Err(error) = client.set_privacy(privacy)
     {
-        super::log::log(&format!("报私密状态失败: {error}"));
+        super::log::log(&format!("报隐私状态失败: {error}"));
     }
 }
 

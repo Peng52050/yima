@@ -1,29 +1,146 @@
 //! `[[custom_phrases]]` 逐条读：写错的一条只丢它自己，其余短语与整份配置照常生效。
 //! 读配置与偏好设置保存走同一套判定，保存时写错的条目原样留在文件里。
 
-use std::path::Path;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use toml_edit::DocumentMut;
 use yima_core::CustomPhrase;
 use yima_core::custom_phrase::{DEFAULT_WEIGHT, WEIGHTS, resolve_phrase_code, validate_phrases};
 
-use super::{Config, TEMPLATE, write_file};
+use super::{Config, write_file};
 use crate::i18n::{tr, tr_args};
 
 pub const MAX_PHRASE_IMPORT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_PHRASE_IMPORT_ROWS: usize = 4096;
+pub const USE_PHRASE_BIN_FILE: &str = "use_phrase.ymphr";
+const PHRASE_BIN_MAGIC: &[u8; 8] = b"YMPHR001";
+const MAX_PHRASE_BIN_BYTES: u64 = 16 * 1024 * 1024;
+
+pub fn custom_phrases_bin_path(config_path: &Path) -> Option<PathBuf> {
+    config_path.parent().map(|dir| {
+        dir.join("schemes")
+            .join(yima_core::SYMBOLS_SHARED_DIR)
+            .join(USE_PHRASE_BIN_FILE)
+    })
+}
+
+fn encode_phrases_bin(phrases: &[CustomPhrase]) -> Result<Vec<u8>, String> {
+    validate_phrases(phrases)?;
+    let mut buf = Vec::with_capacity(64 + phrases.len() * 32);
+    buf.extend_from_slice(PHRASE_BIN_MAGIC);
+    buf.extend_from_slice(&(phrases.len() as u32).to_le_bytes());
+    for phrase in phrases {
+        let code_len =
+            u16::try_from(phrase.code.len()).map_err(|_| "自定义短语编码过长".to_owned())?;
+        let text_len =
+            u32::try_from(phrase.text.len()).map_err(|_| "自定义短语正文过长".to_owned())?;
+        let scheme = phrase.scheme.as_deref().unwrap_or("");
+        let scheme_len =
+            u16::try_from(scheme.len()).map_err(|_| "自定义短语方案名过长".to_owned())?;
+        buf.extend_from_slice(&code_len.to_le_bytes());
+        buf.extend_from_slice(phrase.code.as_bytes());
+        buf.extend_from_slice(&text_len.to_le_bytes());
+        buf.extend_from_slice(phrase.text.as_bytes());
+        buf.extend_from_slice(&phrase.weight.to_le_bytes());
+        buf.push(u8::from(phrase.enabled));
+        buf.extend_from_slice(&scheme_len.to_le_bytes());
+        buf.extend_from_slice(scheme.as_bytes());
+    }
+    Ok(buf)
+}
+
+fn decode_phrases_bin(bytes: &[u8]) -> Option<Vec<CustomPhrase>> {
+    if bytes.len() < 12 || &bytes[..8] != PHRASE_BIN_MAGIC {
+        return None;
+    }
+    let mut pos = 8usize;
+    let count = u32::from_le_bytes(bytes[pos..pos + 4].try_into().ok()?) as usize;
+    if count > MAX_PHRASE_IMPORT_ROWS * 4 {
+        return None;
+    }
+    pos += 4;
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        let code_len = u16::from_le_bytes(bytes.get(pos..pos + 2)?.try_into().ok()?) as usize;
+        pos += 2;
+        let code = std::str::from_utf8(bytes.get(pos..pos + code_len)?).ok()?.to_owned();
+        pos += code_len;
+        let text_len = u32::from_le_bytes(bytes.get(pos..pos + 4)?.try_into().ok()?) as usize;
+        pos += 4;
+        let text = std::str::from_utf8(bytes.get(pos..pos + text_len)?).ok()?.to_owned();
+        pos += text_len;
+        let weight = u32::from_le_bytes(bytes.get(pos..pos + 4)?.try_into().ok()?);
+        pos += 4;
+        let enabled = match *bytes.get(pos)? {
+            0 => false,
+            1 => true,
+            _ => return None,
+        };
+        pos += 1;
+        let scheme_len = u16::from_le_bytes(bytes.get(pos..pos + 2)?.try_into().ok()?) as usize;
+        pos += 2;
+        let scheme_raw = std::str::from_utf8(bytes.get(pos..pos + scheme_len)?).ok()?;
+        pos += scheme_len;
+        let scheme = (!scheme_raw.trim().is_empty()).then(|| scheme_raw.to_owned());
+        out.push(CustomPhrase {
+            code,
+            text,
+            weight,
+            enabled,
+            scheme,
+        });
+    }
+    if pos != bytes.len() || validate_phrases(&out).is_err() {
+        return None;
+    }
+    Some(out)
+}
+
+fn write_phrases_bin(bin_path: &Path, phrases: &[CustomPhrase]) -> Result<(), String> {
+    let bytes = encode_phrases_bin(phrases)?;
+    if bytes.len() as u64 > MAX_PHRASE_BIN_BYTES {
+        return Err("自定义短语二进制缓存超过大小上限".to_owned());
+    }
+    if let Some(dir) = bin_path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    yima_core::storage::write_atomic_strict(bin_path, |writer| writer.write_all(&bytes))
+        .map_err(|e| e.to_string())
+}
 
 impl Config {
-    /// 保存自定义短语列表，冲突时不修改文件。
+    pub(super) fn load_or_migrate_phrase_bin(&mut self, config_path: &Path) {
+        let Some(bin_path) = custom_phrases_bin_path(config_path) else {
+            return;
+        };
+        if let Ok(meta) = std::fs::metadata(&bin_path)
+            && meta.is_file()
+            && meta.len() <= MAX_PHRASE_BIN_BYTES
+            && let Ok(bytes) = std::fs::read(&bin_path)
+            && let Some(decoded) = decode_phrases_bin(&bytes)
+        {
+            self.custom_phrases = decoded;
+            return;
+        }
+        if !self.custom_phrases.is_empty() {
+            let _ = write_phrases_bin(&bin_path, &self.custom_phrases);
+        }
+    }
+
+    /// 保存自定义短语列表到 `schemes/public/use_phrase.ymphr`，冲突时不修改文件。
     pub fn set_custom_phrases(
         path: &Path,
         phrases: &[yima_core::CustomPhrase],
     ) -> Result<(), String> {
-        yima_core::custom_phrase::validate_phrases(phrases)?;
+        validate_phrases(phrases)?;
+        if let Some(bin_path) = custom_phrases_bin_path(path) {
+            write_phrases_bin(&bin_path, phrases)?;
+        }
         let source = match std::fs::read_to_string(path) {
             Ok(s) => s,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => TEMPLATE.to_owned(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(e.to_string()),
         };
         let mut document: DocumentMut = source.parse::<DocumentMut>().map_err(|e| e.to_string())?;
@@ -32,84 +149,25 @@ impl Config {
             .and_then(toml_edit::Item::as_array_of_tables)
             .cloned()
             .unwrap_or_default();
-        // 读配置时跳过的条目界面上看不到，保存时原样留在文件里，等用户自己改
+        if existing.is_empty() {
+            return Ok(());
+        }
+        // 读配置时跳过的条目界面上看不到，保存时原样留在 config.toml，其余有效项统一由 use_phrase.ymphr 托管。
         let checked = check(existing.iter().map(|table| {
             toml::from_str::<yima_core::CustomPhrase>(&table.to_string())
                 .map_err(|e| e.message().to_owned())
         }));
-        let mut old = toml_edit::ArrayOfTables::new();
-        let mut skipped = Vec::new();
+        let mut skipped = toml_edit::ArrayOfTables::new();
         for (table, item) in existing.iter().zip(&checked) {
-            if item.is_ok() {
-                old.push(table.clone());
-            } else {
+            if item.is_err() {
                 skipped.push(table.clone());
             }
         }
-        let mut used = std::collections::BTreeSet::new();
-        // 先按输入码和文本匹配，重排或删除时注释跟随原规则。
-        let mut matches: Vec<_> = phrases
-            .iter()
-            .map(|p| {
-                let found = old
-                    .iter()
-                    .enumerate()
-                    .find(|(_, t)| {
-                        t.get("code").and_then(toml_edit::Item::as_str) == Some(p.code.as_str())
-                            && t.get("text").and_then(toml_edit::Item::as_str)
-                                == Some(p.text.as_str())
-                    })
-                    .map(|(i, _)| i);
-                if let Some(i) = found {
-                    used.insert(i);
-                }
-                found
-            })
-            .collect();
-        // 等长列表中修改了输入码或文本的条目，沿用其未被占用的原表。
-        if old.len() == phrases.len() {
-            for (i, matched) in matches.iter_mut().enumerate() {
-                if matched.is_none() && used.insert(i) {
-                    *matched = Some(i);
-                }
-            }
+        if skipped.is_empty() {
+            document.remove("custom_phrases");
+        } else {
+            document["custom_phrases"] = toml_edit::Item::ArrayOfTables(skipped);
         }
-        let mut tables = toml_edit::ArrayOfTables::new();
-        for (p, matched) in phrases.iter().zip(matches) {
-            let mut t = matched
-                .and_then(|i| old.get(i))
-                .cloned()
-                .unwrap_or_default();
-            if t.contains_key("position") {
-                t = position_to_weight(&t);
-            }
-            for (key, mut value) in [
-                ("code", toml_edit::Value::from(p.code.as_str())),
-                ("text", toml_edit::Value::from(p.text.as_str())),
-                ("weight", toml_edit::Value::from(i64::from(p.weight))),
-                ("enabled", toml_edit::Value::from(p.enabled)),
-            ] {
-                if let Some(previous) = t.get(key).and_then(toml_edit::Item::as_value) {
-                    if previous.to_string() == value.to_string() {
-                        continue;
-                    }
-                    *value.decor_mut() = previous.decor().clone();
-                }
-                t[key] = toml_edit::Item::Value(value);
-            }
-            if let Some(scope) = p.scheme.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                t["scheme"] = toml_edit::Item::Value(toml_edit::Value::from(scope));
-            } else {
-                t.remove("scheme");
-            }
-            // 序列化按文档位置排序；统一锚点后，同组条目使用本次列表顺序。
-            t.set_position(old.iter().filter_map(toml_edit::Table::position).min());
-            tables.push(t);
-        }
-        for table in skipped {
-            tables.push(table);
-        }
-        document["custom_phrases"] = toml_edit::Item::ArrayOfTables(tables);
         write_file(path, &document.to_string()).map_err(|e| e.to_string())
     }
 }
@@ -322,28 +380,6 @@ fn shortened(text: &str) -> String {
     }
 }
 
-/// 0.3 之前的条目写的是固定位置：`position` 那一行原地换成 `weight`（值随后照常写入），注释跟着留下；
-/// 已经有 `weight` 的只去掉 `position`。
-pub(super) fn position_to_weight(table: &toml_edit::Table) -> toml_edit::Table {
-    let mut renamed = toml_edit::Table::new();
-    *renamed.decor_mut() = table.decor().clone();
-    renamed.set_position(table.position());
-    let has_weight = table.contains_key("weight");
-    for (key, item) in table.iter() {
-        let Some(formatted) = table.key(key) else {
-            continue;
-        };
-        if key != "position" {
-            renamed.insert_formatted(formatted, item.clone());
-        } else if !has_weight {
-            let weight =
-                toml_edit::Key::new("weight").with_leaf_decor(formatted.leaf_decor().clone());
-            renamed.insert_formatted(&weight, item.clone());
-        }
-    }
-    renamed
-}
-
 fn column_name(raw: &str) -> String {
     raw.split('#')
         .next()
@@ -478,5 +514,39 @@ mod rime_tests {
         assert_eq!(import_phrases(&exported).unwrap().0, phrases);
         assert!(import_phrases(&"x".repeat(MAX_PHRASE_IMPORT_BYTES + 1)).is_err());
         assert!(import_phrases(&"甲\tab\n".repeat(MAX_PHRASE_IMPORT_ROWS + 1)).is_err());
+    }
+
+    #[test]
+    fn writes_use_phrase_bin_and_migrates_legacy_toml() {
+        let temp = std::env::temp_dir().join(format!(
+            "yima-use-phrase-bin-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        ));
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).unwrap();
+        let cfg = temp.join("config.toml");
+        std::fs::write(
+            &cfg,
+            "[[custom_phrases]]\ncode = \"yw\"\ntext = \"逸码词库\"\nweight = 1\nenabled = true\n",
+        )
+        .unwrap();
+
+        let loaded = Config::load(&cfg).unwrap();
+        assert_eq!(loaded.custom_phrases.len(), 1);
+        assert_eq!(loaded.custom_phrases[0].text, "逸码词库");
+        let bin = custom_phrases_bin_path(&cfg).unwrap();
+        assert!(bin.is_file());
+        assert!(std::fs::read(&bin).unwrap().starts_with(b"YMPHR001"));
+
+        let next = vec![CustomPhrase::new("cs", "二进制短语")];
+        Config::set_custom_phrases(&cfg, &next).unwrap();
+        let toml_text = std::fs::read_to_string(&cfg).unwrap();
+        assert!(!toml_text.contains("custom_phrases"));
+        assert_eq!(Config::load(&cfg).unwrap().custom_phrases, next);
+        let _ = std::fs::remove_dir_all(&temp);
     }
 }

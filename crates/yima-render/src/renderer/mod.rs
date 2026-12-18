@@ -108,6 +108,12 @@ impl Renderer {
         self.stage.text()
     }
 
+    /// 空闲时清空底层整形与字形位图缓存。
+    pub fn clear_cache(&mut self) {
+        self.stage.text().clear_cache();
+        self.preedit = None;
+    }
+
     /// 汉字用哪个地区的字形：`zh-CN`、`zh-TW`、`zh-HK`、`ja`、`ko`…，跟着用户正在打的文字走，不跟界面语言。
     /// 各个 `render_*` 按帧数据里的 `locale`（[`crate::Mode::locale`]、[`crate::PanelFrame::locale`]、[`crate::Keyboard::locale`]）自动设；换了才重建字体系统。
     pub fn set_locale(&mut self, locale: &str) {

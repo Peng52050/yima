@@ -69,7 +69,9 @@ pub fn load(
 ) -> Vec<Dictionary> {
     let mut loaded = Vec::new();
     let mut seen_stems: HashSet<String> = HashSet::new();
-    if let Some(dir) = bundled_dir {
+    if !config.independent_main_dict
+        && let Some(dir) = bundled_dir
+    {
         for candidates in variants(dir).chunk_by(|a, b| a.0 == b.0) {
             let stem = &candidates[0].0;
             if stem == GENERAL_DICTIONARY {
@@ -94,6 +96,10 @@ pub fn load(
     for dir in user_dirs {
         for candidates in variants(dir).chunk_by(|a, b| a.0 == b.0) {
             let (stem, _, path) = &candidates[0];
+            if config.independent_main_dict && stem == GENERAL_DICTIONARY {
+                tracing::debug!(name = %stem, "independent_main_dict on, general dictionary skipped");
+                continue;
+            }
             if !config.is_enabled(stem) {
                 tracing::debug!(name = %stem, "extra dictionary disabled, skipped");
                 continue;
@@ -318,5 +324,24 @@ mod tests {
             dictionaries[0].lookup(&["hui", "tui"], false)[0].text,
             "回退"
         );
+    }
+
+    #[test]
+    fn independent_main_dict_skips_bundled_and_general_dictionaries() {
+        let bundled = Scratch::new("extra-ind-bundled");
+        let user = Scratch::new("extra-ind-user");
+        std::fs::write(bundled.0.join("general.tsv"), "大库\tda ku\t10\n").unwrap();
+        std::fs::write(user.0.join("general.tsv"), "下载大库\txia zai\t10\n").unwrap();
+        std::fs::write(user.0.join("personal.tsv"), "个人\tge ren\t10\n").unwrap();
+
+        let cfg = DictionariesConfig {
+            independent_main_dict: true,
+            ..DictionariesConfig::default()
+        };
+        let loaded = load(Some(&bundled.0), &[&user.0], &cfg);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].lookup(&["ge", "ren"], false)[0].text, "个人");
+        assert!(loaded[0].lookup(&["da", "ku"], false).is_empty());
+        assert!(loaded[0].lookup(&["xia", "zai"], false).is_empty());
     }
 }

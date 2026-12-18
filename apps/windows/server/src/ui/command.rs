@@ -36,4 +36,7 @@ pub(super) enum UiCommand {
 
     /// 收起右键菜单。
     MenuClose,
+
+    /// 空闲内存裁剪（清字形位图与整形缓存）。
+    TrimIdle,
 }

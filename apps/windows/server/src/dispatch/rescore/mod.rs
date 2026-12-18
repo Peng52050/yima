@@ -260,7 +260,25 @@ impl Router {
             let frame = self.self_drawn_frame();
             self.reconcile_candidates(&frame);
         }
+        if self.engine.composition().is_empty()
+            && !self.idle_trimmed
+            && self.last_activity.elapsed() >= Duration::from_secs(120)
+        {
+            self.idle_trimmed = true;
+            self.candidates.trim_idle();
+            self.trim_process_working_set();
+        }
     }
+
+    #[cfg(windows)]
+    fn trim_process_working_set(&self) {
+        use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
+        use windows::Win32::System::Threading::GetCurrentProcess;
+        let _ = unsafe { EmptyWorkingSet(GetCurrentProcess()) };
+    }
+
+    #[cfg(not(windows))]
+    fn trim_process_working_set(&self) {}
 
     /// 防抖 / 停顿到点就发请求；在等结果就收一次，收到了重查并重画当前页。
     fn advance_rescoring(&mut self) {

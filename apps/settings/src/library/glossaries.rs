@@ -78,18 +78,15 @@ pub fn remove(stem: &str) -> Result<(), String> {
 }
 
 fn entry(stem: String, path: &Path) -> Entry {
-    match Container::open(path, FormatKind::Glossary) {
-        Ok(container) => {
-            let metadata = container.metadata();
-            Entry {
-                name: metadata.name.clone(),
-                license: metadata.license.clone(),
-                version: metadata.version.clone(),
-                entries: usize::try_from(metadata.entries).unwrap_or(usize::MAX),
-                broken: false,
-                stem,
-            }
-        }
+    match Container::read_header_meta(path, FormatKind::Glossary) {
+        Ok((_flags, metadata)) => Entry {
+            name: metadata.name,
+            license: metadata.license,
+            version: metadata.version,
+            entries: usize::try_from(metadata.entries).unwrap_or(usize::MAX),
+            broken: false,
+            stem,
+        },
         Err(error) => {
             tracing::warn!(path = %path.display(), %error, "downloaded glossary unreadable");
             Entry {

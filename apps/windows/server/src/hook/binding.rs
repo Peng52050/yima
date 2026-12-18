@@ -8,7 +8,8 @@ use std::time::Instant;
 use windows::Win32::Foundation::HWND;
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{
-    GUITHREADINFO, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId,
+    GUITHREADINFO, GWL_STYLE, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongW,
+    GetWindowThreadProcessId,
 };
 #[cfg(windows)]
 use yima_platform::protocol::SessionId;
@@ -66,6 +67,33 @@ impl FocusTarget {
     pub(crate) fn foreground(self) -> HWND {
         HWND(self.foreground as *mut std::ffi::c_void)
     }
+
+    /// Hook 模式下通过控件样式 `ES_PASSWORD` (0x0020) 识别传统密码输入框。
+    #[cfg(windows)]
+    pub(crate) fn control_is_password(self) -> bool {
+        const ES_PASSWORD_BIT: u32 = 0x0020;
+        let hwnd = HWND(self.control as *mut std::ffi::c_void);
+        !hwnd.is_invalid() && (unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32 & ES_PASSWORD_BIT) != 0
+    }
+}
+
+pub(crate) fn is_password_manager_exe(app: Option<&str>) -> bool {
+    let Some(name) = app else {
+        return false;
+    };
+    let lower = name.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "1password.exe"
+            | "bitwarden.exe"
+            | "keepass.exe"
+            | "keepassxc.exe"
+            | "lastpass.exe"
+            | "dashlane.exe"
+            | "enpass.exe"
+            | "roboform.exe"
+            | "protonpass.exe"
+    )
 }
 
 /// 与一个 Windows 焦点代次绑定的 Hook 会话身份。

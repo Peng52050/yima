@@ -27,10 +27,35 @@ fn paths(root: &Path, id: &str) -> io::Result<(PathBuf, PathBuf)> {
         ));
     }
     let dir = root.join(id);
-    Ok((
-        dir.join("shortcodes.source"),
-        dir.join("build").join("shortcodes.ymsc"),
-    ))
+    if id.eq_ignore_ascii_case(crate::engine::symbol_files::SYMBOLS_SHARED_DIR) {
+        Ok((
+            dir.join("public_simp.source"),
+            dir.join("public_simp.ymsc"),
+        ))
+    } else {
+        let build = dir.join("build");
+        Ok((
+            build.join(format!("{id}_simp.source")),
+            build.join(format!("{id}_simp.ymsc")),
+        ))
+    }
+}
+
+fn legacy_build_paths(root: &Path, id: &str) -> (PathBuf, PathBuf) {
+    let dir = root.join(id);
+    if id.eq_ignore_ascii_case(crate::engine::symbol_files::SYMBOLS_SHARED_DIR) {
+        (dir.join("shortcodes.source"), dir.join("shortcodes.ymsc"))
+    } else {
+        let build = dir.join("build");
+        (
+            build.join("shortcodes.source"),
+            build.join("shortcodes.ymsc"),
+        )
+    }
+}
+
+fn legacy_source_path(root: &Path, id: &str) -> PathBuf {
+    root.join(id).join("shortcodes.source")
 }
 
 fn encode(table: &ShortcodeTable, source: &[u8]) -> Vec<u8> {
@@ -117,7 +142,7 @@ impl ShortcodeTable {
                 "没有有效的简码条目",
             ));
         }
-        Self::save_import(&source, &cache, &table, text)
+        Self::save_import(root, id, &source, &cache, &table, text)
     }
 
     pub fn import_previewed(
@@ -145,7 +170,7 @@ impl ShortcodeTable {
                 "Shortcode source is too large",
             ));
         }
-        Self::save_import(&source, &cache, &table, &text)
+        Self::save_import(root, id, &source, &cache, &table, &text)
     }
 
     /// 确认前记录当前表和备份；即使同长度覆盖也能检测内容变更。
@@ -179,17 +204,26 @@ impl ShortcodeTable {
         {
             return Ok(None);
         }
-        Self::restore_text(&source, &cache, &text).map(Some)
+        Self::restore_text(root, id, &source, &cache, &text).map(Some)
     }
 
     pub fn undo_import(root: &Path, id: &str) -> io::Result<usize> {
         let (source, cache) = paths(root, id)?;
+        let (legacy_build_src, _) = legacy_build_paths(root, id);
         let previous = source.with_extension("previous");
-        let text = read_source(&previous)?;
-        Self::restore_text(&source, &cache, &text)
+        let text = read_source(&previous)
+            .or_else(|_| read_source(&legacy_build_src.with_extension("previous")))
+            .or_else(|_| read_source(&legacy_source_path(root, id).with_extension("previous")))?;
+        Self::restore_text(root, id, &source, &cache, &text)
     }
 
-    fn restore_text(source: &Path, cache: &Path, text: &str) -> io::Result<usize> {
+    fn restore_text(
+        root: &Path,
+        id: &str,
+        source: &Path,
+        cache: &Path,
+        text: &str,
+    ) -> io::Result<usize> {
         let table = Self::parse_text(text);
         if table.is_empty() && !super::import::is_canonical(text) {
             return Err(io::Error::new(
@@ -197,16 +231,27 @@ impl ShortcodeTable {
                 "Previous table is invalid",
             ));
         }
-        Self::save_import(source, cache, &table, text)
+        Self::save_import(root, id, source, cache, &table, text)
     }
 
     /// 只读取固定上限的表头；设置端写入的内容指纹不依赖盘符或 mtime 精度。
     pub fn source_stamp(root: &Path, id: &str) -> io::Result<Option<ShortcodeStamp>> {
         let (path, _) = paths(root, id)?;
-        let file = match std::fs::File::open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
+        let (legacy_build_src, _) = legacy_build_paths(root, id);
+        let candidates = [path, legacy_build_src, legacy_source_path(root, id)];
+        let mut opened = None;
+        for candidate in candidates {
+            match std::fs::File::open(&candidate) {
+                Ok(file) => {
+                    opened = Some(file);
+                    break;
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        let Some(file) = opened else {
+            return Ok(None);
         };
         let meta = file.metadata()?;
         let mut header = Vec::new();
@@ -214,17 +259,26 @@ impl ShortcodeTable {
         Ok(Some((meta.modified().ok(), meta.len(), header)))
     }
 
-    fn save_import(source: &Path, cache: &Path, table: &Self, text: &str) -> io::Result<usize> {
+    fn save_import(
+        root: &Path,
+        id: &str,
+        source: &Path,
+        cache: &Path,
+        table: &Self,
+        text: &str,
+    ) -> io::Result<usize> {
         let previous = match read_source(source) {
             Ok(text) => text,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let dir = source.parent().expect("source path has a scheme directory");
-                let id = dir
-                    .file_name()
-                    .and_then(|id| id.to_str())
-                    .unwrap_or_default();
-                let root = dir.parent().expect("scheme path has a root");
-                Self::load_from_dir(&root.join("shortcodes"), Some(id)).canonical_source()
+                let (legacy_build_src, _) = legacy_build_paths(root, id);
+                let legacy = legacy_source_path(root, id);
+                if legacy_build_src.is_file() {
+                    read_source(&legacy_build_src)?
+                } else if legacy.is_file() {
+                    read_source(&legacy)?
+                } else {
+                    Self::load_from_dir(&root.join("shortcodes"), Some(id)).canonical_source()
+                }
             }
             Err(error) => return Err(error),
         };
@@ -244,6 +298,10 @@ impl ShortcodeTable {
         })?;
         write_atomic(source, |w| w.write_all(text.as_bytes()))?;
         Ok(table.len())
+    }
+
+    pub fn read_scheme_only(root: &Path, id: &str) -> Self {
+        Self::read_scheme(root, id, true)
     }
 
     pub fn for_scheme(root: &Path, id: &str) -> Self {
@@ -271,20 +329,29 @@ impl ShortcodeTable {
         let Ok((source, cache)) = paths(root, id) else {
             return Self::default();
         };
-        let meta = match source.metadata() {
-            Ok(meta) => meta,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Self::load_from_dir(&root.join("shortcodes"), Some(id));
-            }
-            Err(_) => return Self::default(),
+        let (legacy_build_src, legacy_build_cache) = legacy_build_paths(root, id);
+        let legacy_root = legacy_source_path(root, id);
+        let active_source = if source.is_file() {
+            source
+        } else if legacy_build_src.is_file() {
+            legacy_build_src
+        } else if legacy_root.is_file() {
+            legacy_root
+        } else {
+            return Self::load_from_dir(&root.join("shortcodes"), Some(id));
+        };
+        let Ok(meta) = active_source.metadata() else {
+            return Self::default();
         };
         if meta.len() > MAX_SOURCE {
             return Self::default();
         }
-        let Ok(text) = read_source(&source) else {
+        let Ok(text) = read_source(&active_source) else {
             return Self::default();
         };
-        if let Some(table) = read_cache(&cache, text.as_bytes()) {
+        if let Some(table) = read_cache(&cache, text.as_bytes())
+            .or_else(|| read_cache(&legacy_build_cache, text.as_bytes()))
+        {
             return table;
         }
         let table = Self::parse_text(&text);

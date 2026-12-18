@@ -383,9 +383,37 @@ impl Router {
         if let Some(effect) = self.apply_phrase_aux_arrow(event) {
             return effect;
         }
+        let pending_wm = self.pending_word_making.take();
         let Some(c) = event.character.filter(|c| !c.is_control()) else {
+            if let Some(first) = pending_wm {
+                if matches!(event.virtual_key, codes::ESCAPE | codes::BACK) {
+                    return Effect::Navigated;
+                }
+                let flushed = match self.apply_punctuation(first, event) {
+                    Effect::Changed(commit) => commit,
+                    Effect::Navigated | Effect::Passthrough => Some(first.to_string()),
+                };
+                return match flushed {
+                    Some(text) => with_prefix(Some(text), self.apply_function_key(event), first),
+                    None => self.apply_function_key(event),
+                };
+            }
             return self.apply_function_key(event);
         };
+        if let Some(first) = pending_wm {
+            if !event.modifiers.caps
+                && !event.modifiers.english_mode
+                && !codes::is_keypad(event.virtual_key)
+                && self.matches_word_making_pair(first, c)
+            {
+                return self.toggle_word_making(c, event);
+            }
+            let flushed = match self.apply_punctuation(first, event) {
+                Effect::Changed(commit) => commit,
+                Effect::Navigated | Effect::Passthrough => Some(first.to_string()),
+            };
+            return with_prefix(flushed, self.apply_key(event), c);
+        }
         // Caps 亮着无论中英模式都直接出大写英文；英文候选只在持久英文模式、Caps 灭、应用允许时给。
         let caps = event.modifiers.caps;
         let english = caps || event.modifiers.english_mode;
@@ -423,6 +451,37 @@ impl Router {
             }
             return with_prefix(Some(mark), self.apply_key(event), c);
         }
+        // 缓冲区仅含刚敲下的符号反查前缀（如单个 `` ` ``）：
+        // 1) 紧跟第二击满足双符号造词（`` `` ``）→ 切换引导造词；
+        // 2) 可延展或引导反查正文（字母等）→ 留着下方继续处理；
+        // 3) 空格或其他符号 → 还原标点上屏并继续分派。
+        if self.composing()
+            && let Some(bare) = self.engine.bare_reverse_symbol().map(str::to_owned)
+        {
+            if !english
+                && !codes::is_keypad(event.virtual_key)
+                && self.matches_word_making_str(&bare, c)
+            {
+                let cancelling = self.engine.is_making_word();
+                self.engine.clear();
+                return if cancelling {
+                    self.word_feedback("已取消引导造词");
+                    Effect::Navigated
+                } else {
+                    self.toggle_word_making(c, event)
+                };
+            }
+            if !(!english
+                && !codes::is_keypad(event.virtual_key)
+                && self.engine.accepts_reverse_char(c))
+            {
+                let mark = self.restore_bare_reverse_symbol(english);
+                if c == ' ' {
+                    return Effect::Changed(Some(mark));
+                }
+                return with_prefix(Some(mark), self.apply_key(event), c);
+            }
+        }
         // 英文组词中候选被关掉（Caps 亮 / 切应用）：敲过的字母先原样上屏。
         let flushed = (self.composing()
             && !self.engine.in_rime_choices()
@@ -457,16 +516,68 @@ impl Router {
         if route == CommitRoute::Keep {
             return None;
         }
-        // 只有一个 `?`：上屏键就是「把这个 ? 上屏」，与空格、回车一样
-        if route != CommitRoute::Unbound && self.engine.bare_question() {
+        // 只有一个 `?` 或仅反查前缀标点：上屏键就是把字符原样（按全半角设置）上屏，与空格、回车一样
+        if route != CommitRoute::Unbound {
             let english = event.modifiers.caps || event.modifiers.english_mode;
-            return Some(Effect::Changed(Some(self.restore_bare_question(english))));
+            if self.engine.bare_question() {
+                return Some(Effect::Changed(Some(self.restore_bare_question(english))));
+            }
+            if self.engine.bare_reverse_symbol().is_some() {
+                return Some(Effect::Changed(Some(self.restore_bare_reverse_symbol(english))));
+            }
         }
         Some(match route {
             CommitRoute::Candidate => Effect::Changed(Some(self.commit_highlighted())),
             CommitRoute::Raw => Effect::Changed(Some(self.engine.take_raw())),
             CommitRoute::Unbound | CommitRoute::Keep => Effect::Navigated,
         })
+    }
+
+    /// 缓冲区仅含刚敲下的反查起始标点（如单敲 `` ` ``）：清空并还原为中文/英文对应标点。
+    fn restore_bare_reverse_symbol(&mut self, english: bool) -> String {
+        let raw = self.engine.restore_bare_reverse_symbol(english);
+        raw.unwrap_or_else(|| "`".to_owned())
+    }
+
+    fn matches_word_making_pair(&self, first: char, second: char) -> bool {
+        self.config
+            .word_making_prefix
+            .as_deref()
+            .is_some_and(|pfx| {
+                let mut chars = pfx.chars();
+                matches!(
+                    (chars.next(), chars.next(), chars.next()),
+                    (Some(a), Some(b), None) if a == first && b == second
+                )
+            })
+    }
+
+    fn matches_word_making_str(&self, prefix: &str, next: char) -> bool {
+        let mut chars = prefix.chars();
+        match (chars.next(), chars.next()) {
+            (Some(first), None) => self.matches_word_making_pair(first, next),
+            _ => false,
+        }
+    }
+
+    fn is_single_word_making_key(&self, c: char) -> bool {
+        self.config
+            .word_making_prefix
+            .as_deref()
+            .is_some_and(|pfx| {
+                let mut chars = pfx.chars();
+                chars.next() == Some(c) && chars.next().is_none()
+            })
+    }
+
+    fn is_two_char_word_making_start(&self, c: char) -> bool {
+        self.config
+            .word_making_prefix
+            .as_deref()
+            .is_some_and(|pfx| {
+                let mut chars = pfx.chars();
+                matches!((chars.next(), chars.next(), chars.next()), (Some(a), Some(_), None) if a == c)
+            })
     }
 
     /// 缓冲区里只有一个 `?`：清掉，还原成问号（按当前模式的全角设置转）。
@@ -650,10 +761,22 @@ impl Router {
         {
             return Effect::Changed(None);
         }
-        // 已进入引导符号表 / 分号符号引导态时，字母与符号键直接留在符号检索内，不被形码/顶功劫持
+        // 多路反查态（`` ` `` / `` `b `` / `` `x `` / `` `y ``）：直接收进反查缓冲，不被形码/顶功劫持
+        if self.engine.in_custom_reverse()
+            && self.engine.accepts_reverse_char(c)
+            && !codes::is_keypad(event.virtual_key)
+        {
+            self.engine.push(c);
+            return Effect::Changed(None);
+        }
+        // 已进入引导符号表 / 分号符号引导态时，字母与符号键直接留在符号检索内，不被形码/顶功劫持；
+        // `/` 引导下如 `/1`、`/10` 在符号表中存在时，数字键同样收进缓冲区（未用方向键切到选词态前）。
         if (self.engine.in_symbol_guide() || self.engine.in_semicolon_phrase())
             && c.is_ascii_graphic()
-            && !c.is_ascii_digit()
+            && (!c.is_ascii_digit()
+                || (!self.navigated
+                    && self.engine.in_symbol_guide()
+                    && self.engine.symbol_guide_accepts_next_char(c)))
             && self.page_step(event).is_none()
             && !codes::is_keypad(event.virtual_key)
         {
@@ -723,7 +846,18 @@ impl Router {
                 self.engine.push(c);
                 return Effect::Changed(None);
             }
-            if self.config.word_making_key == Some(c) && !codes::is_keypad(event.virtual_key) {
+            if !codes::is_keypad(event.virtual_key)
+                && self.engine.reverse_accepts_start(c)
+                && !self.engine.code_accepts_extra_key(c)
+            {
+                self.engine.push(c);
+                return Effect::Changed(None);
+            }
+            if self.is_two_char_word_making_start(c) && !codes::is_keypad(event.virtual_key) {
+                self.pending_word_making = Some(c);
+                return Effect::Navigated;
+            }
+            if self.is_single_word_making_key(c) && !codes::is_keypad(event.virtual_key) {
                 return self.toggle_word_making(c, event);
             }
             return self.apply_punctuation(c, event);
@@ -738,14 +872,22 @@ impl Router {
         }
         if self.engine.in_symbol_guide()
             && c.is_ascii_graphic()
-            && !c.is_ascii_digit()
+            && (!c.is_ascii_digit()
+                || (!self.navigated && self.engine.symbol_guide_accepts_next_char(c)))
             && self.page_step(event).is_none()
             && !codes::is_keypad(event.virtual_key)
         {
             self.engine.push(c);
             return Effect::Changed(None);
         }
-        if self.config.word_making_key == Some(c) && !codes::is_keypad(event.virtual_key) {
+        if self.is_two_char_word_making_start(c)
+            && !codes::is_keypad(event.virtual_key)
+            && !self.engine.code_accepts_extra_key(c)
+        {
+            self.pending_word_making = Some(c);
+            return Effect::Navigated;
+        }
+        if self.is_single_word_making_key(c) && !codes::is_keypad(event.virtual_key) {
             return self.toggle_word_making(c, event);
         }
         self.apply_printable(c, event)
@@ -1163,7 +1305,7 @@ impl Router {
 fn word_error_notice(reason: yima_core::ExplicitWordError) -> &'static str {
     use yima_core::ExplicitWordError as Error;
     match reason {
-        Error::Private => "未造词：当前输入框为私密或无法确认安全",
+        Error::Private => "未造词：当前输入框为密码或私密禁区，已禁止造词",
         Error::Disabled => "未造词：学习或造词已关闭",
         Error::UnsupportedInput => "未造词：请使用中文或形码候选",
         Error::ProtectedWord => "未造词：当前词组含受保护内容",

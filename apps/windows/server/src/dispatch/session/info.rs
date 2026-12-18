@@ -6,8 +6,8 @@ pub(crate) struct SessionInfo {
     /// 宿主应用的 exe 文件名（如 `Code.exe`），查 `[apps]` 用；取不到为 `None`。
     pub(crate) app: Option<String>,
 
-    /// 该会话当前落在私密输入框里（DLL 随 `ClientMessage::Privacy` 报来）；焦点切回来时按它重设 Engine。
-    pub(crate) private: bool,
+    /// 该会话当前输入框的三级隐私级别（DLL / Hook 随 `Privacy` / `PrivacyLevel` 报来）。
+    pub(crate) privacy: yima_core::InputPrivacy,
 
     /// 取不到宿主名时，模式仅按会话隔离；不让未知应用共享同一个占位名称。
     pub(crate) english: Option<bool>,

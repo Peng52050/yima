@@ -72,6 +72,25 @@ pub fn content(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId, RenderError>
         let text = tr_args("common.config_error", &[("error", error)]);
         children.push(paragraph(ui, &page.theme, &text, None)?);
     }
+    // 启动/切换时发现词库、方案或符号源文件比二进制缓存更新，提示一键重新部署
+    if !page.settings.dirty_deploy.is_empty() {
+        let items = page.settings.dirty_deploy.join(", ");
+        let msg = tr_args("common.deploy_pending", &[("items", &items)]);
+        let btn = bamboo_slip::Button::new(crate::i18n::tr("common.deploy_now")).build(
+            ui,
+            &page.theme,
+            "deploy-all-binaries",
+            Message::DeployAllBinaries,
+        )?;
+        let row = bamboo_slip::SettingRow::new(&msg)
+            .stacked()
+            .control(btn)
+            .build(ui, &page.theme)?;
+        children.push(row);
+    }
+    if let Some(("deploy", text)) = &page.settings.notice {
+        children.push(paragraph(ui, &page.theme, text, None)?);
+    }
     children.extend(super::page_children(ui, page, page.settings.page)?);
     children.extend(super::help::help(ui, page)?);
     let side = LengthPercentage::length(page.px(padding(look)));

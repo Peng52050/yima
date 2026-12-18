@@ -13,6 +13,34 @@
 
 `python3 tools/release/releases_json.py --check` 按这些写法检查全部版本。
 
+## 0.2.10 · 2026-12-18 · stable
+
+- **分层全盘备份与一键还原**（Windows / 全平台）：设置里新增「备份与还原」，按「核心设置 / 个人数据 / 扩展资源」三层打包成 zip，`user/backups/` 留本地时间戳快照；`manifest.json` 逐文件 SHA-256 校验、防 Zip-Slip 路径穿越，且严格排除 `.env` 里的密钥与日志缓存
+- **外部方案零轮询静态部署**：自定义方案与符号表改为启动时 `(mtime, size)` 轻量检查、变化时才重新部署，后台不再周期扫盘与哈希，降低常驻 CPU 占用；Rime 方案依赖树一次扫描四路归并编译到本地 `build/`，外部目录保持只读零污染
+- **构字部件反查**：新增万象式统一反查与紧凑二进制缓存（`.ymrev`），随包内置构字部件索引（剔除乱码私用区），加载约 12 MB、前缀查询亚毫秒级，删除源文件后仍可独立运行
+- 修：自定义方案的中英文目录名与常见符号放行、形码计数与诊断信息、多处按键与候选细节；随包基础数据与文档同步更新
+
+## 0.2.9 · 2026-12-18 · stable
+
+- **外部自定义方案目录挂载与零污染本地缓存隔离**（Windows / 全平台）：在全局 `[general]` 新增 `schemes_dir`（并在「输入 → 自定义方案目录」提供图形选择与一键恢复默认），支持挂载外部云盘或 Rime 方案总目录/单方案根目录，以及单层解压套娃自动穿透；外部目录严格保持只读零污染，所有 `lexicon.ym`、`aux.tsv`、`deploy.manifest.json`、`*_simp.ymsc`、`use_symbols.ymsym` 与局部 `scheme.toml` 覆写统一归口至本地 `user/schemes/<id>/` 与 `build/`
+- **自定义方案自动扫描全面修复与中英文显示优化**（全平台 / Windows）：放宽目录与码表文件名合法性校验（黑名单机制完整放行中文、英文、空格、`+`、`[]` 等常见命名）；修复放入 `scheme.toml` 模板（`type = ""`）后 Rime 目录被三路扫描器同时跳过的问题，并优先解析 `*.schema.yaml` `translator/dictionary:` 与 `cn_dicts/`，以及无 `scheme.toml` 的纯 `.tsv` 中文形码目录；设置页「输入」补齐自定义形码计数、加宽中方案名下拉框至 220px、展示「已发现自定义方案（一键启用）」与跳过目录原因诊断
+
+## 0.2.8 · 2026-12-18 · stable
+
+- **内置构字部件反查库与六路多路反查、双符号引导造词体系**（全平台 / Windows）：清理并编译内置 `data/reverse/component.ymrev`（剔除 776 条 PUA 乱码字形，保留 26.4 万条有效构字部件索引）；将多路反查升级为 `[reverse_lookup] enabled` 总开关与 5 路前缀分项控管（`` ` `` 部件拆字、`` `b `` 独立笔画、`` `x `` 通用形码、`` `y `` 独立拼音兼支持全拼与组字反查、`z` 形码下临时拼音，任一留空即单独禁用），同时将默认引导造词升级为双符号 `` `` `` 并兼容单打 `` ` `` 加空格/标点还原标点本身；反查词典支持按「全局通用（`user/schemes/public/*.ymrev`）/ 仅当前方案（`<方案>/build/*.ymrev`）/ 内置 `component.ymrev`」优先级导入与分层加载
+- **自定义方案模板内置与静态文件统一命名二进制化**（Windows / 全平台）：仅于 `user/schemes/scheme.toml` 释放自定义方案指导模板（无总表 `schemes.toml` 时亦自动吸收各子目录 `<id>/scheme.toml`），统一将「对照小小」措辞改为「参考小小」；自定义引导符号统一生成紧凑二进制 `use_symbols.ymsym`、自定义短语独立为 `user/schemes/public/use_phrase.ymphr`（启动平滑迁移旧 `config.toml` 条目并纳入第 2 层备份）、方案简码输出为 `public_simp.ymsc` / `<方案id>_simp.ymsc`（均保留旧名只读回退）
+- **词库「独立主词库」开关与设置页流程归口**（Windows / 全平台）：词库页新增「独立主词库（屏蔽 64 MB 通用大词库）」全局开关，开启后零映射跳过 `general.ym` 与随包领域库显著降低内存占用；将「自定义引导符号（全局通用 / 方案专用）」与扩围更名后的「归口方案文件」（豁免根模板 `scheme.toml` 与原生 `.schema.yaml`/`.dict.yaml`）一并迁至「输入」页统一管理
+- **修**：中文切换至英文输入状态且开启半角标点时跳过 Rime `half_shape` 全角映射，避免英文态误出中文全角标点；设置页全部单点导入/清理/还原动作完成后统一补发 `ReloadBinaries` IPC 并在导入 `/` 引导表时自动联动启用 `symbol_guide_key = "/"`，彻底解决 `/` 引导输入数字直接上屏问题
+
+## 0.2.7 · 2026-12-18 · stable
+
+- **全静态资源二进制化 + 运行期零轮询一键部署**（Windows）：移除 `YimaServer` 后台周期目录扫盘与符号哈希线程，空闲 CPU 严格归零；在启动与打开 `YimaConfig` 时按 `(mtime, size)` 自动检出过期源表并在顶部横幅提示「立即重新部署」，同时支持命令行 `yima.exe --deploy` 在隔离进程编译全量二进制缓存并通过 IPC 热推送重载
+- **自定义方案 `.dict.yaml` 词库树管理与四路编译引擎**（Windows）：精准解析 Rime `.schema.yaml` 与 `.dict.yaml` 的 `import_tables`（含 `#-` 注释备选项）、`columns:`、科学计数法权重与带调拼音，支持图形勾选、调序、`independent_dict` 独立词库模式，以及单遍扫描分流编译至 `<方案>/build/`（`lexicon.ym`、`aux.tsv`、`shortcodes.ymsc`、`guide.ymsym`）；同步纳入对照 `yong.ini` 的 `scheme.toml` 全中文注释范例
+- **五级候选优先序、文档目录归口与自定义引导符号升级**（全平台 / Windows）：在核心排序统一落地 `全局简码 ≥ 方案简码 ＞ 自定义短语 ＞ 方案词库（词频优先）＞ 系统自动词库`，在词库/短语/简码/符号所有入口提供优先级提醒；方案专用产物与全局产物严格归口至 `<方案>/build/` 与 `user/schemes/public/`（原分号 `;` 引导符号更名并扩展为「自定义引导符号（全局通用 / 方案专用）」）
+- **全场景造词重构与 `/` 引导数字独立状态机**（Windows）：将隐私模型细分为 `Standard` / `Incognito` / `Password` 三级，彻底解决记事本、VS Code、浏览器等 `VT_EMPTY` 及 Hook 模式下按 `Shift + Space` 被误判为私密框导致无法造词的问题，同时支持中英数混造与分段前缀造词，确立 `user_words*.dict.yaml` 单一事实源；修复 `/` 后接数字直接误上屏首项「零」，导入设定优先于动态默认
+- **内存与 CPU 深度瘦身与全盘分层设置备份**（Windows）：`.ym` 容器新增 `BKTS` 与 `RDXT`/`RDXI` 零拷贝段（打开零堆分配）、取消大文件全量 `PrefetchVirtualMemory`、未启用特性零映射，并新增 `YimaServer` 空闲 120 秒工作集与字形缓存自动回收；`YimaConfig` 改用 `Container::read_header_meta` 头部直读、`ThemeIndex` 轻量元数据清单、16 帧 LRU 预览池及单份共享字体库，并在「高级」页新增三层可勾选 `.zip` 全盘备份与本地时间戳快照还原（附 SHA-256 校验，严格排除 `.env`）
+- **文档与实战指南完善**：同步升级《使用说明.md》至 `v0.2.7`，新增架构独特优势对比与全场景实战范例
+
 ## 0.2.6 · 2026-12-17 · stable
 
 网盘：[夸克网盘](https://pan.quark.cn/s/15f19820712d)

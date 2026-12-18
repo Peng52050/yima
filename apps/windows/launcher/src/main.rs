@@ -105,6 +105,7 @@ mod app {
                     | "--stop"
                     | "--hook"
                     | "--hook-mode"
+                    | "--deploy"
                     | "--autostart-on"
                     | "--autostart-off"
             ) {
@@ -146,6 +147,13 @@ mod app {
                 }
                 "--hook" | "--hook-mode" => {
                     if start_hook_mode(false) {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::FAILURE
+                    }
+                }
+                "--deploy" => {
+                    if run_server_wait(&["--deploy"]) {
                         ExitCode::SUCCESS
                     } else {
                         ExitCode::FAILURE

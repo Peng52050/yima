@@ -98,6 +98,13 @@ impl Painter {
         })
     }
 
+    /// 空闲内存裁剪：清空字形位图与整形缓存。
+    pub(super) fn trim_idle(shared: &SharedPainter) {
+        if let Some(painter) = shared.borrow_mut().as_mut() {
+            painter.renderer.clear_cache();
+        }
+    }
+
     /// 按设置建 / 换 / 撤渲染器。
     pub(super) fn configure(shared: &SharedPainter, settings: &RenderSettings) {
         let mut painter = shared.borrow_mut();

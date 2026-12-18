@@ -61,6 +61,7 @@ impl Engine {
                 .learn_word(&candidate.text, &candidate.syllables);
             // 逐字选出来就是用户要的这个词：算选过一次，排序与整句词图里都有它的选择加分
             self.learner.record(&candidate);
+            self.persist_auto_word(&candidate.text, &candidate.syllables);
         }
         Some(BufferPhrase {
             key,

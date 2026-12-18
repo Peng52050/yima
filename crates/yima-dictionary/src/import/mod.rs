@@ -25,7 +25,7 @@ pub use code_words::{
 pub use format::is_code_table;
 pub use imported::Imported;
 // `dict-convert wubi` 也读 Rime `.dict.yaml`（形码码表的第二列是编码，转换方式一样），共用这一个解析器
-pub use rime::{Parsed, looks_like_rime, to_tsv};
+pub use rime::{Parsed, RimeParsedDict, looks_like_rime, parse_entries, to_tsv};
 // CLI 的 `--import-words` 预览直接用这两个：解析词表、派生读音
 pub use word_list::{Derived, Report, Word, derive, parse_words};
 

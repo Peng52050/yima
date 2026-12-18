@@ -1,6 +1,6 @@
 //! 在普通候选排序之后，恢复自定义短语与方案词库的来源层级。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::{Candidate, CandidateKind, Engine, Segmentation};
 
@@ -22,7 +22,7 @@ impl Engine {
         } else {
             HashSet::new()
         };
-        let mut exact_scheme = HashSet::new();
+        let mut scheme_freqs: HashMap<(&str, Vec<&str>), u32> = HashMap::new();
         let mut reserve = Vec::new();
         let limit = items.len().max(MAX_CANDIDATES);
         if complete && self.scheme_dictionary_count > 0 {
@@ -31,7 +31,7 @@ impl Engine {
                 .extra_dictionaries
                 .len()
                 .saturating_sub(self.scheme_dictionary_count);
-            // 先完整切分，再简拼/前缀切分，确保自定义方案词库在全拼与简拼下均高于默认词库。
+            // 先完整切分，再简拼/前缀切分，并在方案词库内部记录最高静态词频以便严格按词频排序。
             let ordered_segs = segmentations
                 .iter()
                 .filter(|seg| seg.incomplete_count() == 0)
@@ -50,7 +50,13 @@ impl Engine {
                         {
                             continue;
                         }
-                        if exact_scheme.insert((word.text, syllables.clone())) {
+                        let key = (word.text, syllables.clone());
+                        let is_new = !scheme_freqs.contains_key(&key);
+                        scheme_freqs
+                            .entry(key)
+                            .and_modify(|f| *f = (*f).max(word.frequency))
+                            .or_insert(word.frequency);
+                        if is_new {
                             reserve.push((word, syllables));
                         }
                     }
@@ -58,7 +64,7 @@ impl Engine {
             }
         }
         if exact_codes.is_empty()
-            && exact_scheme.is_empty()
+            && scheme_freqs.is_empty()
             && !items
                 .iter()
                 .any(|item| matches!(item.kind, CandidateKind::Custom(n) if n > 0))
@@ -97,18 +103,20 @@ impl Engine {
             .into_iter()
             .map(|candidate| {
                 let key = match candidate.kind {
-                    CandidateKind::Custom(n) if n > 0 => (0, n),
-                    CandidateKind::Code if exact_codes.contains(candidate.text.as_str()) => (1, 0),
-                    CandidateKind::Chinese
-                        if !exact_scheme.is_empty()
-                            && exact_scheme.contains(&(
-                                candidate.text.as_str(),
-                                candidate.syllables.iter().map(String::as_str).collect(),
-                            )) =>
-                    {
-                        (1, 0)
+                    // 第 3 级：自定义短语
+                    CandidateKind::Custom(n) if n > 0 => (0u8, n as u32),
+                    CandidateKind::Code if exact_codes.contains(candidate.text.as_str()) => (1u8, 0u32),
+                    // 第 4 级：自定义方案词库（有词频时严格按方案词频降序）
+                    CandidateKind::Chinese if !scheme_freqs.is_empty() => {
+                        let syls: Vec<&str> = candidate.syllables.iter().map(String::as_str).collect();
+                        if let Some(&freq) = scheme_freqs.get(&(candidate.text.as_str(), syls)) {
+                            (1u8, u32::MAX.saturating_sub(freq))
+                        } else {
+                            (2u8, 0u32)
+                        }
                     }
-                    _ => (2, 0),
+                    // 第 5 级：系统自动词库
+                    _ => (2u8, 0u32),
                 };
                 (key, candidate)
             })
@@ -280,5 +288,36 @@ mod tests {
 
         let query = engine.query().unwrap();
         assert_eq!(query.candidates.items[0].text, "拟好");
+    }
+
+    #[test]
+    fn five_tier_ranking_orders_global_scheme_phrase_scheme_freq_and_base_with_dedup() {
+        let base = Dictionary::parse("系统高\tni hao\t900000\n方案高\tni hao\t999999\n").unwrap();
+        let scheme = Dictionary::parse("方案低\tni hao\t10\n方案高\tni hao\t50000\n").unwrap();
+        let mut engine = Engine::new(base);
+        engine.set_extra_dictionaries_with_scheme_tail(vec![scheme], 1);
+        engine
+            .set_custom_phrases(vec![
+                CustomPhrase::new("nihao", "自定义"),
+                CustomPhrase::new("nihao", "全局简"),
+            ])
+            .unwrap();
+        engine.set_global_shortcodes(ShortcodeTable::parse_text("nihao\t全局简\n"));
+        engine.set_shortcodes(ShortcodeTable::parse_text("nihao\t方案简\nnihao\t自定义\n"));
+        engine.set_input("nihao");
+
+        let query = engine.query().unwrap();
+        let texts: Vec<&str> = query
+            .candidates
+            .items
+            .iter()
+            .map(|c| c.text.as_str())
+            .collect();
+        assert_eq!(
+            &texts[..6],
+            ["全局简", "方案简", "自定义", "方案高", "方案低", "系统高"]
+        );
+        assert_eq!(texts.iter().filter(|&&t| t == "全局简").count(), 1);
+        assert_eq!(texts.iter().filter(|&&t| t == "方案高").count(), 1);
     }
 }

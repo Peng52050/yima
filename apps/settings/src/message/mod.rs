@@ -133,6 +133,13 @@ pub enum Message {
     /// 单文件读取 Rime `.yaml` 配置，自动备份并分流写入模糊音/容错/纠错/标点/符号/翻页与候选数。
     ImportRimeConfig,
     RestoreRimeBackup,
+    /// 自定义方案词库管理（`.dict.yaml` import_tables 勾选、上移顺序、独立词库模式、四路部署与范例生成）。
+    ToggleSchemeDictItem(String),
+    MoveSchemeDictUp(usize),
+    ToggleSchemeIndependentDict,
+    SaveAndDeploySchemeDicts,
+    ResetSchemeDictsDefault,
+    WriteYongSampleSchemeToml,
     /// 仅向当前方案导入，切换方案后重新核对目标。
     ImportShortcodes,
     ShortcodeImportChoice(ShortcodeImportChoice),
@@ -149,18 +156,30 @@ pub enum Message {
     },
     /// 选文件导入万象 `tips_show.txt` / YAML / TSV，编译为 `user/schemes/tips.ymtip`。
     ImportTips,
-    /// 选文件导入 Rime 反查词典（`.dict.yaml` / `.tsv`），编译存入公共反查池 `user/reverse/<name>.ymrev`。
-    ImportReverse,
+    /// 选文件导入 Rime 反查词典（`.dict.yaml` / `.tsv`），编译存入全局 `schemes/public/` 或当前方案 `schemes/<id>/build/`。
+    ImportReverse { global: bool },
+    /// 检测有源表/词库改动后，一键全量编译二进制缓存并发送 IPC 通知 `YimaServer` 热重载。
+    DeployAllBinaries,
     /// 高级页 WebDAV 云同步动作（测试连接 / 上传 / 拉取 / 双向同步）。
     WebDav(yima_download::webdav::WebDavAction),
     /// 把短语存成一个文件。
     ExportPhrases,
     /// 选文件导入 `.qjt` / `.zip` 主题包。
     ImportTheme,
-    /// 选文件导入设置（短语、密钥、状态条位置不动）。
+    /// 选文件导入设置（支持 `.zip` 全盘备份与旧版 `.toml`）。
     ImportConfig,
-    /// 把设置存成一个文件（不含短语、密钥与状态条位置）。
+    /// 导出分层全盘设置备份（`.zip`）。
     ExportConfig,
+    /// 勾选/取消全盘备份分层（0 核心配置，1 个人数据，2 扩展资源）。
+    ToggleBackupLayer(usize),
+    /// 立即创建一份本地时间戳快照到 `user/backups/`。
+    CreateBackupSnapshot,
+    /// 选中 `user/backups/` 里的第几个快照。
+    SelectBackupSnapshot(usize),
+    /// 从当前选中的本地快照原子还原。
+    RestoreBackupSnapshot,
+    /// 一键归口散落于旧根目录/方案根目录的生成物至 `public/` 与 `<方案>/build/`。
+    MigrateLegacySchemes,
     /// 选文件导入词库或码表。
     Import(Kind),
     /// 移除用户导入的一本（文件名不含扩展名）。
@@ -217,8 +236,14 @@ pub enum Message {
     StatsCloud(bool),
     /// 清除本地输入与云服务统计数据。
     ClearStats,
-    /// 打开用户自定义方案目录（`user/schemes`）。
+    /// 打开当前生效自定义方案目录（默认 `user/schemes`）。
     OpenSchemesDir,
+    /// 选择外部或本地自定义方案目录（写回 `[general] schemes_dir`）。
+    PickSchemesDir,
+    /// 恢复使用默认 `user/schemes` 自定义方案目录。
+    ClearSchemesDir,
+    /// 从「已发现自定义方案」列表中一键启用某个自定义方案。
+    ActivateCustomScheme { id: String, is_code: bool },
     /// 混合保存模式：提交方案/辅码待编辑字段、刷新本地方案清单并触碰配置促使服务端即时重载。
     ApplyAndReloadSchemes,
     /// 搜索框里打字。

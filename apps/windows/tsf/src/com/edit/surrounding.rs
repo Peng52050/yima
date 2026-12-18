@@ -8,70 +8,83 @@ use std::rc::Rc;
 
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Variant::VT_UNKNOWN;
+use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows::Win32::UI::TextServices::{
     GUID_PROP_INPUTSCOPE, IS_ALPHANUMERIC_PIN, IS_NUMERIC_PASSWORD, IS_NUMERIC_PIN, IS_PASSWORD,
     IS_PRIVATE, ITfContext, ITfEditSession, ITfEditSession_Impl, ITfInputScope, ITfRange,
     InputScope, TF_ANCHOR_START, TF_DEFAULT_SELECTION, TF_ES_ASYNCDONTCARE, TF_ES_READ,
     TF_SELECTION,
 };
+use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, GetWindowLongW};
 use windows::core::{Interface, Result as WinResult, implement};
+use yima_ipc::protocol::InputPrivacy;
 
 /// 往前读多少字（与 macOS 壳的 `RESCORE_LOOKBACK` 一致）。
 const LOOKBACK: i32 = 64;
 
-/// 起组句时对输入框的判断：私密不私密，以及不私密时光标前的文字。
+/// 起组句时对输入框的三级隐私判断与光标前文。
 pub(crate) struct InputContext {
-    /// 输入范围声明了私密 / 密码 / PIN（[`SECRET_SCOPES`]）：不读前文，Server 侧不学不记不发云端。
-    pub(crate) private: bool,
+    /// 三级隐私分类（`Standard` / `Incognito` / `Password`）。
+    pub(crate) privacy: InputPrivacy,
 
-    /// 当前选区起点之前最多 [`LOOKBACK`] 个 UTF-16 单元的文本。私密、没有选区、读不到时为 `None`。
+    /// 当前选区起点之前最多 [`LOOKBACK`] 个 UTF-16 单元的文本。仅在 `Standard` 下读取。
     pub(crate) before: Option<String>,
 }
 
-/// 起组句时读一次：先判私密，不私密再读前文。
+/// 起组句时读一次：先判三级隐私，仅 `Standard` 才读前文。
 pub(crate) fn input_context(context: &ITfContext, ec: u32) -> InputContext {
+    if focus_window_is_password() {
+        return InputContext {
+            privacy: InputPrivacy::Password,
+            before: None,
+        };
+    }
     let Some(range) = selection_start(context, ec) else {
         return InputContext {
-            private: true,
+            privacy: InputPrivacy::Incognito,
             before: None,
         };
     };
-    if private_input(context, ec, &range) {
-        return InputContext {
-            private: true,
-            before: None,
-        };
-    }
-    InputContext {
-        private: false,
-        before: text_before_caret(context, ec, range),
-    }
+    let privacy = classify_privacy(context, ec, &range);
+    let before = if privacy == InputPrivacy::Standard {
+        text_before_caret(context, ec, range)
+    } else {
+        None
+    };
+    InputContext { privacy, before }
 }
 
-/// 引导键可在组字前按下。只检查输入范围，不读取选中文字或前文；拒绝同步读锁就继续按未知范围保护。
-pub(crate) fn verify_word_guide_scope(context: &ITfContext, client_id: u32) -> bool {
-    let verified = Rc::new(Cell::new(false));
+/// 引导键可在组字前按下。检查输入范围：仅在明确密码框下拒绝，`Incognito` 与 `Standard` 均返回可用级别。
+pub(crate) fn verify_word_guide_scope(context: &ITfContext, client_id: u32) -> Option<InputPrivacy> {
+    if focus_window_is_password() {
+        return None;
+    }
+    let verified = Rc::new(Cell::new(None));
     let session: ITfEditSession = ScopeSession {
         context: context.clone(),
         verified: verified.clone(),
     }
     .into();
-    super::update::request(context, client_id, session, TF_ES_READ | TF_ES_ASYNCDONTCARE).is_ok()
-        && verified.get()
+    super::update::request(context, client_id, session, TF_ES_READ | TF_ES_ASYNCDONTCARE).ok()?;
+    verified.get().filter(|&lvl| lvl != InputPrivacy::Password)
 }
 
 #[implement(ITfEditSession)]
 struct ScopeSession {
     context: ITfContext,
-    verified: Rc<Cell<bool>>,
+    verified: Rc<Cell<Option<InputPrivacy>>>,
 }
 
 impl ITfEditSession_Impl for ScopeSession_Impl {
     fn DoEditSession(&self, ec: u32) -> WinResult<()> {
-        self.verified.set(
-            selection_start(&self.context, ec)
-                .is_some_and(|range| !private_input(&self.context, ec, &range)),
-        );
+        let level = if focus_window_is_password() {
+            InputPrivacy::Password
+        } else if let Some(range) = selection_start(&self.context, ec) {
+            classify_privacy(&self.context, ec, &range)
+        } else {
+            InputPrivacy::Incognito
+        };
+        self.verified.set(Some(level));
         Ok(())
     }
 }
@@ -109,23 +122,47 @@ fn selection_start(context: &ITfContext, ec: u32) -> Option<ITfRange> {
     Some(range)
 }
 
-/// 算作私密的输入范围：密码 / PIN 之外还有 `IS_PRIVATE`——Chromium（Edge / Chrome）给密码框与无痕窗口里所有输入框报的
-/// 都是它（含义是「别学」），不是 `IS_PASSWORD`。真正的密码框另有 `KEYBOARD_DISABLED` compartment 让整键放行
-/// （见 [`crate::com::context`]），到不了这里；这里兜的是没禁键盘但声明了私密的输入框：照常组句，但不读前文、不学、不记、不发云端。
-const SECRET_SCOPES: [InputScope; 5] = [
+/// 明确的密码 / PIN 输入范围：严格禁止所有学习与造词。
+const PASSWORD_SCOPES: [InputScope; 4] = [
     IS_PASSWORD,
-    IS_PRIVATE,
     IS_NUMERIC_PASSWORD,
     IS_NUMERIC_PIN,
     IS_ALPHANUMERIC_PIN,
 ];
 
-/// 宿主没有明确提供输入范围也按私密，不读取上下文。
-pub(super) fn private_input(context: &ITfContext, ec: u32, range: &ITfRange) -> bool {
-    match input_scopes(context, ec, range) {
-        Ok(scopes) => scopes.is_empty() || scopes.iter().any(|scope| SECRET_SCOPES.contains(scope)),
-        Err(_) => true,
+/// 前台焦点控件是否声明了经典 `ES_PASSWORD` (0x0020) 窗口样式。
+pub(crate) fn focus_window_is_password() -> bool {
+    const ES_PASSWORD_BIT: u32 = 0x0020;
+    let focus = unsafe { GetFocus() };
+    !focus.is_invalid()
+        && (unsafe { GetWindowLongW(focus, GWL_STYLE) } as u32 & ES_PASSWORD_BIT) != 0
+}
+
+/// 根据 `GUID_PROP_INPUTSCOPE` 与 `ES_PASSWORD` 进行三级分类：
+/// - `ES_PASSWORD` 或 `PASSWORD_SCOPES` -> `Password`
+/// - `IS_PRIVATE` -> `Incognito`
+/// - 未声明 `GUID_PROP_INPUTSCOPE`（`VT_EMPTY`/空列表）且无密码标记 -> `Standard`（解决记事本/VS Code 等传统应用误判私密）
+pub(super) fn classify_privacy(context: &ITfContext, ec: u32, range: &ITfRange) -> InputPrivacy {
+    if focus_window_is_password() {
+        return InputPrivacy::Password;
     }
+    match input_scopes(context, ec, range) {
+        Ok(scopes) => {
+            if scopes.iter().any(|s| PASSWORD_SCOPES.contains(s)) {
+                InputPrivacy::Password
+            } else if scopes.iter().any(|s| *s == IS_PRIVATE) {
+                InputPrivacy::Incognito
+            } else {
+                InputPrivacy::Standard
+            }
+        }
+        Err(_) => InputPrivacy::Standard,
+    }
+}
+
+/// 是否应屏蔽选区前文读取与后台静默学习（`Incognito` 与 `Password` 均禁止）。
+pub(super) fn private_input(context: &ITfContext, ec: u32, range: &ITfRange) -> bool {
+    classify_privacy(context, ec, range).mutes_background()
 }
 
 /// 应用给 `range` 声明的全部输入范围；哪一步拿不到就说哪一步。

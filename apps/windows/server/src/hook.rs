@@ -3,7 +3,7 @@
 //! 直接通过 `Work::Client(ClientMessage, reply_tx)` 对接现有 `Router`，复用全部词库、方案、语言模型与候选窗，
 //! 并使用 `SendInput(KEYEVENTF_UNICODE)` + `dwExtraInfo` 防重入完成文本上屏。
 
-mod binding;
+pub(crate) mod binding;
 
 pub use self::binding::{Binding, RequestGuard};
 use self::binding::{FocusTarget, invalidate};

@@ -11,7 +11,7 @@ use crate::matching::Match;
 use crate::pattern::canonical_syllable;
 use crate::tones::{self, SPILLED, Spill, Tones, split_tone};
 
-use self::readings::Readings;
+use self::readings::{READINGS_INDEX_TAG, READINGS_TEXT_TAG, ReadingSlot, Readings};
 use self::stats::{STAT_TAG, Stats};
 
 mod export;
@@ -22,11 +22,13 @@ mod stats;
 /// 收窄到多小的区间就改成逐键比对。
 const LINEAR_SCAN_LIMIT: usize = 48;
 
-/// `.qj` 里的分节：词文本 arena、拼音键 arena、键索引、词目。
+/// `.qj`/`.ym` 里的分节：词文本 arena、拼音键 arena、键索引、词目、前缀桶。
 const TEXT_TAG: [u8; 4] = *b"TEXT";
 const KEYS_TAG: [u8; 4] = *b"KEYS";
 const INDEX_TAG: [u8; 4] = *b"INDX";
 const SLOTS_TAG: [u8; 4] = *b"SLOT";
+const BUCKETS_TAG: [u8; 4] = *b"BKTS";
+const BUCKET_PAIRS_LEN: usize = 26 + 26 * 27;
 
 /// 五个音节以上的词的声调：溢出表与声调 arena。没有长词带声调的词库（以及带声调之前的旧文件）没有这两节。
 const SPILL_TAG: [u8; 4] = *b"TSPL";
@@ -122,27 +124,58 @@ pub struct Dictionary {
     prefix_buckets: PrefixBuckets,
 }
 
-/// 按首 1 / 首 2 字节预建的键区间表（约 6 KB）：每次查询不必从百万键全局二分起跳。
+/// 按首 1 / 首 2 字节预建的键区间表（约 5.8 KB）：新版本 `.ym` 直接零拷贝映射 `BKTS` 分节，
+/// 老 `.qj` 文件缺少该分节时才在打开时建表。
+#[derive(Debug, Clone, Copy, Default, FromBytes, Immutable, IntoBytes, KnownLayout)]
+#[repr(C)]
+struct BucketPair {
+    start: u32,
+    end: u32,
+}
+
 #[derive(Debug, Default)]
-struct PrefixBuckets {
-    one: [(u32, u32); 26],
-    two: Vec<(u32, u32)>,
+enum PrefixBuckets {
+    #[default]
+    Empty,
+    Mapped(Table<BucketPair>),
+    Owned(Vec<BucketPair>),
 }
 
 impl PrefixBuckets {
+    #[inline]
+    fn as_slice(&self) -> &[BucketPair] {
+        match self {
+            Self::Empty => &[],
+            Self::Mapped(table) => table,
+            Self::Owned(vec) => vec,
+        }
+    }
+
+    fn from_mapped(table: Table<BucketPair>, index_len: usize) -> Option<Self> {
+        if table.len() != BUCKET_PAIRS_LEN {
+            return None;
+        }
+        let valid = table
+            .iter()
+            .all(|pair| pair.start <= pair.end && (pair.end as usize) <= index_len);
+        valid.then_some(Self::Mapped(table))
+    }
+
     fn build(dict: &Dictionary) -> Self {
         let len = dict.index.len();
         if len == 0 {
-            return Self::default();
+            return Self::Empty;
         }
-        let mut one = [(0u32, 0u32); 26];
-        let mut two = vec![(0u32, 0u32); 26 * 27];
-        for (i, slot) in one.iter_mut().enumerate() {
+        let mut table = vec![BucketPair::default(); BUCKET_PAIRS_LEN];
+        for i in 0..26usize {
             let b0 = b'a' + i as u8;
             let p1 = [b0];
             let s1 = std::str::from_utf8(&p1).unwrap();
             let r1 = dict.prefix_range(s1, 0..len);
-            *slot = (r1.start as u32, r1.end as u32);
+            table[i] = BucketPair {
+                start: r1.start as u32,
+                end: r1.end as u32,
+            };
             if r1.is_empty() {
                 continue;
             }
@@ -151,15 +184,19 @@ impl PrefixBuckets {
                 let p2 = [b0, b1];
                 let s2 = std::str::from_utf8(&p2).unwrap();
                 let r2 = dict.prefix_range(s2, r1.clone());
-                two[i * 27 + j] = (r2.start as u32, r2.end as u32);
+                table[26 + i * 27 + j] = BucketPair {
+                    start: r2.start as u32,
+                    end: r2.end as u32,
+                };
             }
         }
-        Self { one, two }
+        Self::Owned(table)
     }
 
     #[inline]
     pub(super) fn range_for(&self, prefix: &str, full_len: usize) -> std::ops::Range<usize> {
-        if self.two.is_empty() {
+        let slice = self.as_slice();
+        if slice.len() < BUCKET_PAIRS_LEN {
             return 0..full_len;
         }
         let bytes = prefix.as_bytes();
@@ -179,12 +216,12 @@ impl PrefixBuckets {
                 None
             };
             if let Some(j) = j {
-                let (s, e) = self.two[i * 27 + j];
-                return s as usize..e as usize;
+                let pair = slice[26 + i * 27 + j];
+                return pair.start as usize..pair.end as usize;
             }
         }
-        let (s, e) = self.one[i];
-        s as usize..e as usize
+        let pair = slice[i];
+        pair.start as usize..pair.end as usize
     }
 }
 
@@ -431,6 +468,7 @@ impl Dictionary {
             name = %container.metadata().name,
             "词库已映射"
         );
+        let index_len = index.len();
         let mut dictionary = Self {
             texts,
             keys,
@@ -446,11 +484,29 @@ impl Dictionary {
             readings: Readings::default(),
             prefix_buckets: PrefixBuckets::default(),
         };
-        dictionary.readings = match stats {
-            Some(stats) => stats.readings,
-            None => Readings::build(&dictionary),
+        let mapped_readings = match (
+            container.text_trusted(READINGS_TEXT_TAG),
+            container.table::<ReadingSlot>(READINGS_INDEX_TAG),
+        ) {
+            (Ok(rdx_texts), Ok(rdx_slots))
+                if rdx_slots.iter().all(|slot| {
+                    let s = slot.start as usize;
+                    rdx_texts.get(s..s + usize::from(slot.len)).is_some()
+                }) =>
+            {
+                Some(Readings::from_mapped(rdx_texts, rdx_slots))
+            }
+            _ => None,
         };
-        dictionary.prefix_buckets = PrefixBuckets::build(&dictionary);
+        let mapped_buckets = container
+            .table::<BucketPair>(BUCKETS_TAG)
+            .ok()
+            .and_then(|table| PrefixBuckets::from_mapped(table, index_len));
+        dictionary.readings = mapped_readings
+            .or_else(|| stats.map(|stats| stats.readings))
+            .unwrap_or_else(|| Readings::build(&dictionary));
+        dictionary.prefix_buckets =
+            mapped_buckets.unwrap_or_else(|| PrefixBuckets::build(&dictionary));
         Ok(dictionary)
     }
 
@@ -484,12 +540,27 @@ impl Dictionary {
         } else {
             &self.readings
         };
+        let computed_buckets;
+        let buckets = if self.prefix_buckets.as_slice().len() == BUCKET_PAIRS_LEN
+            || self.index.is_empty()
+        {
+            &self.prefix_buckets
+        } else {
+            computed_buckets = PrefixBuckets::build(self);
+            &computed_buckets
+        };
+        let (rdx_texts, rdx_slots) = readings.encode_mapped();
         let mut writer = Writer::new(Kind::Dictionary, &metadata)?
             .section(TEXT_TAG, self.texts.as_bytes())
             .section(KEYS_TAG, self.keys.as_bytes())
             .section(INDEX_TAG, self.index.as_bytes())
             .section(SLOTS_TAG, self.slots.as_bytes())
-            .section(STAT_TAG, &Stats::encode(self.total_frequency, readings));
+            .section(STAT_TAG, &Stats::encode(self.total_frequency, readings))
+            .section(READINGS_TEXT_TAG, &rdx_texts)
+            .section(READINGS_INDEX_TAG, rdx_slots.as_bytes());
+        if !buckets.as_slice().is_empty() {
+            writer = writer.section(BUCKETS_TAG, buckets.as_slice().as_bytes());
+        }
         if !self.has_legacy_keys() {
             writer = writer.flag(FLAG_KEYS_CANONICAL);
         }
@@ -702,3 +773,34 @@ fn slot_tones<'a>(spills: &[Spill], spilled: &'a str, position: usize, slot: &Sl
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod wg9_zero_copy_tests {
+    use super::*;
+
+    #[test]
+    fn write_qj_embeds_bkts_and_zero_copy_readings_and_open_qj_maps_them() {
+        let tsv = "好\thao\t1000\n号\thao\t500\n区\tqu\t400\n区\tou\t100\n测试\tce shi\t300\n";
+        let dict = Dictionary::parse(tsv).unwrap();
+        let tmp = std::env::temp_dir().join(format!("yima-wg9-bkts-{}.ym", std::process::id()));
+        let meta = Metadata {
+            name: "wg9".into(),
+            ..Metadata::default()
+        };
+        dict.write_qj(&tmp, &meta).unwrap();
+
+        let container = Container::open(&tmp, Kind::Dictionary).unwrap();
+        assert!(container.bytes(BUCKETS_TAG).is_ok());
+        assert!(container.bytes(READINGS_TEXT_TAG).is_ok());
+        assert!(container.bytes(READINGS_INDEX_TAG).is_ok());
+
+        let reopened = Dictionary::open_qj(&tmp).unwrap();
+        assert!(matches!(reopened.prefix_buckets, PrefixBuckets::Mapped(_)));
+        assert!(matches!(reopened.readings, Readings::Mapped { .. }));
+        assert_eq!(reopened.readings.total("区"), 500);
+        assert_eq!(reopened.readings.total("好"), 0);
+        assert!(!reopened.lookup(&["ce", "shi"], false).is_empty());
+        assert!(!reopened.lookup(&["hao"], false).is_empty());
+        let _ = std::fs::remove_file(&tmp);
+    }
+}

@@ -177,6 +177,7 @@ impl Settings {
     pub(super) fn write_phrases(&mut self, list: &[CustomPhrase]) -> Result<(), String> {
         Config::set_custom_phrases(&self.path, list)?;
         self.reload();
+        self.notify_server_reload();
         self.set_phrase_page(self.phrase_page);
         Ok(())
     }

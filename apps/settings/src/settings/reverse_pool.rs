@@ -1,6 +1,6 @@
 //! 反查池只显示索引数量；窗口重画不必反复扫目录。
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use super::Settings;
@@ -10,43 +10,60 @@ const MAX_AGE: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub(super) struct ReversePool {
-    last_count: Cell<Option<(Instant, usize)>>,
+    last_count: RefCell<Option<(Instant, String, (usize, usize))>>,
 }
 
 impl ReversePool {
-    fn count(&self, time: Instant, scan: impl FnOnce() -> usize) -> usize {
-        if let Some((previous, count)) = self.last_count.get()
-            && time.saturating_duration_since(previous) < MAX_AGE
+    fn count(&self, time: Instant, scope: &str, scan: impl FnOnce() -> (usize, usize)) -> (usize, usize) {
+        if let Some((previous, cached_scope, counts)) = self.last_count.borrow().as_ref()
+            && cached_scope == scope
+            && time.saturating_duration_since(*previous) < MAX_AGE
         {
-            return count;
+            return *counts;
         }
-        let count = scan();
-        self.last_count.set(Some((time, count)));
-        count
+        let counts = scan();
+        *self.last_count.borrow_mut() = Some((time, scope.to_owned(), counts));
+        counts
     }
 
     pub(super) fn invalidate(&self) {
-        self.last_count.set(None);
+        *self.last_count.borrow_mut() = None;
     }
 }
 
-impl Settings {
-    pub fn reverse_count(&self) -> usize {
-        self.reverse_pool.count(Instant::now(), || {
-            crate::system::paths::user_dir()
-                .and_then(|dir| std::fs::read_dir(dir.join("reverse")).ok())
-                .map(|entries| {
-                    entries
-                        .flatten()
-                        .filter(|entry| {
-                            entry
-                                .path()
-                                .extension()
-                                .is_some_and(|ext| ext.eq_ignore_ascii_case("ymrev"))
-                        })
-                        .count()
+fn count_ymrev_in(dir: &std::path::Path) -> usize {
+    std::fs::read_dir(dir)
+        .ok()
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| {
+                    entry
+                        .path()
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("ymrev"))
                 })
-                .unwrap_or(0)
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+impl Settings {
+    pub fn reverse_counts(&self) -> (usize, usize) {
+        let scope = self.config.shortcode_scope();
+        let scope_owned = scope.clone();
+        self.reverse_pool.count(Instant::now(), &scope, || {
+            let Some(user) = crate::system::paths::user_dir() else {
+                return (0, 0);
+            };
+            let global = count_ymrev_in(&user.join("schemes").join(yima_core::SYMBOLS_SHARED_DIR))
+                + count_ymrev_in(&user.join("reverse"));
+            let scheme = if yima_core::ShortcodeTable::valid_scope(&scope_owned) {
+                count_ymrev_in(&user.join("schemes").join(&scope_owned).join("build"))
+            } else {
+                0
+            };
+            (global, scheme)
         })
     }
 }

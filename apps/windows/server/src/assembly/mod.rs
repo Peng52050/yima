@@ -60,7 +60,7 @@ pub fn assemble(spec: &AssemblySpec) -> Result<Engine, ServerError> {
                 records.join("user-vocab.tsv"),
             )))
             .with_sequence_file(records.join("sequence.tsv"))
-            .with_semicolon_phrases(&user.root().join("schemes/pinyin_phrase.txt"))
+            .with_semicolon_phrases_dir(&user.root().join("schemes"), "pinyin")
             .with_symbols_dir(&user.root().join("schemes"))
             .with_tips_dir(&user.root().join("schemes"));
         engine.with_user_words_yaml(user.learning());
@@ -84,6 +84,7 @@ pub fn assemble(spec: &AssemblySpec) -> Result<Engine, ServerError> {
         user_codes: spec.user.as_ref().map(UserDirs::code_tables),
         bundled_schemes: spec.bundled_schemes_dir.clone(),
         user_dir: spec.user.as_ref().map(UserDirs::custom),
+        schemes_dir: None,
     };
     engine.set_aux_codes(aux_sources.load(&spec.aux_code));
     if let Some(glossary) = spec

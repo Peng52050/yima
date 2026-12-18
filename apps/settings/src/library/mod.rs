@@ -56,6 +56,9 @@ pub struct Library {
     /// 用户目录 `schemes/` 下的双拼方案（内置九套不在这里）。
     pub shuangpin_schemes: Vec<ShuangpinSchemeEntry>,
 
+    /// 方案目录中被跳过的子目录诊断信息 `(文件夹名, 原因)`。
+    pub scheme_diagnostics: Vec<(String, String)>,
+
     /// 从词库仓库下载、装在用户目录 `glossaries/` 里的释义表。
     pub glossaries: Vec<Entry>,
 
@@ -65,13 +68,26 @@ pub struct Library {
 
 impl Library {
     pub fn scan() -> Self {
+        Self::scan_for(&yima_platform::Config::default())
+    }
+
+    pub fn scan_for(config: &yima_platform::Config) -> Self {
         let scan = |kind: Kind, dirs: Vec<PathBuf>| -> Vec<Entry> {
             dirs.iter()
                 .flat_map(|dir| kind.list(dir))
                 .map(|(stem, path)| entry(kind, stem, &path))
                 .collect()
         };
-        let code_schemes = scan_code_schemes();
+        let schemes_override = schemes_override_for(config);
+        let code_schemes = scan_code_schemes_in(schemes_override.as_deref());
+        let aux_schemes = scan_aux_schemes_in(schemes_override.as_deref());
+        let shuangpin_schemes = scan_shuangpin_schemes_in(schemes_override.as_deref());
+        let scheme_diagnostics = diagnose_schemes(
+            schemes_override.as_deref(),
+            &code_schemes,
+            &aux_schemes,
+            &shuangpin_schemes,
+        );
         Self {
             base: base_dictionary().map(|path| entry(Kind::Dictionary, "base".to_owned(), &path)),
             domains: scan(
@@ -82,15 +98,11 @@ impl Library {
             scheme_dictionaries: if cfg!(windows) {
                 paths::user_dirs()
                     .map(|dirs| {
-                        yima_platform::scheme_dict_cache::list(&dirs.custom().join("schemes"))
+                        let local = dirs.custom().join("schemes");
+                        let active = dirs.schemes_dir(&config.general.schemes_dir);
+                        yima_platform::scheme_dict_cache::list_with_local(&active, &local)
                     })
                     .unwrap_or_default()
-                    .into_iter()
-                    .map(|entry| {
-                        let state = entry.status();
-                        (entry, state)
-                    })
-                    .collect()
             } else {
                 Vec::new()
             },
@@ -100,9 +112,10 @@ impl Library {
                 Kind::CodeTable.bundled_dir().into_iter().collect(),
             ),
             codes: scan(Kind::CodeTable, Kind::CodeTable.user_dirs()),
-            aux_schemes: scan_aux_schemes(),
+            aux_schemes,
             code_schemes,
-            shuangpin_schemes: scan_shuangpin_schemes(),
+            shuangpin_schemes,
+            scheme_diagnostics,
             glossaries: glossaries::downloaded(),
             glossary_languages: glossaries::available(),
         }
@@ -135,9 +148,20 @@ impl Library {
 
     /// 只重扫方案，切回窗口与进「输入」页时用。形码与双拼只读 `scheme.toml`；辅码方案要数条数，读一遍码表。
     pub fn rescan_schemes(&mut self) {
-        self.aux_schemes = scan_aux_schemes();
-        self.code_schemes = scan_code_schemes();
-        self.shuangpin_schemes = scan_shuangpin_schemes();
+        self.rescan_schemes_for(&yima_platform::Config::default());
+    }
+
+    pub fn rescan_schemes_for(&mut self, config: &yima_platform::Config) {
+        let schemes_override = schemes_override_for(config);
+        self.aux_schemes = scan_aux_schemes_in(schemes_override.as_deref());
+        self.code_schemes = scan_code_schemes_in(schemes_override.as_deref());
+        self.shuangpin_schemes = scan_shuangpin_schemes_in(schemes_override.as_deref());
+        self.scheme_diagnostics = diagnose_schemes(
+            schemes_override.as_deref(),
+            &self.code_schemes,
+            &self.aux_schemes,
+            &self.shuangpin_schemes,
+        );
     }
 }
 
@@ -147,14 +171,57 @@ pub(crate) fn preview_aux_sources() -> yima_platform::code_tables::AuxCodeSource
         user_codes: Kind::CodeTable.user_dir(),
         bundled_schemes: bundled_schemes(),
         user_dir: custom_dir(),
+        schemes_dir: None,
     }
 }
 
-fn scan_aux_schemes() -> Vec<Entry> {
-    aux_schemes::list(custom_dir().as_deref(), bundled_schemes().as_deref())
-        .into_iter()
-        .map(aux_scheme_entry)
-        .collect()
+fn schemes_override_for(config: &yima_platform::Config) -> Option<PathBuf> {
+    let raw = config.general.schemes_dir.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    paths::user_dirs().map(|dirs| dirs.schemes_dir(raw))
+}
+
+fn diagnose_schemes(
+    schemes_override: Option<&Path>,
+    code_schemes: &[CodeSchemeEntry],
+    aux_schemes: &[Entry],
+    shuangpin_schemes: &[ShuangpinSchemeEntry],
+) -> Vec<(String, String)> {
+    let Some(dirs) = paths::user_dirs() else {
+        return Vec::new();
+    };
+    let local_schemes = dirs.custom().join("schemes");
+    let active_dir = schemes_override
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| local_schemes.clone());
+    let mut recognized = std::collections::HashSet::new();
+    for e in code_schemes {
+        recognized.insert(e.id.clone());
+    }
+    for e in aux_schemes {
+        recognized.insert(e.stem.clone());
+    }
+    for e in shuangpin_schemes {
+        recognized.insert(e.id.clone());
+    }
+    yima_platform::scheme_manifest::SchemeManifest::diagnose_skipped_entries(
+        &active_dir,
+        &recognized,
+        Some(&local_schemes),
+    )
+}
+
+fn scan_aux_schemes_in(schemes_override: Option<&Path>) -> Vec<Entry> {
+    aux_schemes::list_in(
+        custom_dir().as_deref(),
+        schemes_override,
+        bundled_schemes().as_deref(),
+    )
+    .into_iter()
+    .map(aux_scheme_entry)
+    .collect()
 }
 
 fn aux_scheme_entry(scheme: AuxSchemeEntry) -> Entry {
@@ -204,40 +271,79 @@ fn code_words_entry(stem: String, path: &Path, scheme: &str) -> Entry {
     }
 }
 
-fn scan_code_schemes() -> Vec<CodeSchemeEntry> {
-    code_schemes::list(custom_dir().as_deref(), bundled_schemes().as_deref())
+fn scan_code_schemes_in(schemes_override: Option<&Path>) -> Vec<CodeSchemeEntry> {
+    code_schemes::list_in(
+        custom_dir().as_deref(),
+        schemes_override,
+        bundled_schemes().as_deref(),
+    )
 }
 
-fn scan_shuangpin_schemes() -> Vec<ShuangpinSchemeEntry> {
-    shuangpin_schemes::list(custom_dir().as_deref(), bundled_schemes().as_deref())
+fn scan_shuangpin_schemes_in(schemes_override: Option<&Path>) -> Vec<ShuangpinSchemeEntry> {
+    shuangpin_schemes::list_in(
+        custom_dir().as_deref(),
+        schemes_override,
+        bundled_schemes().as_deref(),
+    )
 }
 
 fn entry(kind: Kind, stem: String, path: &Path) -> Entry {
     match kind {
-        Kind::Dictionary => match Dictionary::from_path(path) {
-            Ok(dictionary) => {
-                let metadata = dictionary.metadata();
-                Entry {
-                    name: metadata.map_or_else(|| stem.clone(), |m| m.name.clone()),
-                    license: metadata.map_or_else(String::new, |m| m.license.clone()),
-                    version: metadata.map_or_else(String::new, |m| m.version.clone()),
-                    entries: dictionary.len(),
-                    broken: false,
-                    stem,
+        Kind::Dictionary => {
+            if yima_format::Container::is_qj(path) {
+                match yima_format::Container::read_header_meta(path, yima_format::Kind::Dictionary)
+                {
+                    Ok((_flags, metadata)) => Entry {
+                        name: if metadata.name.is_empty() {
+                            stem.clone()
+                        } else {
+                            metadata.name
+                        },
+                        license: metadata.license,
+                        version: metadata.version,
+                        entries: usize::try_from(metadata.entries).unwrap_or(usize::MAX),
+                        broken: false,
+                        stem,
+                    },
+                    Err(error) => {
+                        tracing::warn!(path = %path.display(), %error, "词库头信息打不开");
+                        Entry {
+                            name: stem.clone(),
+                            stem,
+                            entries: 0,
+                            license: String::new(),
+                            version: String::new(),
+                            broken: true,
+                        }
+                    }
+                }
+            } else {
+                match Dictionary::from_path(path) {
+                    Ok(dictionary) => {
+                        let metadata = dictionary.metadata();
+                        Entry {
+                            name: metadata.map_or_else(|| stem.clone(), |m| m.name.clone()),
+                            license: metadata.map_or_else(String::new, |m| m.license.clone()),
+                            version: metadata.map_or_else(String::new, |m| m.version.clone()),
+                            entries: dictionary.len(),
+                            broken: false,
+                            stem,
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(path = %path.display(), %error, "词库打不开");
+                        Entry {
+                            name: stem.clone(),
+                            stem,
+                            entries: 0,
+                            license: String::new(),
+                            version: String::new(),
+                            broken: true,
+                        }
+                    }
                 }
             }
-            Err(error) => {
-                tracing::warn!(path = %path.display(), %error, "词库打不开");
-                Entry {
-                    name: stem.clone(),
-                    stem,
-                    entries: 0,
-                    license: String::new(),
-                    version: String::new(),
-                    broken: true,
-                }
-            }
-        },
+        }
         Kind::CodeWords => {
             let scheme = code_words_scheme(path).unwrap_or_default();
             code_words_entry(stem, path, &scheme)

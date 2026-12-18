@@ -102,6 +102,7 @@ impl Engine {
         self.learner
             .learn_word(&candidate.text, &candidate.syllables);
         self.learner.record(&candidate);
+        self.persist_auto_word(&candidate.text, &candidate.syllables);
     }
 
     /// 用户词（自造词、接受过的云端词）里有这个词（同音节）。

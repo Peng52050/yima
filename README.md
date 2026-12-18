@@ -49,7 +49,7 @@ https://github.com/user-attachments/assets/d145fde9-a641-4543-8b15-dd7a2685de3d
 | Linux | deb / rpm 包、AppImage 或源码安装，候选使用 Fcitx5、IBus 或 Fcitx4 的候选面板，见 [Linux](https://github.com/Peng52050/yima/docs/platforms/linux) |
 | Android 8.0+ | 预览版，arm64 的 APK 在 [GitHub Releases](https://github.com/Peng52050/yima/releases/latest) 下载，启用步骤见 [Android](https://github.com/Peng52050/yima/docs/platforms/android)，从源码构建见 [apps/android](apps/android/README.md) |
 
-各平台有哪些功能见[平台差异](https://github.com/Peng52050/yima/docs/platforms/differences)。装好后在系统的输入法里选中逸码就能打字，第一次使用可从[第一次输入](https://github.com/Peng52050/yima/docs/getting-started/first-input)读起。
+各平台有哪些功能见[平台差异](https://github.com/Peng52050/yima/docs/platforms/differences)。装好后在系统的输入法里选中逸码就能打字，第一次使用可从[第一次输入](https://github.com/Peng52050/yima/docs/getting-started/first-input)读起。不想安装的话，Windows 还有[免安装便携版](docs/user/getting-started/portable.md)，解压即用、数据自包含。
 
 **官方发布渠道**：目前只有以下几个，其他地方的「逸码」都不是官方发布的。
 
@@ -58,6 +58,20 @@ https://github.com/user-attachments/assets/d145fde9-a641-4543-8b15-dd7a2685de3d
 - 每版更新日志里给出的夸克网盘链接
 
 逸码目前没有上架任何包管理器。
+
+## 本地模型
+
+整句转换全部在本机完成，无需账号、不联网、不发送任何输入内容。随包自带自研三元语言模型**含章·章句**（零额外下载与内存开销）；想进一步提高长句与上下文准确度，可在「设置 → 实验功能」按需下载本地神经模型，全部在本机 CPU 上离线运行，无需独立显卡：
+
+| 模型 | 特点 | 体积 / 额外内存 | 适合 |
+|---|---|---|---|
+| 含章·章句（随包） | 三元统计，速度最快、零负担 | 随包 / +0 MB | 老设备、纯五笔用户 |
+| 知意·轻量 | 上下文选词重排，响应最快 | ~41 MB / +55–65 MB | 轻薄本、在意续航 |
+| 知意·均衡（推荐） | 速度与准确度均衡 | ~167 MB / +167–233 MB | 16 GB+ 日常主力机 |
+| 知意·高精 | 长上下文首选率最高 | ~194 MB / +214–265 MB | 硬件充裕、追求首句上屏率 |
+| 含章·通变 | P2C 拼音直出，不依赖词库造句 | ~40 MB / +50–60 MB | 词库外新词、中英混输、双拼 |
+
+知意三档由[知意输入法](https://github.com/dd1000001000/zhiyi_ime)的作者训练并授权逸码分发；含章·章句与含章·通变由逸码自主训练。同一时间只用一个模型，全部关掉时回到内置含章·章句。怎么选、实测数据与评测方法见[整句输入](docs/user/input/sentence.md)与[本地模型评测方法](docs/user/input/model-benchmark.md)。
 
 ## 数据与隐私
 

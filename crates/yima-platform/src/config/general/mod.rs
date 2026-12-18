@@ -182,7 +182,7 @@ pub struct GeneralConfig {
     /// 符号引导键（读取 `user/schemes/symbols.yaml`，默认 `"/"`，空串关闭，支持任意单个 ASCII 标点符号）。
     pub symbol_guide_key: String,
 
-    /// 造词模式引导键（默认 ``"`"``，空串关闭，支持任意单个 ASCII 标点符号）。
+    /// 造词模式引导键（默认 ``"``"``，空串关闭，支持 1–2 位 ASCII 标点符号）。
     pub word_making_key: String,
 
     /// 连续输入间隔符后单字优先策略：`off` 关闭 / `aux_and_trailing`（缺省：触发符或末尾 `'` 时单字置前）/ `always` 一律单字优先。
@@ -337,6 +337,9 @@ pub struct GeneralConfig {
     /// 是否在方案选择器中显示 `user/schemes` 下的自定义方案（缺省开）。
     pub show_custom_schemes: bool,
 
+    /// 自定义方案目录（留空默认 `user/schemes/`；支持绝对路径或相对便携根目录路径，外部目录编译产物统一归口 `user/schemes/<id>/build/` 保持零污染）。
+    pub schemes_dir: String,
+
     /// 是否记录输入统计（字数、速度与分时用量）。缺省开；关闭后停止写入新的统计记录。
     pub stats_enabled: bool,
 
@@ -411,7 +414,7 @@ impl Default for GeneralConfig {
             slash_dynamic_time: true,
             letter_guide_runv: true,
             symbol_guide_key: "/".to_owned(),
-            word_making_key: "`".to_owned(),
+            word_making_key: "``".to_owned(),
             delimiter_single_char_first: "aux_and_trailing".to_owned(),
             single_char_delimiter: ";".to_owned(),
             auto_word_mode: "explicit_only".to_owned(),
@@ -455,6 +458,7 @@ impl Default for GeneralConfig {
             ui_language: String::new(),
             show_builtin_schemes: true,
             show_custom_schemes: true,
+            schemes_dir: String::new(),
             stats_enabled: true,
             log_level: LogLevel::default(),
             input_log: false,
@@ -475,13 +479,21 @@ impl GeneralConfig {
         }
     }
 
-    /// 造词引导键（`[general] word_making_key`）：单个 ASCII 标点时生效，空串或非法字符返回 `None`。
+    /// 造词引导键（`[general] word_making_key`）：单个 ASCII 标点时返回单字（供单键冲突检查用）；双符号如 ``"``"`` 返回 `None`。
     pub fn word_making_key(&self) -> Option<char> {
         let mut chars = self.word_making_key.trim().chars();
         match (chars.next(), chars.next()) {
             (Some(c), None) if c.is_ascii_punctuation() => Some(c),
             _ => None,
         }
+    }
+
+    /// 造词引导前缀（`[general] word_making_key`）：1–2 位 ASCII 标点（如 ``"`"`` 或 ``"``"``），空串或非法字符返回 `None`。
+    pub fn word_making_prefix(&self) -> Option<String> {
+        let trimmed = self.word_making_key.trim();
+        let count = trimmed.chars().count();
+        (matches!(count, 1 | 2) && trimmed.chars().all(|c| c.is_ascii_punctuation()))
+            .then(|| trimmed.to_owned())
     }
     /// 交给 `bamboo_slip_i18n::set_locale` 的界面语言：没写时简体中文（用户多是系统设成英文的中文用户），`system` 跟随系统（空串）。
     pub fn ui_locale(&self) -> &str {

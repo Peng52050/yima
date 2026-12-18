@@ -157,6 +157,11 @@ impl Engine {
         self.calendar_group_first = on;
     }
 
+    /// `/` 符号引导下是否附加默认动态时间日期（导入的自定义条目始终优先于默认）。
+    pub fn set_slash_dynamic_time(&mut self, on: bool) {
+        self.slash_dynamic_time = on;
+    }
+
     /// 换「候选上显示声调」开关（配置项 `[general] show_tones`，缺省关）。
     pub fn set_show_tones(&mut self, show: bool) {
         self.show_tones = show;

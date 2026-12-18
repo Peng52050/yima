@@ -118,7 +118,7 @@ impl Settings {
             }
         })();
         if let Ok(Some(text)) | Err(text) = result {
-            self.library.rescan_schemes();
+            self.library.rescan_schemes_for(&self.config);
             self.notice = Some(("single_codes", text));
         }
     }

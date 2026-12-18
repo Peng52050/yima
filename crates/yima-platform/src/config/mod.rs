@@ -401,8 +401,8 @@ slash_dynamic_time = true
 letter_guide_runv = true
 # 符号引导键：默认 "/"，空串或关闭聚拢键冲突时在设置页调整
 symbol_guide_key = "/"
-# 造词引导键：组句中敲入启动显式造词（缺省 "`"）
-word_making_key = "`"
+# 造词引导键：缺省 "``"，支持 1–2 位 ASCII 标点符号，空串关闭
+word_making_key = "``"
 # Windows 中文组句中的小键盘数字：select 选择候选（缺省）/ direct 直接输入数字；主键盘数字不受影响
 numpad_digit = "select"
 # 内置英文模式：开着时单击切换键（[shortcut] switch_mode）或 Caps Lock 亮着进英文模式
@@ -476,6 +476,8 @@ hold_selections = true
 # **与上面的拼音方案同时开着就是混输**——两边都出候选，编码打全的形码词在前、其次拼音（打不出的字直接打拼音）；
 # 候选旁的译文、生词记录与学习照常。只用形码的话把 scheme 写成 none，这时四码唯一自动上屏、满码再敲字母顶字。
 code = ""
+# 自定义方案目录（留空默认使用 user/schemes/；可填外部方案文件夹绝对路径，或相对便携根目录路径；外部目录仅只读，编译产物与覆写统一写入本地 user/schemes/<id>/build/）
+schemes_dir = ""
 # 日志级别：info 缺省 / debug 详细（会记录敲的拼音与上屏的文字，配合作者排查问题时再开）。日志在 ~/Library/Logs/Yima/
 log_level = "info"
 # 输入日志：每次上屏记一行到数据目录的 input-log.jsonl（敲的键、看到的候选、选了什么），只写在这台电脑上，不上传；
@@ -603,6 +605,8 @@ domains = ["idioms"]
 base = true
 # 要关掉的词库：自己导入、下载的，按文件名（不含扩展名）
 disabled = []
+# 独立主词库：true 时屏蔽 64 MB 通用大词库（general.ym）及随包领域词库，仅使用方案词库与个人词库
+independent_main_dict = false
 
 [aux_code]
 # 辅码总开关：false 时整条辅码线关（; 完全保持原生行为，候选也不挂码）；
@@ -772,17 +776,24 @@ toggle_shortcut = "ctrl+t"
 file = "tips.ymtip"
 
 [reverse_lookup]
-# 万象式统一多路反查（拆字 / 笔画 / 形码 / 拼音反查 / Unicode）
+# 万象式统一多路反查（拆字 / 笔画 / 形码 / 独立拼音 / 临时拼音，支持总开关与 5 路独立开关）
 enabled = true
-# 部件拆字 / 希腊字母反查前缀（与问字模式共用）
-chaizi_prefix = "u"
-# 独立笔画反查前缀
-stroke_prefix = "ub"
-# 通用形码反查前缀
-shape_prefix = "ux"
-# 形码主方案下的拼音反查前缀
+# 部件拆字 / 构字部件反查开关与前缀（默认 "`"，兼容 component.ymrev）
+chaizi_enabled = true
+chaizi_prefix = "`"
+# 独立笔画反查开关与前缀
+stroke_enabled = true
+stroke_prefix = "`b"
+# 通用形码反查开关与前缀
+shape_enabled = true
+shape_prefix = "`x"
+# 独立拼音反查开关与前缀（全拼 + 组字反查）
+standalone_pinyin_enabled = true
+standalone_pinyin_prefix = "`y"
+# 形码主方案下的临时拼音反查开关与前缀
+pinyin_enabled = true
 pinyin_prefix = "z"
-# 指定额外加载的 user/reverse/<name>.ymrev 共享反查库；[] 时自动加载 user/reverse/ 下全部库
+# 指定额外加载的 .ymrev 反查库；[] 时按「当前方案 build -> public -> user/reverse -> 内置」顺序自动加载
 tables = []
 # 反查候选中同步回显当前主方案的形码全码 / 辅码
 show_main_code = true
@@ -828,12 +839,18 @@ impl Config {
 
     pub fn apply_shortcodes(&self, engine: &mut yima_core::Engine, user_root: &Path) {
         let scope = self.shortcode_scope();
+        let schemes = user_root.join("schemes");
         engine.set_scheme_scope(&scope);
         engine.set_shortcode_priority(self.shortcode_pinned());
-        engine.set_shortcodes(yima_core::ShortcodeTable::for_scheme(
-            &user_root.join("schemes"),
-            &scope,
-        ));
+        let global =
+            yima_core::ShortcodeTable::read_scheme_only(&schemes, yima_core::SYMBOLS_SHARED_DIR);
+        let scoped = if scope.eq_ignore_ascii_case(yima_core::SYMBOLS_SHARED_DIR) {
+            yima_core::ShortcodeTable::default()
+        } else {
+            yima_core::ShortcodeTable::read_scheme_only(&schemes, &scope)
+        };
+        engine.set_global_shortcodes(global);
+        engine.set_shortcodes(scoped);
     }
 
     /// 轮切必须一次写入两个方案轴，避免热重载观察到半套配置。
@@ -908,11 +925,9 @@ impl Config {
 
     /// 读配置。文件不存在按默认值；存在但解析失败报错，不要静默吞掉用户的笔误。
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
-        let source = match std::fs::read_to_string(path) {
-            Ok(source) => source,
-            Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Self::default());
-            }
+        let mut config = match std::fs::read_to_string(path) {
+            Ok(source) => Self::parse_config(path, &source)?,
+            Err(source) if source.kind() == std::io::ErrorKind::NotFound => Self::default(),
             Err(source) => {
                 return Err(ConfigError::Read {
                     path: path.to_owned(),
@@ -920,7 +935,7 @@ impl Config {
                 });
             }
         };
-        let config = Self::parse_config(path, &source)?;
+        config.load_or_migrate_phrase_bin(path);
         config.activate_loaded();
         Ok(config)
     }
@@ -966,10 +981,11 @@ impl Config {
             set_document_value(&mut document, section, key, value);
         }
         let revised = document.to_string();
-        let config = Self::parse_config(path, &revised)?;
+        let mut config = Self::parse_config(path, &revised)?;
         if !exists || revised != source {
             write_file(path, &revised)?;
         }
+        config.load_or_migrate_phrase_bin(path);
         config.activate_loaded();
         Ok(config)
     }

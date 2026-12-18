@@ -63,6 +63,9 @@ impl Engine {
 
     /// 一个带多个可选值的标点键进入既有候选选择界面。
     pub fn begin_rime_choices(&mut self, key: char, full: bool, english: bool) -> bool {
+        if english && !full {
+            return false;
+        }
         let full = full && !self.half_width_symbols.contains(&key);
         if !self.composition.is_empty()
             || !matches!(
@@ -108,6 +111,9 @@ impl Engine {
         english: bool,
         can_pair: bool,
     ) -> Option<PairEdit> {
+        if english && !full {
+            return None;
+        }
         let full = full && !self.half_width_symbols.contains(&c);
         if c == '.' && self.punctuation.after_ascii_digit() {
             return None;
@@ -169,5 +175,26 @@ impl Engine {
     /// 对不上就照常退格。
     pub fn pair_backspace(&mut self) -> Option<(char, char)> {
         self.punctuation.pairs().backspace()
+    }
+}
+
+#[cfg(test)]
+mod wh3_english_punctuation_tests {
+    use crate::{Engine, PairEdit};
+    use yima_dictionary::Dictionary;
+
+    #[test]
+    fn english_half_width_skips_rime_half_shape_punctuation() {
+        let mut engine = Engine::new(Dictionary::default());
+        engine.set_rime_punctuation("half_shape:\n  ',': { commit: '，' }\n  '/': [ '、', '／' ]\n");
+        assert_eq!(
+            engine.rime_punctuation(',', false, false, false),
+            Some(PairEdit::Insert {
+                text: "，".to_owned(),
+                back: 0
+            })
+        );
+        assert_eq!(engine.rime_punctuation(',', false, true, false), None);
+        assert!(!engine.begin_rime_choices('/', false, true));
     }
 }

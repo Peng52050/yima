@@ -17,6 +17,65 @@ use super::surface_files::{SURFACE_FILES, THEME_FILE};
 /// 外观的写法，不能当主题 id（旧配置里 `theme` 写的是它们）。
 const RESERVED_IDS: [&str; 3] = ["system", "light", "dark"];
 
+/// 轻量主题索引项（只读主题 ID/名称与明暗元数据，不预先加载各视图层的 SVG 资源）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThemeMeta {
+    pub id: String,
+    pub name: String,
+    pub locked_dark: Option<bool>,
+    pub is_user: bool,
+}
+
+/// 轻量主题元数据清单：避免启动设置时一次性长期驻留 148+ 套外部皮肤的完整像素/矢量资产。
+#[derive(Debug, Clone, Default)]
+pub struct ThemeIndex {
+    entries: Vec<ThemeMeta>,
+}
+
+impl ThemeIndex {
+    pub fn load(dir: Option<&Path>) -> Self {
+        let mut entries: Vec<ThemeMeta> = Theme::builtins()
+            .iter()
+            .map(|t| ThemeMeta {
+                id: t.id().to_owned(),
+                name: t.name().to_owned(),
+                locked_dark: t.locked_dark(),
+                is_user: false,
+            })
+            .collect();
+        if let Some(dir) = dir {
+            let mut user_entries = Vec::new();
+            for (name, path) in theme_dirs(dir) {
+                let theme = if path.join(THEME_FILE).is_file() {
+                    Theme::from_dir(&path, false)
+                } else if path.join(SKIN_FILE).is_file() {
+                    Theme::from_skin_toml_dir(&path, &name, false)
+                } else {
+                    continue;
+                };
+                if let Ok(t) = theme
+                    && t.id() == name
+                    && ThemeLibrary::validate_user_id(t.id()).is_ok()
+                {
+                    user_entries.push(ThemeMeta {
+                        id: t.id().to_owned(),
+                        name: t.name().to_owned(),
+                        locked_dark: t.locked_dark(),
+                        is_user: true,
+                    });
+                }
+            }
+            user_entries.sort_by(|a, b| natural_cmp(&a.name, &b.name).then_with(|| a.id.cmp(&b.id)));
+            entries.extend(user_entries);
+        }
+        Self { entries }
+    }
+
+    pub fn entries(&self) -> &[ThemeMeta] {
+        &self.entries
+    }
+}
+
 pub struct ThemeLibrary {
     /// 内置主题在前、用户主题按 id 排在后，都是浅色那一份。
     themes: Vec<Theme>,

@@ -16,24 +16,35 @@ impl Engine {
         self.invalidate_choice_snapshot();
     }
 
-    /// 加载或替换当前方案的简码表。
+    /// 加载或替换全局通用简码表（`user/schemes/public/`，优先级高于或等于方案简码）。
+    pub fn set_global_shortcodes(&mut self, table: super::ShortcodeTable) {
+        self.global_shortcodes = table;
+        self.invalidate_choice_snapshot();
+    }
+
+    /// 加载或替换当前方案的简码表（`user/schemes/<id>/build/`）。
     pub fn set_shortcodes(&mut self, table: super::ShortcodeTable) {
         self.shortcodes = table;
         self.invalidate_choice_snapshot();
     }
 
-    /// 将当前方案的精确简码合入候选，启用置顶时保留导入顺序。
+    /// 将五级第一/二梯队（全局简码 ≥ 方案简码）合入候选并按层级去重留最高级。
     pub(super) fn insert_shortcodes(&self, items: &mut Vec<Candidate>) {
         if self.english_mode || self.aux_filter().is_some() {
             return;
         }
         let scope = self.composition.scope();
-        let hits = self.shortcodes.lookup(scope);
-        if hits.is_empty() {
+        let global_hits = self.global_shortcodes.lookup(scope);
+        let scheme_hits = self.shortcodes.lookup(scope);
+        if global_hits.is_empty() && scheme_hits.is_empty() {
             return;
         }
-        let mut pinned = Vec::with_capacity(hits.len());
-        for word in hits {
+        let mut pinned = Vec::with_capacity(global_hits.len() + scheme_hits.len());
+        let mut seen_texts = std::collections::HashSet::new();
+        for word in global_hits.iter().chain(scheme_hits.iter()) {
+            if !seen_texts.insert(word.as_str()) {
+                continue;
+            }
             if self
                 .blocked
                 .iter()

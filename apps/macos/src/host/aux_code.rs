@@ -31,5 +31,6 @@ fn aux_sources() -> AuxCodeSources {
         user_codes: paths::codes_dir(),
         bundled_schemes: paths::bundled_schemes_dir(),
         user_dir: paths::custom_dir(),
+        schemes_dir: None,
     }
 }

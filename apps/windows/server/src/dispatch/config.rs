@@ -209,8 +209,11 @@ pub struct RouterConfig {
     /// 辅码触发键（`[general] aux_code_key`，缺省 `;`）；非法值退回缺省。
     pub aux_code_key: char,
 
-    /// 造词引导键（`[general] word_making_key`，缺省 ``"`"``，空串关闭）。
+    /// 造词引导键首字符（兼容 TSF 隐私放行检查，缺省 ``'`'``）。
     pub word_making_key: Option<char>,
+
+    /// 造词引导前缀（`[general] word_making_key`，缺省 ``"``"``，支持 1–2 位 ASCII 标点，空串关闭）。
+    pub word_making_prefix: Option<String>,
 
     /// 候选上是否显示辅码（`[general] aux_code_show`）。随帧下发给候选窗。
     pub aux_code_show: bool,
@@ -442,7 +445,12 @@ impl From<&Config> for RouterConfig {
             aux_code_key: config.general.aux_code_key(),
             word_making_key: config
                 .general
-                .word_making_key()
+                .word_making_prefix()
+                .filter(|_| allowed(KeyBinding::WordMakingKey))
+                .and_then(|pfx| pfx.chars().next()),
+            word_making_prefix: config
+                .general
+                .word_making_prefix()
                 .filter(|_| allowed(KeyBinding::WordMakingKey)),
             aux_code_show: config.general.aux_code_show,
             translation_pos: config.general.translation_pos,
@@ -493,6 +501,7 @@ mod tests {
     fn word_guide_and_shift_space_default_to_distinct_bindings() {
         let config = Config::default();
         let router = RouterConfig::from(&config);
+        assert_eq!(router.word_making_prefix.as_deref(), Some("``"));
         assert_eq!(router.word_making_key, Some('`'));
         assert_eq!(
             router.commit_make_word,
@@ -502,6 +511,7 @@ mod tests {
         let mut conflict = config;
         conflict.general.word_making_key = conflict.general.symbol_guide_key.clone();
         assert_eq!(RouterConfig::from(&conflict).word_making_key, None);
+        assert_eq!(RouterConfig::from(&conflict).word_making_prefix, None);
         conflict.shortcut.commit_candidate = yima_platform::CommitKey::Space { shift: true };
         assert_eq!(RouterConfig::from(&conflict).commit_make_word, None);
     }

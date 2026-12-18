@@ -350,20 +350,21 @@ punctuator:
             })
         );
         assert_eq!(engine.pair_backspace(), Some(('〖', '〗')));
+        assert_eq!(engine.rime_punctuation('"', false, true, true), None);
         assert_eq!(
-            engine.rime_punctuation('"', false, true, true),
+            engine.rime_punctuation('"', false, false, true),
             Some(PairEdit::Insert {
                 text: "«»".into(),
                 back: 1
             })
         );
         assert_eq!(
-            engine.rime_punctuation('"', false, true, true),
+            engine.rime_punctuation('"', false, false, true),
             Some(PairEdit::Skip { closer: '»' })
         );
-        engine.set_pair_punctuation(true, false);
+        engine.set_pair_punctuation(false, false);
         assert_eq!(
-            engine.rime_punctuation('"', false, true, true),
+            engine.rime_punctuation('"', false, false, true),
             Some(PairEdit::Insert {
                 text: "«".into(),
                 back: 0

@@ -21,14 +21,33 @@ pub const KIND: &str = "aux";
 /// 全部辅码方案：随包的在前，用户的在后，各自按 id 排；同 id 时用户的占随包那个位置。
 /// 若存在 `user/schemes/schemes.toml`，按清单映射路径并覆盖中文显示名、显隐与排序。
 pub fn list(user_dir: Option<&Path>, bundled: Option<&Path>) -> Vec<AuxSchemeEntry> {
+    list_in(user_dir, None, bundled)
+}
+
+/// 支持自定义 `schemes_dir_override`（留空沿用 `user_dir/schemes`）。
+pub fn list_in(
+    user_dir: Option<&Path>,
+    schemes_dir_override: Option<&Path>,
+    bundled: Option<&Path>,
+) -> Vec<AuxSchemeEntry> {
     let mut entries = bundled.map_or_else(Vec::new, |dir| scan(dir, true));
     if let Some(user_dir) = user_dir {
-        let schemes_dir = user_dir.join(DIR);
-        let manifest = crate::scheme_manifest::SchemeManifest::load(&schemes_dir);
-        for entry in scan(&schemes_dir, false) {
-            match entries.iter_mut().find(|bundled| bundled.id == entry.id) {
-                Some(slot) => *slot = entry,
-                None => entries.push(entry),
+        let local_schemes_dir = user_dir.join(DIR);
+        let schemes_dir = schemes_dir_override
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| local_schemes_dir.clone());
+        let local_opt = Some(local_schemes_dir.as_path());
+        let manifest = crate::scheme_manifest::SchemeManifest::load_with_local_overrides(
+            &schemes_dir,
+            local_opt,
+        );
+        for (id, content_dir) in crate::code_schemes::collect_candidate_dirs(&schemes_dir, local_opt)
+        {
+            if let Some(entry) = read_named(&id, &content_dir, false) {
+                match entries.iter_mut().find(|bundled| bundled.id == entry.id) {
+                    Some(slot) => *slot = entry,
+                    None => entries.push(entry),
+                }
             }
         }
         // 清单中通过 `path` 映射到不同目录名的条目（如 id = "my_aux", path = "pinyin_simp"）
@@ -123,65 +142,74 @@ fn read_msime_plugin(dir: &Path, id: &str, bundled: bool) -> Option<AuxSchemeEnt
     })
 }
 
-/// 读一个方案目录；不是辅码方案时静默跳过，是但写错了记日志跳过。
-/// 除标准 `scheme.toml`（`type = "aux"`）外，也直接识别无 `scheme.toml` 的 Rime 直接辅码目录（如 `user/schemes/pinyin_simp/pinyin_simp.dict.yaml`）。
 fn read(dir: &Path, bundled: bool) -> Option<AuxSchemeEntry> {
     let id = dir.file_name()?.to_str()?.to_owned();
+    let content_dir = crate::code_schemes::unwrap_single_scheme_dir(dir);
+    read_named(&id, &content_dir, bundled)
+}
+
+fn read_named(id: &str, dir: &Path, bundled: bool) -> Option<AuxSchemeEntry> {
+    if !is_valid_id(id) {
+        return None;
+    }
     let path = dir.join(DESCRIPTOR);
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        if !is_valid_id(&id) {
-            return None;
+    let mut custom_name: Option<String> = None;
+    if let Ok(text) = std::fs::read_to_string(&path)
+        && let Ok(descriptor) = toml::from_str::<Descriptor>(&text)
+    {
+        match descriptor.kind.trim() {
+            crate::code_schemes::KIND | crate::shuangpin_schemes::KIND => return None,
+            KIND => {
+                let table = dir.join(&descriptor.table);
+                if table.is_file() {
+                    let words = match word_rules(&descriptor) {
+                        Ok(words) => words,
+                        Err(error) => {
+                            tracing::warn!(file = %path.display(), %error, "辅码方案的词码规则写得不对，跳过");
+                            return None;
+                        }
+                    };
+                    let trimmed = descriptor.name.trim();
+                    let label = if !trimmed.is_empty()
+                        && trimmed != crate::code_schemes::TEMPLATE_PLACEHOLDER_NAME
+                    {
+                        trimmed.to_owned()
+                    } else {
+                        id.to_owned()
+                    };
+                    return Some(AuxSchemeEntry {
+                        id: id.to_owned(),
+                        label,
+                        meta: descriptor.meta,
+                        table,
+                        words,
+                        bundled,
+                    });
+                }
+            }
+            "" => {}
+            _ => return None,
         }
-        // 兼容水杉社区插件 `plugin.toml`（`kind = "helpcode"`）
-        if let Some(entry) = read_msime_plugin(dir, &id, bundled) {
-            return Some(entry);
+        let trimmed = descriptor.name.trim();
+        if !trimmed.is_empty() && trimmed != crate::code_schemes::TEMPLATE_PLACEHOLDER_NAME {
+            custom_name = Some(trimmed.to_owned());
         }
-        // shortcut: direct Rime dict folder uses standard word rules (AaBa / AaBaCa / AaBaCaZa);
-        // 解耦目录名与内部词库文件名：目录改名为中文（如 `简体四角辅码`）后仍可自动找到 `dicts/*/zi.dict.yaml` 或 `*.dict.yaml`。
-        let table = find_rime_table(dir, &id)?;
-        let label = extract_rime_display_name(dir, &table, &id);
-        let words =
-            AuxWordRules::parse([(2, "AaBa"), (3, "AaBaCa"), (4, "AaBaCaZa")]).unwrap_or_default();
-        return Some(AuxSchemeEntry {
-            label,
-            id,
-            meta: Default::default(),
-            table,
-            words,
-            bundled,
-        });
-    };
-    let Ok(descriptor) = toml::from_str::<Descriptor>(&text) else {
-        // 别的方案的 scheme.toml 也会走到这里，解析不了的交给形码那边报
-        return None;
-    };
-    if descriptor.kind != KIND {
-        return None;
     }
-    if !is_valid_id(&id) {
-        tracing::warn!(dir = %dir.display(), "辅码方案的目录名不能当 id，跳过");
-        return None;
-    }
-    let table = dir.join(&descriptor.table);
-    if !table.is_file() {
-        tracing::warn!(file = %table.display(), "辅码方案的码表不在，跳过");
-        return None;
-    }
-    let words = match word_rules(&descriptor) {
-        Ok(words) => words,
-        Err(error) => {
-            tracing::warn!(file = %path.display(), %error, "辅码方案的词码规则写得不对，跳过");
-            return None;
+    if let Some(mut entry) = read_msime_plugin(dir, id, bundled) {
+        if let Some(name) = custom_name {
+            entry.label = name;
         }
-    };
-    let label = match descriptor.name.trim() {
-        "" => id.clone(),
-        name => name.to_owned(),
-    };
+        return Some(entry);
+    }
+    // Rime 方案自动识别（即便目录内已放有 type = "" 的 scheme.toml 模板，也不阻断扫描）
+    let table = find_rime_table(dir, id)?;
+    let label = custom_name.unwrap_or_else(|| extract_rime_display_name(dir, &table, id));
+    let words =
+        AuxWordRules::parse([(2, "AaBa"), (3, "AaBaCa"), (4, "AaBaCaZa")]).unwrap_or_default();
     Some(AuxSchemeEntry {
-        id,
         label,
-        meta: descriptor.meta,
+        id: id.to_owned(),
+        meta: Default::default(),
         table,
         words,
         bundled,
@@ -203,23 +231,39 @@ fn word_rules(descriptor: &Descriptor) -> Result<AuxWordRules, String> {
     AuxWordRules::parse(rules).map_err(|error| error.to_string())
 }
 
-/// 解耦目录名与内部词库文件名：优先 `dicts/<id>/zi.dict.yaml`，其次任意 `dicts/*/zi.dict.yaml`，再回退 `*.dict.yaml` / `*.qj`。
+/// 解耦目录名与内部词库文件名：
+/// 1) `*.schema.yaml` 的 `translator/dictionary:`；2) `dicts/<id>/zi.dict.yaml`、`dicts/*/zi.dict.yaml`、`cn_dicts/`；
+/// 3) `<id>.dict.yaml` / `*.dict.yaml` / `*.qj` / `*.ym` / 一级子目录 `*.dict.yaml`。
 fn find_rime_table(dir: &Path, id: &str) -> Option<std::path::PathBuf> {
+    if let Some(root_dict) = crate::scheme_dict_cache::rime_tree::find_root_dict_from_schema(dir) {
+        return Some(root_dict);
+    }
     let exact_zi = dir.join("dicts").join(id).join("zi.dict.yaml");
     if exact_zi.is_file() {
         return Some(exact_zi);
     }
-    if let Ok(entries) = std::fs::read_dir(dir.join("dicts")) {
-        let mut sub_dirs: Vec<std::path::PathBuf> = entries
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| p.is_dir())
-            .collect();
-        sub_dirs.sort();
-        for sub in sub_dirs {
-            let zi = sub.join("zi.dict.yaml");
-            if zi.is_file() {
-                return Some(zi);
+    for container in ["dicts", "cn_dicts"] {
+        let base = dir.join(container);
+        let zi = base.join("zi.dict.yaml");
+        if zi.is_file() {
+            return Some(zi);
+        }
+        if let Ok(entries) = std::fs::read_dir(&base) {
+            let mut children: Vec<std::path::PathBuf> =
+                entries.filter_map(Result::ok).map(|e| e.path()).collect();
+            children.sort();
+            for p in &children {
+                if p.is_dir() && p.join("zi.dict.yaml").is_file() {
+                    return Some(p.join("zi.dict.yaml"));
+                }
+            }
+            if let Some(p) = children.into_iter().find(|p| {
+                p.is_file()
+                    && p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.ends_with(".dict.yaml"))
+            }) {
+                return Some(p);
             }
         }
     }

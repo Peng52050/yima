@@ -7,7 +7,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::TextServices::{ITfComposition, ITfContext};
 use windows::core::Interface;
 
-use yima_ipc::protocol::{Frame, ScreenRect};
+use yima_ipc::protocol::{Frame, InputPrivacy, ScreenRect};
 
 use crate::com::candidate_list::CandidateList;
 use crate::com::candidates::{CandidateWindow, Style};
@@ -81,9 +81,8 @@ pub(crate) struct Shared {
     /// 引导键首击只验证了输入范围；实际组字后仍走正常的上下文判断。
     word_guide_scope_verified: Cell<bool>,
 
-    /// 当前上下文声明了私密 / 密码 / PIN（`IS_PRIVATE`、`IS_PASSWORD` 等）：即使开了 debug 日志也不记输入事件。
-    /// 同一上下文里保留到换输入框或失焦，确保连续输入下一段时的首键同样静音。
-    private: Cell<bool>,
+    /// 当前上下文三级隐私级别（未确认前默认 `Incognito`，明确密码框/禁用键盘升至 `Password`）。
+    privacy: Cell<InputPrivacy>,
 
     /// 焦点或上下文每变一次递增，防止异步回调把旧输入范围应用到新焦点。
     focus_epoch: Cell<u64>,
@@ -160,7 +159,7 @@ impl Shared {
             session_anchor: Cell::new(None),
             context_reported: Cell::new(false),
             word_guide_scope_verified: Cell::new(false),
-            private: Cell::new(true),
+            privacy: Cell::new(InputPrivacy::Incognito),
             focus_epoch: Cell::new(0),
             text_box: Cell::new(false),
             syllable_jump_mask: Cell::new(0),
@@ -200,7 +199,7 @@ impl Shared {
 
     fn invalidate_privacy(&self) {
         self.focus_epoch.set(self.focus_epoch.get().wrapping_add(1));
-        self.private.set(true);
+        self.privacy.set(InputPrivacy::Incognito);
         self.context_reported.set(false);
         self.word_guide_scope_verified.set(false);
     }
@@ -244,14 +243,26 @@ impl Shared {
     }
 
     pub(crate) fn is_private(&self) -> bool {
-        self.private.get()
+        self.privacy.get().mutes_background()
+    }
+
+    pub(crate) fn privacy(&self) -> InputPrivacy {
+        self.privacy.get()
+    }
+
+    pub(crate) fn set_privacy(&self, value: InputPrivacy) {
+        self.privacy.set(value);
+        if value == InputPrivacy::Password {
+            self.word_guide_scope_verified.set(false);
+        }
     }
 
     pub(crate) fn set_private(&self, value: bool) {
-        self.private.set(value);
-        if value {
-            self.word_guide_scope_verified.set(false);
-        }
+        self.set_privacy(if value {
+            InputPrivacy::Password
+        } else {
+            InputPrivacy::Standard
+        });
     }
 
     pub(crate) fn take_server_stale(&self) -> bool {
@@ -320,9 +331,9 @@ impl Shared {
         self.word_guide_scope_verified.get()
     }
 
-    pub(crate) fn mark_word_guide_scope_verified(&self) {
+    pub(crate) fn mark_word_guide_scope_verified(&self, level: InputPrivacy) {
         self.word_guide_scope_verified.set(true);
-        self.set_private(false);
+        self.set_privacy(level);
     }
 
     pub(crate) fn context_reported(&self) -> bool {

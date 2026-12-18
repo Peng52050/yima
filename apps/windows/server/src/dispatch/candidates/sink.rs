@@ -81,6 +81,9 @@ pub trait CandidateSink: Send {
     /// 收起还弹着的右键菜单（敲了键、候选窗收起）。
     fn close_menu(&self) {}
 
+    /// 超过 120s 无输入时通知 UI 线程清理整形/字形缓存并交由 OS 回收工作集。
+    fn trim_idle(&self) {}
+
     /// 候选窗口当前是不是在光标上方倒着排（1 号在最底，9 号在最顶）。
     fn reversed(&self) -> bool {
         false

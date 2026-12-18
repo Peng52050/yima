@@ -1,6 +1,6 @@
 //! 辅码码表从哪几处找：老位置 `codes/` 与方案目录 `schemes/`。启动与热加载用同一份，免得两边找的地方不一样。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -25,6 +25,9 @@ pub struct AuxCodeSources {
 
     /// 用户数据根目录，方案在它的 `schemes/` 下。
     pub user_dir: Option<PathBuf>,
+
+    /// 可选自定义方案目录覆写（非空时覆盖 `user_dir/schemes`，而 `build/` 仍写入 `user_dir/schemes/<id>/build/`）。
+    pub schemes_dir: Option<PathBuf>,
 }
 
 impl AuxCodeSources {
@@ -39,7 +42,11 @@ impl AuxCodeSources {
                 options.push((stem, AuxSource::File(path)));
             }
         }
-        for scheme in aux_schemes::list(self.user_dir.as_deref(), self.bundled_schemes.as_deref()) {
+        for scheme in aux_schemes::list_in(
+            self.user_dir.as_deref(),
+            self.schemes_dir.as_deref(),
+            self.bundled_schemes.as_deref(),
+        ) {
             options.push((scheme.id.clone(), AuxSource::Scheme(scheme)));
         }
         let mut seen = Vec::new();
@@ -78,8 +85,11 @@ impl AuxCodeSources {
                 AuxCodeTable::open(path).map(|table| table.with_word_rules(stroke_word_rules()))
             }
             AuxSource::File(path) => AuxCodeTable::open(path),
-            AuxSource::Scheme(scheme) => load_scheme_table_mode(scheme, strict)
-                .map(|table| table.with_word_rules(scheme.words.clone())),
+            AuxSource::Scheme(scheme) => {
+                let local_schemes = self.user_dir.as_deref().map(|u| u.join(DIR));
+                load_scheme_table_mode(scheme, local_schemes.as_deref(), strict)
+                    .map(|table| table.with_word_rules(scheme.words.clone()))
+            }
         };
         match loaded {
             Ok(table) if strict && table.is_empty() => Vec::new(),
@@ -165,6 +175,7 @@ impl AuxCodeSources {
 /// 用户方案的单字辅码索引独立于拼音词库与槽位。模式开关不更改缓存键。
 fn load_scheme_table_mode(
     scheme: &aux_schemes::AuxSchemeEntry,
+    local_schemes_root: Option<&Path>,
     strict: bool,
 ) -> Result<AuxCodeTable, yima_dictionary::DictionaryError> {
     if scheme.bundled
@@ -179,14 +190,28 @@ fn load_scheme_table_mode(
     let Some(scheme_dir) = scheme_root_dir(&scheme.table, &scheme.id) else {
         return AuxCodeTable::from_path(&scheme.table);
     };
-    let cache = ManagedCache::new(scheme_dir, &scheme.table, "aux", &scheme.label);
+    let build = match local_schemes_root {
+        Some(local_schemes)
+            if !crate::user_dirs::UserDirs::same_path(scheme_dir, &local_schemes.join(&scheme.id))
+                && !crate::user_dirs::UserDirs::new(
+                    local_schemes.parent().unwrap_or(local_schemes).to_path_buf(),
+                    local_schemes.to_path_buf(),
+                )
+                .is_external_scheme_dir(scheme_dir) =>
+        {
+            scheme_dir.join("build")
+        }
+        Some(local_schemes) => local_schemes.join(&scheme.id).join("build"),
+        None => scheme_dir.join("build"),
+    };
+    let cache =
+        ManagedCache::with_build_dir(build.clone(), scheme_dir, &scheme.table, "aux", &scheme.label);
     let compiled = (|| {
         let content = character_index_fingerprint(scheme, scheme_dir)?;
         // 只迁移与当前源指纹完全一致、由旧版创建的索引；不扫旧目录里的任意词库。
-        let build = scheme_dir.join("build");
         let legacy_dir = build.join("aux");
         let legacy = legacy_dir.join(format!("han-v1-{content:016x}.qj"));
-        let owned_build = [scheme_dir, build.as_path(), legacy_dir.as_path()]
+        let owned_build = [build.as_path(), legacy_dir.as_path()]
             .into_iter()
             .all(ordinary_cache_dir);
         let validate = |path: &std::path::Path| open_character_index(path).map(drop);
@@ -428,6 +453,7 @@ mod tests {
             user_codes: None,
             bundled_schemes: None,
             user_dir: Some(root.clone()),
+            schemes_dir: None,
         };
         let cfg = AuxCodeConfig {
             enabled: true,

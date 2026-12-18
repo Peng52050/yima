@@ -27,6 +27,12 @@ impl GlyphCache {
         }
     }
 
+    pub(super) fn clear(&mut self) {
+        self.swash = SwashCache::new();
+        self.images = Budget::new(IMAGE_ENTRIES, IMAGE_BYTES);
+        self.outlines = Budget::new(OUTLINE_ENTRIES, OUTLINE_BYTES);
+    }
+
     pub(super) fn get_image(
         &mut self,
         fonts: &mut FontSystem,

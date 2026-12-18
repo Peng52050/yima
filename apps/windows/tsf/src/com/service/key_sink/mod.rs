@@ -714,20 +714,26 @@ impl TextService_Impl {
                 && is_word_guide_key(&event, input.word_making_key)
             {
                 let epoch = self.shared.focus_epoch();
-                if crate::com::edit::verify_word_guide_scope(context, self.client_id.get())
+                if let Some(level) =
+                    crate::com::edit::verify_word_guide_scope(context, self.client_id.get())
                     && self.shared.privacy_context_current(context, epoch)
                 {
-                    self.shared.mark_word_guide_scope_verified();
+                    self.shared.mark_word_guide_scope_verified(level);
                 }
             }
             if !self.shared.word_guide_scope_verified() {
-                self.shared.set_private(true);
+                let fallback = if crate::com::edit::focus_window_is_password() {
+                    yima_ipc::protocol::InputPrivacy::Password
+                } else {
+                    yima_ipc::protocol::InputPrivacy::Incognito
+                };
+                self.shared.set_privacy(fallback);
             }
         }
         let mut guard = self.engine.borrow_mut();
         let client = guard.as_mut()?;
         // 组句被应用终止过：先让 Server 清掉残留的拼音（文本已在文档里，交出的丢弃）。
-        let response = client.set_private(self.shared.is_private()).and_then(|_| {
+        let response = client.set_privacy(self.shared.privacy()).and_then(|_| {
             if self.shared.take_server_stale() {
                 client.commit()?;
             }

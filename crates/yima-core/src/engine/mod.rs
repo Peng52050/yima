@@ -34,6 +34,7 @@ mod panel;
 mod phrase_aux;
 pub(crate) mod prediction;
 mod privacy;
+pub use privacy::InputPrivacy;
 mod query;
 mod raw;
 mod reading;
@@ -52,8 +53,9 @@ pub use slash_symbols::SYMBOLS_BIN_FILE;
 pub use symbol_files::{
     PreparedSymbolGuide, SEMICOLON_PHRASE_FILE, SYMBOLS_SHARED_DIR, SemicolonSplitPreview,
     SemicolonStatus, SharedPunctuationWatcher, SharedSymbolRecompiler, SymbolFileIssue,
-    SymbolFileIssueKind, SymbolFileSnapshot, SymbolGuideStatus, clear_semicolon_phrases,
-    compile_symbols_to_bin, import_scheme_symbols, import_semicolon_phrases, import_shared_symbols,
+    SymbolFileIssueKind, SymbolFileSnapshot, SymbolGuideStatus, USE_SYMBOLS_BIN_FILE,
+    clear_semicolon_phrases, compile_symbols_to_bin, import_scheme_symbols,
+    import_semicolon_phrases, import_shared_symbols, migrate_legacy_scheme_files,
     restore_semicolon_phrases, restore_symbols_backup, scheme_symbol_directory,
     semicolon_file_snapshot, semicolon_status, split_semicolon_and_shortcodes, symbol_file_issues,
     symbol_file_snapshot, symbol_files_for_scheme, symbol_guide_status, symbol_shortcut_conflicts,
@@ -309,8 +311,11 @@ pub struct Engine {
     /// 输入日志的落盘方；缺省不记，私密输入期间一律不记（[`input_log::MutedLogger`]）。
     logger: input_log::MutedLogger,
 
-    /// 私密输入中（见 [`Self::set_private`]）：不学、不记、不发云端。
+    /// 私密分级与后台静音标志（`private = privacy != Standard`）。
+    privacy: InputPrivacy,
     private: bool,
+    /// `/` 引导是否附加默认动态时间与日期候选（导入自定义条目始终优先于默认）。
+    slash_dynamic_time: bool,
 
     /// 输入日志条目的序号。
     log_sequence: u64,
@@ -587,7 +592,8 @@ pub struct Engine {
     /// 自造词与个人词库词条是否优先排在系统词前面。
     user_word_priority_top: bool,
 
-    /// 通用简码表（最高优先级，精确命中强制置顶）。
+    /// 全局简码与方案简码（Tier 1 `public/` ≥ Tier 2 `<id>/build/`，精确命中强制置顶）。
+    global_shortcodes: ShortcodeTable,
     shortcodes: ShortcodeTable,
     shortcode_priority: bool,
 
@@ -666,7 +672,7 @@ const INLINE_SHORTCUTS: usize = 3;
 const AUTO_WORD_THRESHOLD_SAME_BUFFER: u32 = 1;
 
 /// 分两段打的（`qing` 选 青、再打 `jian` 选 简）信号弱一些，要三次，免得 了我 这类虚词接续也成词。
-const AUTO_WORD_THRESHOLD: u32 = 3;
+const AUTO_WORD_THRESHOLD: u32 = 2;
 
 /// 退格撤销最多回看几次上屏：删掉「沃德 书」两个词再重打时，要能找到两个词之前的那一次。
 const RECENT_COMMITS: usize = 4;
@@ -810,7 +816,9 @@ impl Engine {
             recent_commits: Vec::new(),
             recent_picks: choice::RecentPicks::default(),
             logger: input_log::MutedLogger::new(Box::new(NoInputLogger)),
+            privacy: InputPrivacy::Standard,
             private: false,
+            slash_dynamic_time: true,
             log_sequence: 0,
             last_rescored: std::cell::Cell::new(false),
             last_choice: std::cell::Cell::new(None),
@@ -902,6 +910,7 @@ impl Engine {
             auto_word_mode: AutoWordMode::Auto,
             user_word_code_rule: UserWordCodeRule::PerChar,
             user_word_priority_top: false,
+            global_shortcodes: ShortcodeTable::default(),
             shortcodes: ShortcodeTable::default(),
             shortcode_priority: true,
             user_words_yaml_dir: None,

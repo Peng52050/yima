@@ -48,7 +48,7 @@ use self::reload::ConfigReload;
 pub use self::reload::{DataDirs, attach_cloud};
 pub use self::rescore::{ModelDirs, find_model};
 use self::rescore::{ModelLoader, RescoreState};
-pub use self::schemes::find_bundled_schemes;
+pub use self::schemes::{find_bundled_reverse, find_bundled_schemes};
 use self::session::SessionInfo;
 pub use self::status::{IndicatorMenu, NoopStatusSink, StatusEvent, StatusSink, StatusView};
 use self::translate::Translation;
@@ -120,6 +120,10 @@ pub struct Router {
     /// 最早允许触发学习数据延后落盘的时间（由消息收口或会话关闭排程，仅在空闲 `tick` 执行）。
     pending_learning_flush: Option<Instant>,
 
+    /// 最近一次活跃输入/焦点交互时刻，用于 120s 空闲后执行工作集与字形缓存裁剪。
+    last_activity: Instant,
+    idle_trimmed: bool,
+
     /// 配置热加载状态；`None` 表示不热加载。
     reload: Option<ConfigReload>,
 
@@ -178,6 +182,12 @@ pub struct Router {
 
     /// 随包的方案目录（启动时找好的，见 [`schemes::find_bundled_schemes`]）；没有为 `None`。
     bundled_schemes: Option<PathBuf>,
+
+    /// 随包内置反查词典目录（`data/reverse/`）；没有为 `None`。
+    bundled_reverse: Option<PathBuf>,
+
+    /// 2 字符造词引导键的第一击缓冲（例如 ``"``"`` 的第一下 ``'`'``）。
+    pending_word_making: Option<char>,
 
     /// 装着的形码方案（名字给状态条与主题显示），配置没动它时不重读码表。
     scheme_slot: SchemeSlot,
@@ -262,6 +272,8 @@ impl Router {
             trace: None,
             model_dirs: ModelDirs::default(),
             bundled_schemes: None,
+            bundled_reverse: None,
+            pending_word_making: None,
             scheme_slot: SchemeSlot::default(),
             model_loader: None,
             applied_model: LocalModelConfig::default(),
@@ -271,6 +283,8 @@ impl Router {
             key_hint: KeyHintState::default(),
             last_committed: None,
             reverse_cache: HashMap::new(),
+            last_activity: Instant::now(),
+            idle_trimmed: false,
         }
     }
 

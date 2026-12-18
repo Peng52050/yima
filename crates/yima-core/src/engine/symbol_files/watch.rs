@@ -7,7 +7,8 @@ use sha2::{Digest, Sha256};
 
 use super::{
     SYMBOLS_LOCK, SYMBOLS_SHARED_DIR, SymbolGuide, YAML_FILE, check_size, check_symbol_dir,
-    check_type, lock_shared_symbols, paths, read_optional, scheme_symbol_directory, write_atomic,
+    check_type, lock_shared_symbols, paths, read_optional, scheme_legacy_symbol_directory,
+    scheme_symbol_directory, write_atomic,
 };
 
 const MAX_ATTEMPTS: u8 = 3;
@@ -32,6 +33,12 @@ impl SharedSymbolRecompiler {
         let Ok(dir) = scheme_symbol_directory(schemes, id) else {
             return Ok(false);
         };
+        if !dir.join(YAML_FILE).is_file()
+            && let Some(legacy) = scheme_legacy_symbol_directory(schemes, id)
+            && legacy.join(YAML_FILE).is_file()
+        {
+            return self.refresh_directory(&legacy);
+        }
         self.refresh_directory(&dir)
     }
 
@@ -147,7 +154,11 @@ fn validate_guide_lines(text: &str) -> io::Result<()> {
         }
         let indent = raw.len() - raw.trim_start().len();
         if pending_bracket {
-            if line.contains(']') {
+            if super::super::slash_symbols::find_closing_bracket(
+                crate::punctuation::strip_comment(line),
+            )
+            .is_some()
+            {
                 pending_bracket = false;
             }
             continue;
@@ -180,7 +191,9 @@ fn validate_guide_lines(text: &str) -> io::Result<()> {
             pending_list_indent = Some(indent);
             continue;
         }
-        if value.starts_with('[') && !value.ends_with(']') {
+        if value.starts_with('[')
+            && super::super::slash_symbols::find_closing_bracket(&value[1..]).is_none()
+        {
             if !balanced_literal(key) {
                 return Err(invalid_source());
             }

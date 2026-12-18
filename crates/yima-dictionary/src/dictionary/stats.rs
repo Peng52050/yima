@@ -25,7 +25,7 @@ impl Stats {
     ///
     /// 条目按文本排序后写，同样的词库编出同样的字节。
     pub(super) fn encode(total_frequency: u64, readings: &Readings) -> Vec<u8> {
-        let mut entries: Vec<(&str, u32)> = readings.entries().collect();
+        let mut entries = readings.entries();
         entries.sort_unstable();
         let mut bytes = Vec::with_capacity(12 + entries.len() * 16);
         bytes.extend_from_slice(&total_frequency.to_le_bytes());
@@ -49,19 +49,19 @@ impl Stats {
                 "stats section claims too many rows",
             ));
         }
-        let mut totals = std::collections::HashMap::with_capacity(count);
+        let mut totals = Vec::with_capacity(count);
         for _ in 0..count {
             let len = cursor.u16()? as usize;
             let text = cursor.text(len)?;
             let total = cursor.u32()?;
-            totals.insert(text.into(), total);
+            totals.push((text.into(), total));
         }
         if cursor.position != bytes.len() {
             return Err(DictionaryError::Corrupt("stats section has trailing bytes"));
         }
         Ok(Self {
             total_frequency,
-            readings: Readings::from_totals(totals),
+            readings: Readings::from_sorted_vec(totals),
         })
     }
 }

@@ -41,6 +41,11 @@ impl MutedLearner {
         self.private || self.disabled
     }
 
+    /// 用户主动在设置里关闭了学习（与临时私密/无痕隔离区分开）。
+    pub(in crate::engine) fn learning_disabled(&self) -> bool {
+        self.disabled
+    }
+
     pub(in crate::engine) fn replace(&mut self, inner: Box<dyn Learner>) {
         self.inner = inner;
     }

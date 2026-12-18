@@ -58,6 +58,222 @@ impl Settings {
         .join("\n")
     }
 
+    /// 当前激活自定义方案目录与 ID（支持外部 `schemes_dir`、单方案根目录及 `schemes.toml` `path` 映射，优先形码其次双拼）。
+    pub(crate) fn active_scheme_dir(&self) -> Option<(String, std::path::PathBuf)> {
+        let dirs = crate::system::paths::user_dirs()?;
+        let local_schemes = dirs.root().join("schemes");
+        let schemes = dirs.schemes_dir(&self.config.general.schemes_dir);
+        let manifest = yima_platform::scheme_manifest::SchemeManifest::load_with_local_overrides(
+            &schemes,
+            Some(&local_schemes),
+        );
+        let resolve = |id: &str| -> Option<std::path::PathBuf> {
+            if yima_platform::code_schemes::is_single_scheme_root(&schemes, Some(&local_schemes))
+                && schemes.file_name().and_then(|n| n.to_str()) == Some(id)
+            {
+                let dir = yima_platform::code_schemes::unwrap_single_scheme_dir(&schemes);
+                return dir.is_dir().then_some(dir);
+            }
+            if let Some(m) = manifest.schemes.iter().find(|s| s.id.trim() == id)
+                && let Some(p) = m.resolve_path(&schemes)
+                && p.is_dir()
+            {
+                return Some(yima_platform::code_schemes::unwrap_single_scheme_dir(&p));
+            }
+            let direct = schemes.join(id);
+            if direct.is_dir() {
+                return Some(yima_platform::code_schemes::unwrap_single_scheme_dir(&direct));
+            }
+            None
+        };
+        if let Some(id) = self.config.general.code()
+            && let Some(dir) = resolve(&id)
+        {
+            return Some((id, dir));
+        }
+        if let Some(id) = self.config.general.custom_shuangpin()
+            && let Some(dir) = resolve(&id)
+        {
+            return Some((id, dir));
+        }
+        None
+    }
+
+    pub(super) fn refresh_scheme_dict_plan(&mut self) {
+        self.scheme_dict_plan = self.active_scheme_dir().map(|(id, dir)| {
+            let ovr = crate::system::paths::user_dirs().and_then(|dirs| {
+                dirs.is_external_scheme_dir(&dir)
+                    .then(|| dirs.scheme_override_toml_dir(&id, &dir))
+            });
+            yima_platform::scheme_dict_cache::rime_tree::discover_scheme_dict_plan_with_override(
+                &dir,
+                ovr.as_deref(),
+            )
+        });
+    }
+
+    pub(super) fn save_and_deploy_scheme_dicts(&mut self) {
+        let Some((id, dir)) = self.active_scheme_dir() else {
+            return;
+        };
+        let Some(dirs) = crate::system::paths::user_dirs() else {
+            self.notice = Some(("scheme_dict_mgr", tr("common.no_data_dir").to_owned()));
+            return;
+        };
+        let Some(plan) = self.scheme_dict_plan.as_ref() else {
+            return;
+        };
+        let selected: Vec<String> = plan
+            .items
+            .iter()
+            .filter(|item| item.enabled)
+            .map(|item| item.rel_path.clone())
+            .collect();
+        let toml_dir = dirs.scheme_override_toml_dir(&id, &dir);
+        let build_dir = dirs.scheme_build_dir(&id, &dir);
+        let ovr_dir = dirs
+            .is_external_scheme_dir(&dir)
+            .then(|| toml_dir.as_path());
+        if let Err(err) =
+            yima_platform::scheme_dict_cache::rime_tree::save_scheme_dict_selection_in(
+                &toml_dir,
+                &id,
+                &selected,
+                plan.independent_dict,
+            )
+        {
+            self.notice = Some((
+                "scheme_dict_mgr",
+                tr_args("dictionaries.scheme_dicts_failed", &[("error", &err)]),
+            ));
+            return;
+        }
+        let scheme_name = self
+            .library
+            .code_schemes
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.label.clone())
+            .unwrap_or_else(|| id.clone());
+        let local_schemes = dirs.root().join("schemes");
+        match yima_platform::scheme_dict_cache::rime_tree::compile_scheme_rime_bundle_in(
+            &local_schemes,
+            &dir,
+            &build_dir,
+            ovr_dir,
+            &id,
+        ) {
+            Ok(stats) => {
+                let _ = yima_platform::deploy::send_reload_binaries();
+                self.dirty_deploy =
+                    yima_platform::deploy::check_dirty_for(&dirs, &self.config).dirty_items;
+                self.refresh_scheme_dict_plan();
+                self.library = Library::scan_for(&self.config);
+                self.notice = Some((
+                    "scheme_dict_mgr",
+                    tr_args(
+                        "dictionaries.scheme_dicts_saved",
+                        &[
+                            ("name", &scheme_name),
+                            ("lexicon", &stats.lexicon_entries),
+                            ("shortcodes", &stats.shortcodes_entries),
+                            ("semicolons", &stats.semicolon_entries),
+                            ("aux", &stats.aux_entries),
+                        ],
+                    ),
+                ));
+            }
+            Err(err) => {
+                self.notice = Some((
+                    "scheme_dict_mgr",
+                    tr_args("dictionaries.scheme_dicts_failed", &[("error", &err)]),
+                ));
+            }
+        }
+    }
+
+    pub(super) fn reset_scheme_dicts_default(&mut self) {
+        let Some((id, dir)) = self.active_scheme_dir() else {
+            return;
+        };
+        let toml_dir = crate::system::paths::user_dirs()
+            .map(|dirs| dirs.scheme_override_toml_dir(&id, &dir))
+            .unwrap_or(dir);
+        match yima_platform::scheme_dict_cache::rime_tree::reset_scheme_dict_selection(&toml_dir) {
+            Ok(()) => {
+                self.refresh_scheme_dict_plan();
+                self.notice = Some((
+                    "scheme_dict_mgr",
+                    tr("dictionaries.scheme_dicts_reset_ok").to_owned(),
+                ));
+            }
+            Err(err) => {
+                self.notice = Some((
+                    "scheme_dict_mgr",
+                    tr_args("dictionaries.scheme_dicts_failed", &[("error", &err)]),
+                ));
+            }
+        }
+    }
+
+    pub(super) fn write_yong_sample_scheme_toml(&mut self) {
+        let Some((id, dir)) = self.active_scheme_dir() else {
+            return;
+        };
+        let toml_dir = crate::system::paths::user_dirs()
+            .map(|dirs| dirs.scheme_override_toml_dir(&id, &dir))
+            .unwrap_or(dir);
+        match yima_platform::scheme_dict_cache::rime_tree::write_yong_sample_scheme_toml(
+            &toml_dir, &id,
+        ) {
+            Ok(path) => {
+                let p = path.display().to_string();
+                self.notice = Some((
+                    "scheme_dict_mgr",
+                    tr_args("dictionaries.scheme_dicts_sample_ok", &[("path", &p)]),
+                ));
+            }
+            Err(err) => {
+                self.notice = Some((
+                    "scheme_dict_mgr",
+                    tr_args("dictionaries.scheme_dicts_failed", &[("error", &err)]),
+                ));
+            }
+        }
+    }
+
+    pub(super) fn deploy_all_binaries(&mut self) {
+        let Some(dirs) = crate::system::paths::user_dirs() else {
+            self.notice = Some(("deploy", tr("common.no_data_dir").to_owned()));
+            return;
+        };
+        match yima_platform::deploy::deploy_all(&dirs, &self.config) {
+            Ok(summary) => {
+                let _ = yima_platform::deploy::send_reload_binaries();
+                self.dirty_deploy =
+                    yima_platform::deploy::check_dirty_for(&dirs, &self.config).dirty_items;
+                self.refresh_scheme_dict_plan();
+                self.library = Library::scan_for(&self.config);
+                self.notice = Some((
+                    "deploy",
+                    tr_args(
+                        "common.deploy_done",
+                        &[
+                            ("schemes", &summary.compiled_schemes),
+                            ("symbols", &summary.compiled_symbols),
+                            ("tips", &summary.compiled_tips),
+                            ("entries", &summary.total_entries),
+                        ],
+                    ),
+                ));
+            }
+            Err(err) => {
+                self.notice = Some(("deploy", tr_args("common.deploy_failed", &[("error", &err)])));
+            }
+        }
+    }
+
+    /// 导出系统/用户造词时默认带方案名称（与 `.dict.yaml` 兼容）。
     /// 形码词库只写入明确启用的方案，不替用户选一个默认目标。
     pub(crate) fn code_target(&self) -> Option<CodeTarget> {
         let id = self.config.general.code()?;
@@ -93,7 +309,8 @@ impl Settings {
         {
             self.write("aux_code", "scheme", stem.as_str());
         }
-        self.library = Library::scan();
+        self.library = Library::scan_for(&self.config);
+        self.notify_server_reload();
         self.notice = Some((kind.slot(), report.lines.join("\n")));
     }
 

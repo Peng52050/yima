@@ -1,7 +1,10 @@
 //! 「高级」页：配置文件与数据目录、设置的导入导出，日志，输入日志。
 
 use bamboo_slip::taffy::{FlexDirection, NodeId, Style};
-use bamboo_slip::{Button, RenderError, SettingRow, TextField, Ui, Visual, group, section_title};
+use bamboo_slip::{
+    Button, Checkbox, RenderError, SettingRow, TextField, Ui, Visual, group, paragraph,
+    section_title,
+};
 use yima_download::webdav::WebDavAction;
 use yima_platform::LogLevel;
 
@@ -10,7 +13,7 @@ use crate::message::{FieldId, Message};
 use crate::system::action::Action;
 use crate::view::Page;
 use crate::view::parts::actions::{actions, with_notice};
-use crate::view::parts::controls::{switch, toggle_info};
+use crate::view::parts::controls::{dropdown, switch, toggle_info};
 
 pub fn advanced(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderError> {
     let theme = &page.theme;
@@ -49,6 +52,46 @@ pub fn advanced(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
         Visual::Group,
         &[import, export],
     )?;
+    let layer_core = Checkbox::new(
+        page.settings.backup_layers[0],
+        tr("advanced.backup_layer_core"),
+    )
+    .build(ui, theme, "backup-layer-core", Message::ToggleBackupLayer(0))?;
+    let layer_personal = Checkbox::new(
+        page.settings.backup_layers[1],
+        tr("advanced.backup_layer_personal"),
+    )
+    .build(
+        ui,
+        theme,
+        "backup-layer-personal",
+        Message::ToggleBackupLayer(1),
+    )?;
+    let layer_resources = Checkbox::new(
+        page.settings.backup_layers[2],
+        tr("advanced.backup_layer_resources"),
+    )
+    .build(
+        ui,
+        theme,
+        "backup-layer-resources",
+        Message::ToggleBackupLayer(2),
+    )?;
+    let env_note = paragraph(
+        ui,
+        theme,
+        tr("advanced.backup_env_excluded"),
+        Some(theme.colors.secondary),
+    )?;
+    let layers_group = ui.scene().node(
+        Style {
+            flex_direction: FlexDirection::Column,
+            gap: page.gap(6.0),
+            ..Style::default()
+        },
+        Visual::Group,
+        &[layer_core, layer_personal, layer_resources, env_note],
+    )?;
     let transfer = with_notice(
         ui,
         page,
@@ -56,18 +99,66 @@ pub fn advanced(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Render
             .detail(tr("advanced.transfer_info"))
             .info(tr("advanced.transfer_info"))
             .stacked()
-            .control(transfer),
+            .control(transfer)
+            .below(layers_group),
         "config-transfer",
     )?;
+    let snap_now = Button::new(tr("advanced.backup_snapshot_now")).build(
+        ui,
+        theme,
+        "create-backup-snapshot",
+        Message::CreateBackupSnapshot,
+    )?;
+    let snap_restore = Button::new(tr("advanced.backup_snapshot_restore"))
+        .disabled(page.settings.backup_snapshots.is_empty())
+        .build(
+            ui,
+            theme,
+            "restore-backup-snapshot",
+            Message::RestoreBackupSnapshot,
+        )?;
+    let snap_labels: Vec<String> = if page.settings.backup_snapshots.is_empty() {
+        vec![tr("advanced.backup_snapshot_empty").to_owned()]
+    } else {
+        page.settings
+            .backup_snapshots
+            .iter()
+            .map(|s| s.label.clone())
+            .collect()
+    };
+    let snap_refs: Vec<&str> = snap_labels.iter().map(String::as_str).collect();
+    let snap_idx = page
+        .settings
+        .backup_selected
+        .min(snap_refs.len().saturating_sub(1));
+    let snap_select = dropdown(
+        ui,
+        page,
+        "backup-snapshot",
+        (&snap_refs, snap_idx),
+        page.settings.backup_snapshots.is_empty(),
+        Message::SelectBackupSnapshot,
+    )?;
+    let snap_controls = ui.scene().node(
+        Style {
+            flex_direction: FlexDirection::Row,
+            flex_wrap: bamboo_slip::taffy::FlexWrap::Wrap,
+            gap: page.gap(8.0),
+            ..Style::default()
+        },
+        Visual::Group,
+        &[snap_now, snap_select, snap_restore],
+    )?;
+    let snapshots_row = SettingRow::new(tr("advanced.backup_snapshot_select"))
+        .stacked()
+        .control(snap_controls)
+        .build(ui, theme)?;
     out.push(section_title(ui, theme, tr("advanced.section_config"))?);
-    out.push(group(ui, theme, &[row, transfer])?);
+    out.push(group(ui, theme, &[row, transfer, snapshots_row])?);
 
     // WebDAV 云同步（设定 + 短语 + 自造词 + 手动排序 + 符号表；密码独立存本地 .env）
     let webdav = &page.settings.config.webdav;
-    let has_pwd = crate::system::paths::user_dir()
-        .as_deref()
-        .and_then(yima_platform::load_webdav_password)
-        .is_some();
+    let has_pwd = page.settings.has_webdav_password;
     let busy = page.settings.webdav.running();
     let dav_url = webdav_field(
         ui,

@@ -41,25 +41,177 @@ const WORDS_DIR: &str = "code_dicts";
 /// 老位置：用户自己换的五笔码表（2026-09 起就认这里）。
 const LEGACY_WUBI_TABLE: &str = "wubi/wubi86.tsv";
 
-/// 能当方案 id 的写法：支持中文、英文大小写、数字、`-`/`_` 及常规标点（禁止路径分隔符、空白、控制字符、`+`、`.`/`..` 及内置拼音键名）。
+/// 能当方案 id 的写法：全面支持中英文文件夹/文件名、空格、`+`、`[]`、括号及常见标点；
+/// 仅禁止路径分隔符与系统保留字符（`/ \ : * ? " < > |`）、控制字符、首尾空格、`.`/`..`、`public`/`build`/`removed`、`wubi` 及内置拼音键名。
 pub fn is_valid_id(id: &str) -> bool {
     if id == WUBI86 {
         return true;
     }
     !id.is_empty()
+        && id.trim() == id
         && id != "."
         && id != ".."
-        && id.chars().all(|c| {
-            c.is_alphanumeric()
-                || matches!(c, '-' | '_' | '.' | '(' | ')' | '（' | '）' | '【' | '】')
+        && !id.eq_ignore_ascii_case("public")
+        && !id.eq_ignore_ascii_case("build")
+        && !id.eq_ignore_ascii_case("removed")
+        && !id.chars().any(|c| {
+            c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
         })
-        && id != "wubi"
+        && !id.eq_ignore_ascii_case("wubi")
         && id.to_ascii_lowercase().parse::<Scheme>().is_err()
+}
+
+pub(crate) const TEMPLATE_PLACEHOLDER_NAME: &str = "自定义方案范例";
+
+pub(crate) fn is_rime_marker(dir: &Path) -> bool {
+    if dir.join("dicts").is_dir() || dir.join("cn_dicts").is_dir() {
+        return true;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    rd.filter_map(Result::ok).any(|e| {
+        let p = e.path();
+        p.is_file()
+            && p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with(".schema.yaml") || n.ends_with(".dict.yaml"))
+    })
+}
+
+fn has_any_scheme_marker(dir: &Path) -> bool {
+    if dir.join(DESCRIPTOR).is_file()
+        || dir.join("plugin.toml").is_file()
+        || dir.join("table.tsv").is_file()
+        || dir.join("yong.ini").is_file()
+        || is_rime_marker(dir)
+    {
+        return true;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    rd.filter_map(Result::ok).any(|e| {
+        let p = e.path();
+        p.is_file()
+            && p.extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| {
+                    matches!(
+                        ext.to_ascii_lowercase().as_str(),
+                        "tsv" | "txt" | "ym" | "qj"
+                    )
+                })
+    })
+}
+
+/// 若文件夹自身没有方案文件但里面恰好只有一个包含方案文件的子目录（常见于解压多套了一层），自动穿透一层返回该子目录。
+pub fn unwrap_single_scheme_dir(dir: &Path) -> PathBuf {
+    if has_any_scheme_marker(dir) {
+        return dir.to_path_buf();
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return dir.to_path_buf();
+    };
+    let children: Vec<PathBuf> = rd
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                    !n.starts_with('.')
+                        && !n.eq_ignore_ascii_case("__MACOSX")
+                        && !n.eq_ignore_ascii_case("build")
+                        && !n.eq_ignore_ascii_case("removed")
+                })
+        })
+        .collect();
+    if children.len() == 1 && has_any_scheme_marker(&children[0]) {
+        children.into_iter().next().unwrap()
+    } else {
+        dir.to_path_buf()
+    }
+}
+
+/// 判断用户选择的 `schemes_dir` 本身是否直接就是单个方案目录（防止选错层级扫不到方案）；
+/// 默认 `user/schemes` 根目录下自带 `scheme.toml` 模板，永不当作单方案根目录。
+pub fn is_single_scheme_root(dir: &Path, local_default_schemes: Option<&Path>) -> bool {
+    if let Some(default_dir) = local_default_schemes
+        && crate::user_dirs::UserDirs::same_path(dir, default_dir)
+    {
+        return false;
+    }
+    if is_rime_marker(dir)
+        || dir.join("table.tsv").is_file()
+        || dir.join("plugin.toml").is_file()
+        || dir.join("yong.ini").is_file()
+    {
+        return true;
+    }
+    let toml_path = dir.join(DESCRIPTOR);
+    if toml_path.is_file()
+        && let Ok(raw) = std::fs::read_to_string(&toml_path)
+    {
+        #[derive(serde::Deserialize, Default)]
+        #[serde(default)]
+        struct Probe {
+            id: String,
+            name: String,
+        }
+        if let Ok(p) = toml::from_str::<Probe>(&raw) {
+            return p.id.trim() != "custom" && p.name.trim() != TEMPLATE_PLACEHOLDER_NAME;
+        }
+        return true;
+    }
+    false
+}
+
+/// 枚举 `schemes_dir` 下的候选方案目录 `(id, content_dir)`（支持外部单方案根目录与单层解压套娃穿透）。
+pub fn collect_candidate_dirs(
+    schemes_dir: &Path,
+    local_default_schemes: Option<&Path>,
+) -> Vec<(String, PathBuf)> {
+    if is_single_scheme_root(schemes_dir, local_default_schemes) {
+        let Some(id) = schemes_dir.file_name().and_then(|n| n.to_str()) else {
+            return Vec::new();
+        };
+        return vec![(id.to_owned(), unwrap_single_scheme_dir(schemes_dir))];
+    }
+    let Ok(children) = std::fs::read_dir(schemes_dir) else {
+        return Vec::new();
+    };
+    let mut dirs: Vec<(String, PathBuf)> = children
+        .filter_map(Result::ok)
+        .map(|child| child.path())
+        .filter(|path| path.is_dir())
+        .filter_map(|path| {
+            let name = path.file_name()?.to_str()?.to_owned();
+            if name.starts_with('.')
+                || name.eq_ignore_ascii_case("public")
+                || name.eq_ignore_ascii_case("build")
+                || name.eq_ignore_ascii_case("removed")
+            {
+                return None;
+            }
+            Some((name, unwrap_single_scheme_dir(&path)))
+        })
+        .collect();
+    dirs.sort_by(|a, b| a.0.cmp(&b.0));
+    dirs
 }
 
 /// 全部可用的方案：默认随包的在前、用户的在后；清单可以改排序、显示名和显隐。
 /// `bundled` 是随包的 `schemes` 目录。
 pub fn list(user_dir: Option<&Path>, bundled: Option<&Path>) -> Vec<CodeSchemeEntry> {
+    list_in(user_dir, None, bundled)
+}
+
+/// 支持自定义 `schemes_dir_override`（留空则沿用 `user_dir/schemes`），并将外部清单与本地 `user_dir/schemes` 的局部覆写合并。
+pub fn list_in(
+    user_dir: Option<&Path>,
+    schemes_dir_override: Option<&Path>,
+    bundled: Option<&Path>,
+) -> Vec<CodeSchemeEntry> {
     let mut entries = bundled.map_or_else(Vec::new, |dir| {
         let mut entries = scan(dir, true);
         let catalog = crate::scheme_manifest::SchemeManifest::load(dir);
@@ -73,9 +225,16 @@ pub fn list(user_dir: Option<&Path>, bundled: Option<&Path>) -> Vec<CodeSchemeEn
         {
             wubi.table = legacy;
         }
-        let schemes_dir = user_dir.join(DIR);
-        let manifest = crate::scheme_manifest::SchemeManifest::load(&schemes_dir);
-        for entry in scan(&schemes_dir, false) {
+        let local_schemes_dir = user_dir.join(DIR);
+        let schemes_dir = schemes_dir_override
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| local_schemes_dir.clone());
+        let local_opt = Some(local_schemes_dir.as_path());
+        let manifest = crate::scheme_manifest::SchemeManifest::load_with_local_overrides(
+            &schemes_dir,
+            local_opt,
+        );
+        for entry in scan_with_root(&schemes_dir, false, local_opt) {
             match entries.iter_mut().find(|bundled| bundled.id == entry.id) {
                 Some(slot) => *slot = entry,
                 None => entries.push(entry),
@@ -204,7 +363,17 @@ fn word_files(dir: &Path) -> Vec<PathBuf> {
 
 /// 按 id 找一套方案；找不到为 `None`。
 pub fn find(id: &str, user_dir: Option<&Path>, bundled: Option<&Path>) -> Option<CodeSchemeEntry> {
-    list(user_dir, bundled)
+    find_in(id, user_dir, None, bundled)
+}
+
+/// 在指定 `schemes_dir_override`（或默认 `user_dir/schemes`）中按 id 找一套形码方案。
+pub fn find_in(
+    id: &str,
+    user_dir: Option<&Path>,
+    schemes_dir_override: Option<&Path>,
+    bundled: Option<&Path>,
+) -> Option<CodeSchemeEntry> {
+    list_in(user_dir, schemes_dir_override, bundled)
         .into_iter()
         .find(|entry| entry.id == id)
 }
@@ -221,26 +390,44 @@ pub fn user_words_dir(user_dir: &Path) -> PathBuf {
 
 /// 一个 `schemes` 目录下的方案，按 id 排。不能用的跳过并记日志：一套方案坏了不能拖垮别的。
 fn scan(dir: &Path, bundled: bool) -> Vec<CodeSchemeEntry> {
-    let Ok(children) = std::fs::read_dir(dir) else {
-        return Vec::new();
+    scan_with_root(dir, bundled, None)
+}
+
+fn scan_with_root(
+    dir: &Path,
+    bundled: bool,
+    local_default_schemes: Option<&Path>,
+) -> Vec<CodeSchemeEntry> {
+    let mut entries: Vec<CodeSchemeEntry> = if is_single_scheme_root(dir, local_default_schemes) {
+        if let Some(id) = dir.file_name().and_then(|n| n.to_str())
+            && let Some(entry) = read_named(id, &unwrap_single_scheme_dir(dir), bundled)
+        {
+            vec![entry]
+        } else {
+            Vec::new()
+        }
+    } else {
+        let Ok(children) = std::fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        children
+            .filter_map(Result::ok)
+            .map(|child| child.path())
+            .filter_map(|path| {
+                if path.is_dir() {
+                    read(&path, bundled)
+                } else if path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(is_dict_ext)
+                {
+                    read_packed(&path, bundled)
+                } else {
+                    None
+                }
+            })
+            .collect()
     };
-    let mut entries: Vec<CodeSchemeEntry> = children
-        .filter_map(Result::ok)
-        .map(|child| child.path())
-        .filter_map(|path| {
-            if path.is_dir() {
-                read(&path, bundled)
-            } else if path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(is_dict_ext)
-            {
-                read_packed(&path, bundled)
-            } else {
-                None
-            }
-        })
-        .collect();
     entries.sort_by(|a, b| {
         a.id.cmp(&b.id).then_with(|| {
             let priority = |entry: &CodeSchemeEntry| match entry.table.parent() {
@@ -270,6 +457,27 @@ pub fn from_dir(dir: &Path) -> Option<CodeSchemeEntry> {
 
 fn read(dir: &Path, bundled: bool) -> Option<CodeSchemeEntry> {
     let id = dir.file_name()?.to_str()?.to_owned();
+    let content_dir = unwrap_single_scheme_dir(dir);
+    read_named(&id, &content_dir, bundled)
+}
+
+fn find_unique_tsv(dir: &Path) -> Option<PathBuf> {
+    let tsvs: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("tsv"))
+        })
+        .collect();
+    (tsvs.len() == 1).then(|| tsvs.into_iter().next().unwrap())
+}
+
+fn read_named(id: &str, dir: &Path, bundled: bool) -> Option<CodeSchemeEntry> {
+    let id = id.to_owned();
     if !is_valid_id(&id) {
         tracing::warn!(dir = %dir.display(), "code scheme directory name is not a valid id, skipped");
         return None;
@@ -284,10 +492,17 @@ fn read(dir: &Path, bundled: bool) -> Option<CodeSchemeEntry> {
             }
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            if !id.eq_ignore_ascii_case("public") {
-                tracing::warn!(dir = %dir.display(), "scheme.toml missing from code scheme directory, skipped");
+            if !is_rime_marker(dir)
+                && !dir.join("plugin.toml").is_file()
+                && (dir.join("table.tsv").is_file() || find_unique_tsv(dir).is_some())
+            {
+                Descriptor::default()
+            } else {
+                if !id.eq_ignore_ascii_case("public") {
+                    tracing::warn!(dir = %dir.display(), "scheme.toml missing from code scheme directory, skipped");
+                }
+                return None;
             }
-            return None;
         }
         Err(error) => {
             tracing::warn!(file = %path.display(), %error, "failed to read scheme.toml, skipped");
@@ -302,11 +517,18 @@ fn read(dir: &Path, bundled: bool) -> Option<CodeSchemeEntry> {
             return None;
         }
     }
-    let table = dir.join(&descriptor.table);
-    if !table.is_file() {
-        tracing::warn!(file = %table.display(), "code scheme table missing, skipped");
+    let declared = dir.join(&descriptor.table);
+    let table = if declared.is_file() {
+        declared
+    } else if descriptor.table == "table.tsv"
+        && !is_rime_marker(dir)
+        && let Some(unique) = find_unique_tsv(dir)
+    {
+        unique
+    } else {
+        tracing::warn!(file = %declared.display(), "code scheme table missing, skipped");
         return None;
-    }
+    };
     let fixed3_table = descriptor
         .fixed3_table
         .as_deref()
@@ -316,7 +538,7 @@ fn read(dir: &Path, bundled: bool) -> Option<CodeSchemeEntry> {
         })
         .filter(|path| path.is_file());
     let label = match descriptor.name.trim() {
-        "" => id.clone(),
+        "" | TEMPLATE_PLACEHOLDER_NAME => id.clone(),
         name => name.to_owned(),
     };
     Some(

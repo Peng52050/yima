@@ -47,14 +47,78 @@ impl Container {
         let map = Arc::new(unsafe { Mmap::map(&file)? });
         // `advise` 是 unix 专有；Windows 对 >= 1 MiB 的映射后台异步调 `PrefetchVirtualMemory` 预热冷页。
         #[cfg(unix)]
-        if prefetch {
+        if prefetch && map.len() <= 8 * 1024 * 1024 {
             let _ = map.advise(memmap2::Advice::WillNeed);
         }
         #[cfg(windows)]
-        if prefetch && map.len() >= 1024 * 1024 {
+        if prefetch && map.len() >= 1024 * 1024 && map.len() <= 8 * 1024 * 1024 {
             prefetch_mmap_async(Arc::clone(&map));
         }
         Self::from_map(map, expected)
+    }
+
+    /// 仅读取文件头与 `META` 分节（约 512 B–2 KB），不创建整文件 `Mmap`；供设置页扫描词库/释义表列表时零内存读取元数据。
+    pub fn read_header_meta(path: &Path, expected: Kind) -> Result<(u8, Metadata), FormatError> {
+        use std::io::{Read, Seek, SeekFrom};
+
+        let mut file = File::open(path)?;
+        let file_len = file.metadata()?.len() as usize;
+        let mut header_buf = [0u8; Header::SIZE];
+        file.read_exact(&mut header_buf)
+            .map_err(|_| FormatError::BadMagic)?;
+        let header = Header::ref_from_bytes(&header_buf)
+            .copied()
+            .map_err(|_| FormatError::BadMagic)?;
+        if !is_valid_magic(&header.magic) {
+            return Err(FormatError::BadMagic);
+        }
+        if header.version != FORMAT_VERSION {
+            return Err(FormatError::UnsupportedVersion(header.version));
+        }
+        let kind = Kind::from_code(header.kind).ok_or(FormatError::WrongKind {
+            expected,
+            found: header.kind,
+        })?;
+        if kind != expected {
+            return Err(FormatError::WrongKind {
+                expected,
+                found: header.kind,
+            });
+        }
+        let count = header.section_count as usize;
+        let table_bytes_len = count
+            .checked_mul(SectionEntry::SIZE)
+            .ok_or(FormatError::Truncated)?;
+        if Header::SIZE + table_bytes_len > file_len || count > 256 {
+            return Err(FormatError::Truncated);
+        }
+        let mut table_buf = vec![0u8; table_bytes_len];
+        file.read_exact(&mut table_buf)
+            .map_err(|_| FormatError::Truncated)?;
+        let entries =
+            <[SectionEntry]>::ref_from_bytes(&table_buf).map_err(|_| FormatError::Truncated)?;
+        let meta_entry = entries
+            .iter()
+            .find(|e| e.tag == META_TAG)
+            .ok_or(FormatError::MissingSection(META_TAG))?;
+        let offset = usize::try_from(meta_entry.offset).map_err(|_| FormatError::Truncated)?;
+        let length = usize::try_from(meta_entry.length).map_err(|_| FormatError::Truncated)?;
+        if offset % SECTION_ALIGN != 0
+            || offset.checked_add(length).is_none_or(|end| end > file_len)
+            || length > 1024 * 1024
+        {
+            return Err(FormatError::Truncated);
+        }
+        file.seek(SeekFrom::Start(offset as u64))?;
+        let mut meta_buf = vec![0u8; length];
+        file.read_exact(&mut meta_buf)
+            .map_err(|_| FormatError::Truncated)?;
+        let text = std::str::from_utf8(&meta_buf).map_err(|_| FormatError::Malformed {
+            tag: META_TAG,
+            reason: "metadata is not UTF-8",
+        })?;
+        let metadata = Metadata::from_toml(text)?;
+        Ok((header.reserved[0], metadata))
     }
 
     /// 文件开头是不是 `.qj` 魔数（调用方据此在 TSV 与 `.qj` 之间选加载路径）。
@@ -379,6 +443,24 @@ mod tests {
             Container::open(&partial.0, Kind::Dictionary),
             Err(FormatError::BadMagic)
         ));
+    }
+
+    #[test]
+    fn read_header_meta_matches_full_open_without_mapping_body() {
+        let metadata = Metadata {
+            name: "header-meta-test".into(),
+            license: "MIT".into(),
+            entries: 42,
+            ..Metadata::default()
+        };
+        let path = tempfile_path::TempPath::new("header-meta");
+        Writer::new(Kind::Dictionary, &metadata)
+            .unwrap()
+            .section(*b"DATA", &[7u8; 4096])
+            .write_to(&path.0)
+            .unwrap();
+        let (_flags, meta_fast) = Container::read_header_meta(&path.0, Kind::Dictionary).unwrap();
+        assert_eq!(meta_fast, metadata);
     }
 
     /// 测试用的临时文件路径，drop 时删除。

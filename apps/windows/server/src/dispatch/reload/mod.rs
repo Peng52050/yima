@@ -23,8 +23,8 @@ use yima_predict::{API_USAGE_FILE, CloudServices, PredictConfig};
 pub(super) use self::state::ConfigReload;
 pub use self::state::DataDirs;
 
-/// 看配置文件 mtime 的最短间隔；工人循环空闲时按它等，重排的短节拍来得更勤时按这个节流。
-pub(super) const CONFIG_POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// 看配置文件 mtime 的最短间隔；运行期零目录轮询，外部资源改动走 `ReloadBinaries` IPC 触发。
+pub(super) const CONFIG_POLL_INTERVAL: Duration = Duration::from_secs(3);
 
 /// 检查更新的结果文件名，在用户数据目录下（见 `yima-update::UpdateState`）。
 const UPDATE_STATE_FILE: &str = "update.json";
@@ -125,16 +125,20 @@ impl Router {
             .user
             .as_ref()
             .map_or(0, |u| yima_core::TipsTable::dir_stamp(&u.root().join("schemes")));
+        if let Some(user) = &dirs.user {
+            let report = yima_platform::deploy::check_dirty_for(user, config);
+            if report.is_dirty() {
+                tracing::warn!(
+                    items = ?report.dirty_items,
+                    "检测到词库、方案或符号源文件比当前二进制缓存更新，请打开设置点击「立即重新部署」或运行 yima.exe --deploy"
+                );
+            }
+        }
         self.reload = Some(ConfigReload {
             config_path,
             last_check: Instant::now(),
             root,
             dirs,
-            symbol_files: None,
-            semicolon_files: None,
-            symbol_recompiler: Default::default(),
-            symbol_probe: None,
-            symbol_worker: state::SymbolWatchWorker::default(),
             punctuation_watcher: Default::default(),
             shortcode_scope,
             shortcode_stamp,
@@ -159,8 +163,8 @@ impl Router {
         });
     }
 
-    /// 空闲时调；一秒内只真正看一次。配置文件或用户 `codes/` 下的文件变了就重装；
-    /// 解析失败保持原配置，mtime 照记（不每秒重试同一个坏文件）。
+    /// 空闲时调；仅轻量检查单个 `config.toml` mtime（运行期零目录轮询与后台哈希线程），
+    /// 外部词库/方案/符号变更由设置页「立即重新部署」或 `yima.exe --deploy` 通过 IPC 主动通知重载。
     pub fn poll_config_reload(&mut self) {
         let Some(reload) = &mut self.reload else {
             return;
@@ -169,56 +173,9 @@ impl Router {
             return;
         }
         reload.last_check = Instant::now();
-        // 组句过程中不做目录遍历、主题扫描或配置重装，避免输入中断卡顿；仅允许后台已完成探针等退回空闲后处理
+        // 组句过程中不做配置重装，避免输入中断卡顿。
         if !self.engine.composition().is_empty() {
             return;
-        }
-        // Only apply a symbol swap outside composition. Reading and hashing
-        // a large, unchanged table never blocks the input dispatch thread.
-        if self.engine.composition().is_empty() && reload.dirs.user.is_some() {
-            if let Some(probe) = &reload.symbol_probe {
-                match probe.try_recv() {
-                    Ok(probe) => {
-                        reload.symbol_probe = None;
-                        reload.symbol_files = probe.files;
-                        reload.semicolon_files = probe.semicolon_files;
-                        reload.punctuation_watcher = probe.punctuation_watcher;
-                        if let Some(punctuation) = probe.punctuation {
-                            self.engine.apply_rime_punctuation_file(punctuation);
-                        }
-                        if let Some(prepared) = probe.guide {
-                            self.engine.apply_prepared_symbol_guide(prepared);
-                        }
-                        if probe.semicolon_changed
-                            && let Some(user) = &reload.dirs.user
-                        {
-                            self.engine.reload_semicolon_phrases_dir(
-                                &user.root().join("schemes"),
-                                &reload.shortcode_scope,
-                            );
-                        }
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        reload.symbol_probe = None;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                }
-            }
-            if reload.symbol_probe.is_none() {
-                let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-                let job = state::SymbolWatchJob {
-                    dirs: reload.dirs.clone(),
-                    previous: reload.symbol_files.clone(),
-                    previous_semicolon: reload.semicolon_files.clone(),
-                    scope: reload.shortcode_scope.clone(),
-                    recompiler: Arc::clone(&reload.symbol_recompiler),
-                    punctuation_watcher: reload.punctuation_watcher.clone(),
-                    reply: sender,
-                };
-                if reload.symbol_worker.submit(job) {
-                    reload.symbol_probe = Some(receiver);
-                }
-            }
         }
         if let Some(updates) = &reload.updates {
             updates.poll(&reload.update);
@@ -262,39 +219,6 @@ impl Router {
                 reload.webdav_busy.store(false, Ordering::Release);
             }
         }
-        // 用户 `dicts/` 目录文件增删或更新：与配置改动无关，下一拍就生效
-        let files = reload.dirs.dict_snapshot();
-        if files != reload.dictionary_files {
-            // 配置损坏也继续使用上次有效的词库开关；文件变化不触发配置重试。
-            self.engine
-                .replace_base_extra_dictionaries(reload.load_dictionaries());
-            reload.dictionary_files = files;
-        }
-        // 设置页下载装上（或更新了）释义表：英→中表与配置里的学习语言都按新文件重装
-        let glossaries = reload.dirs.glossary_snapshot();
-        if glossaries != reload.glossary_files {
-            reload.glossary_files = glossaries;
-            self.reload_glossaries();
-        }
-        // 用户主题文件改了：降频至每 5 秒检查一次，避免 148 套外部主题每秒触发上千次 fs::metadata
-        static LAST_THEME_POLL: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
-        let should_poll_themes = {
-            let mut guard = LAST_THEME_POLL
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let due = guard.is_none_or(|t| t.elapsed() >= Duration::from_secs(5));
-            if due {
-                *guard = Some(Instant::now());
-            }
-            due
-        };
-        if should_poll_themes && let Some(dir) = yima_platform::dirs::themes_dir() {
-            let stamp = ThemeLibrary::stamp(&dir);
-            if stamp != self.config.themes_stamp {
-                self.config.themes_stamp = stamp;
-                self.candidates.configure(self.config.render_settings());
-            }
-        }
         let Some(reload) = &mut self.reload else {
             return;
         };
@@ -305,35 +229,7 @@ impl Router {
             changed
         };
         let path = reload.config_path.clone();
-        self.reload_model_if_files_changed();
-        let shortcodes_changed = !config_changed
-            && self.engine.composition().is_empty()
-            && self.reload.as_mut().is_some_and(|reload| {
-                let Some(user) = reload.dirs.user.as_ref() else {
-                    return false;
-                };
-                let Ok(current) = yima_core::ShortcodeTable::source_stamp(
-                    &user.custom().join("schemes"),
-                    &reload.shortcode_scope,
-                ) else {
-                    // 改名或被其他进程临时占用时保留当前表，下一轮重试。
-                    return false;
-                };
-                let changed = current != reload.shortcode_stamp;
-                reload.shortcode_stamp = current;
-                changed
-            });
         if !config_changed {
-            if shortcodes_changed
-                && let Ok(config) = Config::load(&path)
-                && let Some(user) = self
-                    .reload
-                    .as_ref()
-                    .and_then(|reload| reload.dirs.user.as_ref())
-            {
-                config.apply_shortcodes(&mut self.engine, &user.custom());
-            }
-            self.poll_scheme_sources();
             return;
         }
         match Config::load(&path) {
@@ -341,15 +237,18 @@ impl Router {
                 if let Some(reload) = &mut self.reload {
                     let scope = config.shortcode_scope();
                     if reload.shortcode_scope != scope {
-                        reload.symbol_files = None;
-                        reload.semicolon_files = None;
-                        reload.symbol_probe = None;
-                        // 不让仍在后台准备的旧方案表串到新方案。
-                        self.engine
-                            .apply_prepared_symbol_guide(yima_core::PreparedSymbolGuide::builtin());
                         if let Some(user) = &reload.dirs.user {
+                            let schemes_dir = user.root().join("schemes");
+                            self.engine.apply_prepared_symbol_guide(
+                                yima_core::PreparedSymbolGuide::load_for_scheme(
+                                    &schemes_dir,
+                                    &scope,
+                                ),
+                            );
+                            self.engine.reload_semicolon_phrases_dir(&schemes_dir, &scope);
+                        } else {
                             self.engine
-                                .reload_semicolon_phrases_dir(&user.root().join("schemes"), &scope);
+                                .apply_prepared_symbol_guide(yima_core::PreparedSymbolGuide::builtin());
                         }
                     }
                     reload.shortcode_scope = scope;
@@ -367,6 +266,78 @@ impl Router {
             }
             Err(error) => tracing::error!(%error, "配置热加载解析失败，保持原配置"),
         }
+    }
+
+    /// 显式触发全量二进制热重载（响应 `ReloadBinaries` IPC，不再在后台每秒扫盘）。
+    pub(super) fn reload_all_binaries(&mut self) {
+        let Some(reload) = &mut self.reload else {
+            return;
+        };
+        let path = reload.config_path.clone();
+        let current_mtime = mtime(&path);
+        let loaded_config = if current_mtime != reload.last_mtime {
+            reload.last_mtime = current_mtime;
+            Config::load(&path).ok()
+        } else {
+            None
+        };
+        let effective_config = loaded_config
+            .clone()
+            .unwrap_or_else(|| reload.applied_scheme_config.clone());
+
+        let files = reload.dirs.dict_snapshot();
+        if files != reload.dictionary_files {
+            self.engine
+                .replace_base_extra_dictionaries(reload.load_dictionaries());
+            reload.dictionary_files = files;
+        }
+        let glossaries = reload.dirs.glossary_snapshot();
+        if glossaries != reload.glossary_files {
+            reload.glossary_files = glossaries;
+            self.reload_glossaries();
+        }
+        if let Some(dir) = yima_platform::dirs::themes_dir() {
+            let stamp = ThemeLibrary::stamp(&dir);
+            if stamp != self.config.themes_stamp {
+                self.config.themes_stamp = stamp;
+                self.candidates.configure(self.config.render_settings());
+            }
+        }
+        self.reload_model_if_files_changed();
+        let mut reloaded_punctuation = None;
+        if let Some(reload) = &mut self.reload
+            && let Some(user) = &reload.dirs.user
+        {
+            let schemes_dir = user.root().join("schemes");
+            if let Ok(Some(punct)) = reload.punctuation_watcher.refresh(&schemes_dir) {
+                reloaded_punctuation = Some(punct);
+            }
+        }
+        if let Some(punct) = reloaded_punctuation {
+            self.engine.apply_rime_punctuation_file(punct);
+        }
+        if let Some(user) = self
+            .reload
+            .as_ref()
+            .and_then(|reload| reload.dirs.user.as_ref())
+        {
+            let schemes_dir = user.root().join("schemes");
+            let scope = effective_config.shortcode_scope();
+            effective_config.apply_shortcodes(&mut self.engine, &user.custom());
+            self.engine.reload_semicolon_phrases_dir(&schemes_dir, &scope);
+            self.engine.apply_prepared_symbol_guide(
+                yima_core::PreparedSymbolGuide::load_for_scheme(&schemes_dir, &scope),
+            );
+            self.engine.reload_tips_dir(&schemes_dir);
+        }
+        if let Some(config) = &loaded_config {
+            self.apply_config(config);
+        } else {
+            self.apply_custom_rime_aux(&effective_config);
+            self.apply_reverse_tables(&effective_config);
+        }
+        self.reload_aux_codes();
+        tracing::info!("已按 IPC 指令完成全部二进制资源热重载");
     }
 
     /// 下载的释义表变了：英→中表重装；学习语言按当前配置重新换一次表（之前缺表没换成的这次能换上）。

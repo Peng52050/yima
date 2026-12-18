@@ -21,4 +21,4 @@ pub use indicator::{IndicatorCommand, IndicatorState};
 pub use key::{CaretEdit, KeyEvent, KeyModifiers, KeyOutcome};
 pub use screen_rect::ScreenRect;
 pub use server::{InputSettings, ServerMessage};
-pub use session::SessionId;
+pub use session::{InputPrivacy, SessionId};

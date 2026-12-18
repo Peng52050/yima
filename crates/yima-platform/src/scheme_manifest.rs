@@ -25,6 +25,7 @@ pub struct SchemeManifest {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ManifestScheme {
     /// 写入 `config.toml` 的稳定方案键。
+    #[serde(default)]
     pub id: String,
 
     /// 相对 `user/schemes/` 的文件夹或单文件路径（留空默认等于 `id`）。
@@ -58,6 +59,14 @@ pub struct ManifestScheme {
     /// 显式引用方案目录下的 `public/<name>.toml`；不扫描其他公用文件。
     #[serde(default)]
     pub defaults: Option<String>,
+
+    /// 被取消勾选的子词表（当未显式指定 `dicts` 时过滤）。
+    #[serde(default)]
+    pub disabled_dicts: Vec<String>,
+
+    /// 独立主词库模式：设为 true 时屏蔽系统内置 64 MB 通用大词库（general.ym）。
+    #[serde(default)]
+    pub independent_dict: bool,
 
     #[serde(skip)]
     invalid_defaults: bool,
@@ -311,19 +320,156 @@ impl SchemeManifest {
     /// 热重载必须区分清单不存在与文件损坏，后者不能替换现行方案。
     pub fn load_checked(schemes_dir: &Path) -> std::io::Result<Self> {
         let path = schemes_dir.join(MANIFEST_FILE);
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Self::default());
-            }
+        let mut manifest: Self = match std::fs::read_to_string(path) {
+            Ok(text) => toml::from_str(&text).map_err(std::io::Error::other)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::default(),
             Err(error) => return Err(error),
         };
-        let mut manifest: Self = toml::from_str(&text).map_err(std::io::Error::other)?;
         manifest.schemes.retain(|item| is_valid_id(item.id.trim()));
+        // 同步吸收 `<schemes_dir>/<id>/scheme.toml`（若未在 schemes.toml 中声明则追加，已声明则合并 dicts/independent_dict/overlay）
+        let is_single_root = crate::code_schemes::is_single_scheme_root(schemes_dir, None);
+        if is_single_root
+            && let Some(id) = schemes_dir.file_name().and_then(|n| n.to_str())
+            && is_valid_id(id)
+        {
+            let content_dir = crate::code_schemes::unwrap_single_scheme_dir(schemes_dir);
+            Self::absorb_scheme_toml(&mut manifest, id, &content_dir);
+        } else if let Ok(rd) = std::fs::read_dir(schemes_dir) {
+            for entry in rd.filter_map(Result::ok) {
+                let dir = entry.path();
+                let Some(id) = dir.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if !dir.is_dir() || id.eq_ignore_ascii_case(PUBLIC_DIR) || !is_valid_id(id) {
+                    continue;
+                }
+                let content_dir = crate::code_schemes::unwrap_single_scheme_dir(&dir);
+                Self::absorb_scheme_toml(&mut manifest, id, &content_dir);
+            }
+        }
         for entry in &mut manifest.schemes {
             entry.apply_defaults(schemes_dir);
         }
         Ok(manifest)
+    }
+
+    fn absorb_scheme_toml(manifest: &mut Self, id: &str, dir: &Path) {
+        let scheme_toml = dir.join("scheme.toml");
+        if !scheme_toml.is_file() {
+            return;
+        }
+        let Ok(raw) = std::fs::read_to_string(&scheme_toml) else {
+            return;
+        };
+        let Ok(mut local) = toml::from_str::<ManifestScheme>(&raw) else {
+            return;
+        };
+        if local.name.trim() == crate::code_schemes::TEMPLATE_PLACEHOLDER_NAME {
+            local.name.clear();
+        }
+        if let Some(existing) = manifest.schemes.iter_mut().find(|s| s.id.trim() == id) {
+            if !local.dicts.is_empty() {
+                existing.dicts = local.dicts;
+            }
+            if local.independent_dict {
+                existing.independent_dict = true;
+            }
+            if let Some(ovr) = local.overlay {
+                existing.overlay = Some(match existing.overlay.take() {
+                    Some(prev) => ovr.over(prev),
+                    None => ovr,
+                });
+            }
+        } else {
+            if local.id.trim().is_empty() || local.id.trim() == "custom" {
+                local.id = id.to_owned();
+            }
+            if is_valid_id(local.id.trim()) {
+                manifest.schemes.push(local);
+            }
+        }
+    }
+
+    /// 合并外部方案目录与本地 `user/schemes/<id>/scheme.toml` 的局部词库勾选覆写，确保外部方案目录只读零污染。
+    pub fn load_with_local_overrides(schemes_dir: &Path, local_schemes_dir: Option<&Path>) -> Self {
+        let mut manifest = Self::load(schemes_dir);
+        let Some(local_dir) = local_schemes_dir else {
+            return manifest;
+        };
+        if crate::user_dirs::UserDirs::same_path(schemes_dir, local_dir) {
+            return manifest;
+        }
+        if let Ok(rd) = std::fs::read_dir(local_dir) {
+            for entry in rd.filter_map(Result::ok) {
+                let dir = entry.path();
+                let Some(id) = dir.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if dir.is_dir() && is_valid_id(id) {
+                    Self::absorb_scheme_toml(&mut manifest, id, &dir);
+                }
+            }
+        }
+        manifest
+    }
+
+    /// 诊断 `schemes_dir` 中未被三路识别器收录的子目录原因，用于设置页直接提示（例如 TOML 语法错或缺少词库文件）。
+    pub fn diagnose_skipped_entries(
+        schemes_dir: &Path,
+        recognized_ids: &std::collections::HashSet<String>,
+        local_default_schemes: Option<&Path>,
+    ) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        if crate::code_schemes::is_single_scheme_root(schemes_dir, local_default_schemes) {
+            return out;
+        }
+        let Ok(rd) = std::fs::read_dir(schemes_dir) else {
+            return out;
+        };
+        let mut dirs: Vec<PathBuf> = rd
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        dirs.sort();
+        for dir in dirs {
+            let Some(name) = dir.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name.starts_with('.')
+                || name.eq_ignore_ascii_case(PUBLIC_DIR)
+                || name.eq_ignore_ascii_case("build")
+                || name.eq_ignore_ascii_case("removed")
+                || name.eq_ignore_ascii_case("__MACOSX")
+            {
+                continue;
+            }
+            if recognized_ids.contains(name) {
+                continue;
+            }
+            let content_dir = crate::code_schemes::unwrap_single_scheme_dir(&dir);
+            let reason = if !is_valid_id(name) {
+                "目录名含非法路径字符或与保留名称/内置方案重名".to_owned()
+            } else {
+                let toml_path = content_dir.join("scheme.toml");
+                if toml_path.is_file() {
+                    match std::fs::read_to_string(&toml_path) {
+                        Ok(raw) => match toml::from_str::<toml::Value>(&raw) {
+                            Ok(val) => {
+                                let table = val.get("table").and_then(|v| v.as_str()).unwrap_or("table.tsv");
+                                format!("未找到有效码表（{table}）或 Rime .dict.yaml")
+                            }
+                            Err(e) => format!("scheme.toml 格式有误：{e}"),
+                        },
+                        Err(e) => format!("无法读取 scheme.toml：{e}"),
+                    }
+                } else {
+                    "未发现 *.schema.yaml / *.dict.yaml / table.tsv 或 scheme.toml".to_owned()
+                }
+            };
+            out.push((name.to_owned(), reason));
+        }
+        out
     }
 
     /// 读取 `schemes_dir/schemes.toml`；不存在或解析失败时返回空清单并记告警，不影响自动扫描。
@@ -515,6 +661,36 @@ kind = "aux"
         assert_eq!(overlay.aux_alphabet.as_deref(), Some("aeiuvo"));
         assert_eq!(overlay.select_second.as_deref(), Some(""));
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn loads_local_scheme_toml_even_without_manifest_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "yima-manifest-local-only-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let scheme_dir = dir.join("my_custom");
+        std::fs::create_dir_all(&scheme_dir).unwrap();
+        std::fs::write(
+            scheme_dir.join("scheme.toml"),
+            r#"
+id = "my_custom"
+name = "单方案配置文件测试"
+independent_dict = true
+[overlay]
+page_size = 6
+"#,
+        )
+        .unwrap();
+
+        let manifest = SchemeManifest::load(&dir);
+        let entry = manifest
+            .find("my_custom", "")
+            .expect("无 schemes.toml 总表时仍应吸收子目录 scheme.toml");
+        assert!(entry.independent_dict);
+        assert_eq!(entry.overlay.as_ref().and_then(|o| o.page_size), Some(6));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -190,8 +190,15 @@ fn probe_with_cache(
     hash_cache: &mut HashCache,
 ) -> Option<Probe> {
     let custom = dirs.user.as_ref().map(yima_platform::UserDirs::custom);
-    let schemes = custom.as_ref().map(|root| root.join("schemes"));
+    let local_schemes = custom.as_ref().map(|root| root.join("schemes"));
+    let schemes = dirs
+        .user
+        .as_ref()
+        .map(|u| u.schemes_dir(&config.general.schemes_dir));
     let manifest = schemes
+        .as_deref()
+        .map(|s| SchemeManifest::load_with_local_overrides(s, local_schemes.as_deref()));
+    let checked = schemes
         .as_deref()
         .map(SchemeManifest::load_checked)
         .transpose();
@@ -199,14 +206,14 @@ fn probe_with_cache(
         &config,
         dirs,
         bundled,
-        manifest.as_ref().ok().and_then(Option::as_ref),
+        manifest.as_ref(),
         hash_cache,
     );
     if previous == Some(&snapshot) {
         return None;
     }
-    let ready = match manifest {
-        Ok(manifest) => prepare(
+    let ready = match checked {
+        Ok(_) => prepare(
             config.clone(),
             dirs,
             bundled,
@@ -224,10 +231,7 @@ fn probe_with_cache(
     };
     let now_manifest = schemes
         .as_deref()
-        .map(SchemeManifest::load_checked)
-        .transpose()
-        .ok()
-        .flatten();
+        .map(|s| SchemeManifest::load_with_local_overrides(s, local_schemes.as_deref()));
     let current = source_snapshot_cached(&config, dirs, bundled, now_manifest.as_ref(), hash_cache);
     if current != snapshot {
         // 写入途中读到的不发布，也不把它记为已经尝试。
@@ -245,7 +249,7 @@ fn selected_aux(config: &Config, dirs: &DataDirs) -> (yima_platform::AuxCodeConf
     if !(aux.enabled && !aux.scheme.trim().is_empty())
         && let Some(id) = config.general.custom_shuangpin()
         && dirs
-            .aux_sources()
+            .aux_sources_for(config)
             .options()
             .iter()
             .any(|(key, _)| *key == id)
@@ -289,7 +293,7 @@ fn prepare(
     {
         return None;
     }
-    let aux_sources = dirs.aux_sources();
+    let aux_sources = dirs.aux_sources_for(&config);
     let aux = aux_sources.load_current(&aux_cfg);
     if (aux_cfg.enabled && aux.is_empty() && (aux_loaded || implicit_aux))
         || (aux_cfg.enabled
@@ -328,7 +332,7 @@ fn prepare(
         .filter(|entry| config.general.scheme().is_on() && !entry.dicts.is_empty());
     let extras = if let Some(declaration) = declaration {
         let user = dirs.user.as_ref()?;
-        let root = user.custom().join("schemes");
+        let root = user.schemes_dir(&config.general.schemes_dir);
         let source_paths = declaration.resolve_dict_paths(&root);
         // 不把缺失或损坏的附件当成用户删除了清单项。
         let expected = declaration
@@ -341,10 +345,19 @@ fn prepare(
         if source_paths.len() != expected {
             return None;
         }
-        let dir = declaration
-            .resolve_path(&root)
-            .filter(|path| path.is_dir())
-            .unwrap_or_else(|| root.join(phonetic));
+        let local_schemes = user.custom().join("schemes");
+        let dir = if yima_platform::code_schemes::is_single_scheme_root(&root, Some(&local_schemes))
+            && root.file_name().and_then(|n| n.to_str()) == Some(phonetic)
+        {
+            yima_platform::code_schemes::unwrap_single_scheme_dir(&root)
+        } else {
+            declaration
+                .resolve_path(&root)
+                .filter(|path| path.is_dir())
+                .map(|path| yima_platform::code_schemes::unwrap_single_scheme_dir(&path))
+                .unwrap_or_else(|| root.join(phonetic))
+        };
+        let build_dir = user.scheme_build_dir(phonetic, &dir);
         let name = if declaration.name.trim().is_empty() {
             phonetic
         } else {
@@ -357,7 +370,7 @@ fn prepare(
                 scheme_dir: dir.clone(),
                 source,
             }
-            .load_current()
+            .load_current_in(&build_dir)
             .ok()?;
             dict.set_user(true);
             tables.push(dict);
@@ -389,8 +402,14 @@ fn source_snapshot_cached(
     use yima_platform::{code_schemes, code_tables::AuxSource};
     let mut paths = Vec::new();
     let custom = dirs.user.as_ref().map(yima_platform::UserDirs::custom);
+    let schemes_override = dirs.user.as_ref().and_then(|u| {
+        (!config.general.schemes_dir.trim().is_empty())
+            .then(|| u.schemes_dir(&config.general.schemes_dir))
+    });
     if let Some(root) = &custom {
-        let schemes = root.join("schemes");
+        let schemes = schemes_override
+            .clone()
+            .unwrap_or_else(|| root.join("schemes"));
         paths.push(schemes.join(MANIFEST_FILE));
         for id in [
             config.general.custom_shuangpin(),
@@ -435,12 +454,13 @@ fn source_snapshot_cached(
         }
     }
     if let Some(id) = config.general.code()
-        && let Some(entry) = code_schemes::find(&id, custom.as_deref(), bundled)
+        && let Some(entry) =
+            code_schemes::find_in(&id, custom.as_deref(), schemes_override.as_deref(), bundled)
     {
         paths.extend(entry.source_files().map(Path::to_path_buf));
     }
     let (aux, _) = selected_aux(config, dirs);
-    let options = dirs.aux_sources().options();
+    let options = dirs.aux_sources_for(config).options();
     if let Some(id) = aux.pick(options.iter().map(|(id, _)| id.as_str()))
         && let Some((_, source)) = options.iter().find(|(key, _)| key == id)
     {

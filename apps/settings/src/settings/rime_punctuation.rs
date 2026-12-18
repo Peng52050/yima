@@ -90,7 +90,12 @@ impl Settings {
             Ok(0) => lines.push(tr("input.symbol_guide_unchanged").to_owned()),
             Ok(count) => {
                 lines.push(tr_args("input.symbol_imported", &[("count", &count)]));
+                if self.config.general.symbol_guide_key().is_none() {
+                    self.write("general", "symbol_guide_key", "/");
+                }
                 lines.push(self.symbol_guide_usage(schemes));
+                self.notify_server_reload();
+                self.refresh_symbol_statuses();
             }
             Err(error) => {
                 let target = schemes
@@ -150,12 +155,17 @@ impl Settings {
     ) {
         let line = match yima_core::import_scheme_symbols(source, schemes, scope) {
             Ok(count) => {
+                if self.config.general.symbol_guide_key().is_none() {
+                    self.write("general", "symbol_guide_key", "/");
+                }
                 let mut text = tr_args(
                     "input.symbol_scheme_saved",
                     &[("scope", &scope), ("count", &count)],
                 );
                 text.push('\n');
                 text.push_str(&self.symbol_guide_usage(schemes));
+                self.notify_server_reload();
+                self.refresh_symbol_statuses();
                 text
             }
             Err(error) => tr_args(
@@ -232,6 +242,7 @@ impl Settings {
             self.write_many([("general", "rime_punctuation", toml_edit::Value::from(value))]);
         if saved {
             self.rime_punctuation_editor = None;
+            self.notify_server_reload();
         }
         self.notice = Some((
             NOTICE,
@@ -326,6 +337,7 @@ impl Settings {
                     )
                 };
                 self.rime_import = Some(report);
+                self.notify_server_reload();
                 self.notice = Some(("rime-import", summary));
             }
             Err(err) => {
@@ -348,6 +360,7 @@ impl Settings {
                     *edit = TextEdit::multiline(&self.config.general.rime_punctuation);
                 }
                 self.rime_import = None;
+                self.notify_server_reload();
                 self.notice = Some(("rime-import", tr("notice.rime_restored").to_owned()));
             }
             Err(err) => {
@@ -368,14 +381,18 @@ impl Settings {
             } else {
                 "language.semicolon_import_scheme"
             }))
-            .add_filter(tr("shortcodes.files"), &["txt", "tsv", "yaml", "source"]);
+            .add_filter(tr("shortcodes.files"), &["txt", "tsv", "yaml", "yml", "source"]);
         if schemes.is_dir() {
             dialog = dialog.set_directory(&schemes);
         }
         let Some(src) = dialog.pick_file() else {
             return;
         };
-        let raw = match std::fs::read_to_string(&src) {
+        self.import_custom_symbols_file(&src, &schemes, global);
+    }
+
+    pub(super) fn import_custom_symbols_file(&mut self, src: &Path, schemes: &Path, global: bool) {
+        let raw = match std::fs::read_to_string(src) {
             Ok(s) => s,
             Err(err) => {
                 self.notice = Some((
@@ -397,44 +414,65 @@ impl Settings {
             Some(id) => self.shortcode_name(id),
             None => tr("common.scope_global").to_owned(),
         };
-        match yima_core::import_semicolon_phrases(&raw, &schemes, scope.as_deref(), false) {
-            Ok((count, shortcodes_extra)) => {
-                if shortcodes_extra > 0 {
-                    let split = yima_core::split_semicolon_and_shortcodes(&raw);
-                    let sc_scope = scope.unwrap_or_else(|| yima_core::SYMBOLS_SHARED_DIR.to_owned());
-                    self.semicolon_split_shortcodes =
-                        Some((sc_scope, split.shortcode_source, shortcodes_extra));
+        let is_yaml = src
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "yaml" | "yml"));
+        let split = yima_core::split_semicolon_and_shortcodes(&raw);
+        if !is_yaml && split.semicolon_count > 0 {
+            match yima_core::import_semicolon_phrases(&raw, schemes, scope.as_deref(), false) {
+                Ok((count, shortcodes_extra)) => {
+                    self.notify_server_reload();
+                    self.refresh_symbol_statuses();
+                    if shortcodes_extra > 0 {
+                        let sc_scope =
+                            scope.unwrap_or_else(|| yima_core::SYMBOLS_SHARED_DIR.to_owned());
+                        self.semicolon_split_shortcodes =
+                            Some((sc_scope, split.shortcode_source, shortcodes_extra));
+                        self.notice = Some((
+                            "semicolon-guide",
+                            tr_args(
+                                "language.semicolon_saved_with_split",
+                                &[
+                                    ("scope", &scope_name),
+                                    ("count", &count),
+                                    ("shortcodes", &shortcodes_extra),
+                                ],
+                            ),
+                        ));
+                    } else {
+                        self.semicolon_split_shortcodes = None;
+                        self.notice = Some((
+                            "semicolon-guide",
+                            tr_args(
+                                "language.semicolon_saved",
+                                &[("scope", &scope_name), ("count", &count)],
+                            ),
+                        ));
+                    }
+                    return;
+                }
+                Err(err) => {
                     self.notice = Some((
                         "semicolon-guide",
                         tr_args(
-                            "language.semicolon_saved_with_split",
-                            &[
-                                ("scope", &scope_name),
-                                ("count", &count),
-                                ("shortcodes", &shortcodes_extra),
-                            ],
+                            "language.semicolon_import_failed",
+                            &[("error", &err.to_string())],
                         ),
                     ));
-                } else {
-                    self.semicolon_split_shortcodes = None;
-                    self.notice = Some((
-                        "semicolon-guide",
-                        tr_args(
-                            "language.semicolon_saved",
-                            &[("scope", &scope_name), ("count", &count)],
-                        ),
-                    ));
+                    return;
                 }
             }
-            Err(err) => {
-                self.notice = Some((
-                    "semicolon-guide",
-                    tr_args(
-                        "language.semicolon_import_failed",
-                        &[("error", &err.to_string())],
-                    ),
-                ));
-            }
+        }
+        // Rime symbols.yaml / .yml 或 `/` 引导自定义 TXT：按全局 / 方案专用分别导入，不覆盖已有分号引导表
+        self.semicolon_split_shortcodes = None;
+        if global {
+            self.import_symbol_table(src, schemes);
+        } else if let Some(id) = scope.as_deref() {
+            self.import_current_scheme_symbols(src, schemes, id);
+        }
+        if let Some((_, msg)) = self.notice.take() {
+            self.notice = Some(("semicolon-guide", msg));
         }
     }
 
@@ -453,6 +491,7 @@ impl Settings {
         let scope_name = self.shortcode_name(&scope);
         match yima_core::ShortcodeTable::import_previewed(&schemes, &scope, preview.table, true) {
             Ok(count) => {
+                self.notify_server_reload();
                 self.notice = Some((
                     "semicolon-guide",
                     tr_args(
@@ -485,6 +524,8 @@ impl Settings {
         };
         match yima_core::restore_semicolon_phrases(&schemes, scope.as_deref()) {
             Ok(count) => {
+                self.notify_server_reload();
+                self.refresh_symbol_statuses();
                 self.notice = Some((
                     "semicolon-guide",
                     tr_args(
@@ -605,6 +646,47 @@ mod tests {
             })
         );
         assert_eq!(settings.config.general.symbol_guide_key(), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn import_custom_symbols_file_accepts_both_rime_yaml_and_semicolon_txt() {
+        let dir = std::env::temp_dir().join(format!(
+            "yima-settings-custom-sym-{}-{:x}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = dir.join("config.toml");
+        std::fs::write(&config, "[general]\nsymbol_guide_key = \"/\"\n").unwrap();
+        let schemes = dir.join("schemes");
+        let rime_yaml = dir.join("symbols.yaml");
+        std::fs::write(
+            &rime_yaml,
+            "punctuator:\n  symbols:\n    '/jt': ['→', '←']\n",
+        )
+        .unwrap();
+        let semi_txt = dir.join("use_symbols.txt");
+        std::fs::write(&semi_txt, "；\t;;\n@\t;a\n").unwrap();
+
+        let mut settings = Settings::load(config);
+        settings.import_custom_symbols_file(&rime_yaml, &schemes, true);
+        assert_eq!(
+            settings.notice.as_ref().map(|(k, _)| *k),
+            Some("semicolon-guide")
+        );
+        settings.import_custom_symbols_file(&semi_txt, &schemes, true);
+        assert_eq!(
+            settings.notice.as_ref().map(|(k, _)| *k),
+            Some("semicolon-guide")
+        );
+
+        let public = schemes.join(yima_core::SYMBOLS_SHARED_DIR);
+        assert!(public.join(yima_core::SYMBOLS_BIN_FILE).is_file());
+        assert!(public.join(yima_core::USE_SYMBOLS_BIN_FILE).is_file());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

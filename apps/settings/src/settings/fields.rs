@@ -74,8 +74,12 @@ impl Settings {
             FieldId::DingMinorKeys => self.current_ding_rule().minor_keys,
             FieldId::DingPattern => self.current_ding_rule().pattern,
             FieldId::SuperTipsCommitKey => self.config.super_tips.commit_key.clone(),
+            FieldId::ReverseChaiziPrefix => self.config.reverse_lookup.chaizi_prefix.clone(),
             FieldId::ReverseStrokePrefix => self.config.reverse_lookup.stroke_prefix.clone(),
             FieldId::ReverseShapePrefix => self.config.reverse_lookup.shape_prefix.clone(),
+            FieldId::ReverseStandalonePinyinPrefix => {
+                self.config.reverse_lookup.standalone_pinyin_prefix.clone()
+            }
             FieldId::ReversePinyinPrefix => self.config.reverse_lookup.pinyin_prefix.clone(),
             FieldId::DownloadCustomMirror => self.config.download.custom_mirror_url.clone(),
             FieldId::DownloadProxy => self.config.download.proxy.clone(),
@@ -84,10 +88,12 @@ impl Settings {
             FieldId::PhraseCode | FieldId::PhraseWeight | FieldId::PhraseText => return,
         };
         self.fields.insert(id, TextEdit::new(value));
+        self.dirty_fields.remove(&id);
     }
 
     /// 存一个输入框：没改的不存；清空等于不改，保持半角的符号与自定义模糊音除外（清空就是一个都不要）。
     pub(super) fn commit(&mut self, id: FieldId) {
+        self.dirty_fields.remove(&id);
         let Some(text) = self
             .fields
             .get(&id)
@@ -158,6 +164,7 @@ impl Settings {
                 };
                 match yima_platform::save_webdav_password(user_dir, &text) {
                     Ok(()) => {
+                        self.refresh_webdav_password_status();
                         self.notice = Some(("webdav", tr("notice.webdav_pwd_saved").to_owned()));
                     }
                     Err(err) => {
@@ -283,22 +290,20 @@ impl Settings {
                     }
                 }
             }
-            FieldId::ReverseStrokePrefix
+            FieldId::ReverseChaiziPrefix
+            | FieldId::ReverseStrokePrefix
             | FieldId::ReverseShapePrefix
+            | FieldId::ReverseStandalonePinyinPrefix
             | FieldId::ReversePinyinPrefix => {
                 let norm = text.trim().to_ascii_lowercase();
                 if norm.is_empty() {
-                    let fallback = match id {
-                        FieldId::ReverseStrokePrefix => "ub",
-                        FieldId::ReverseShapePrefix => "ux",
-                        _ => "z",
-                    };
-                    self.write("reverse_lookup", id.key(), fallback);
+                    self.write("reverse_lookup", id.key(), "");
                     self.notice = Some((
                         "reverse_lookup",
-                        tr_args("notice.rev_prefix_reset", &[("prefix", &fallback)]),
+                        tr("notice.rev_prefix_disabled").to_owned(),
                     ));
-                } else if !norm.chars().all(|c| c.is_ascii_graphic()) {
+                } else if !norm.chars().all(|c| c.is_ascii_graphic()) || norm.chars().count() > 2
+                {
                     self.notice =
                         Some(("reverse_lookup", tr("notice.rev_prefix_invalid").to_owned()));
                 } else {

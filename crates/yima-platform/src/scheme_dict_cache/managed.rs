@@ -30,7 +30,16 @@ pub(crate) struct ManagedCache {
 
 impl ManagedCache {
     pub(crate) fn new(scheme_dir: &Path, source: &Path, category: &str, name: &str) -> Self {
-        let build = scheme_dir.join("build");
+        Self::with_build_dir(scheme_dir.join("build"), scheme_dir, source, category, name)
+    }
+
+    pub(crate) fn with_build_dir(
+        build: PathBuf,
+        scheme_dir: &Path,
+        source: &Path,
+        category: &str,
+        name: &str,
+    ) -> Self {
         // 规范化目录而非最后一级路径：源被删掉时仍能找到同一缓存。
         let identity_path = source.parent().zip(source.file_name()).map_or_else(
             || source.to_owned(),

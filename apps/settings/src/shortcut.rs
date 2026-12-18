@@ -273,8 +273,7 @@ impl Shortcut {
                 .unwrap_or_else(|| tr("shortcuts.unset").to_owned()),
             Self::WordMakingKey => config
                 .general
-                .word_making_key()
-                .map(|c| c.to_string())
+                .word_making_prefix()
                 .unwrap_or_else(|| tr("shortcuts.unset").to_owned()),
             Self::CommitMakeWord => shortcut
                 .commit_make_word
@@ -361,7 +360,7 @@ impl Shortcut {
             Self::SwitchScheme => config.shortcut.switch_scheme.is_some(),
             Self::AuxCodeGatherKey => config.general.aux_code_gather_key().is_some(),
             Self::SymbolGuideKey => config.general.symbol_guide_key().is_some(),
-            Self::WordMakingKey => config.general.word_making_key().is_some(),
+            Self::WordMakingKey => config.general.word_making_prefix().is_some(),
             Self::CommitMakeWord => config.shortcut.commit_make_word.is_some(),
             Self::ToggleDingMode => config.shortcut.toggle_ding_mode.is_some(),
             Self::DeleteUserCodeWord => config.shortcut.delete_user_code_word.is_some(),

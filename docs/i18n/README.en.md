@@ -48,7 +48,7 @@ The video shows Yima typing long sentences with a local sentence model on macOS.
 | Linux | deb / rpm packages, AppImage or a source install; candidates use the Fcitx5, IBus or Fcitx4 candidate panel. See [Linux](https://github.com/Peng52050/yima/docs/platforms/linux) |
 | Android 8.0+ | Preview. Download the arm64 APK from [GitHub Releases](https://github.com/Peng52050/yima/releases/latest); see [Android](https://github.com/Peng52050/yima/docs/platforms/android) for how to enable it, and [apps/android](../../apps/android/README.md) to build from source |
 
-For what each platform supports, see [Platform differences](https://github.com/Peng52050/yima/docs/platforms/differences). Once installed, select Yima in your system's input methods and start typing; for a first run, read [Your first input](https://github.com/Peng52050/yima/docs/getting-started/first-input).
+For what each platform supports, see [Platform differences](https://github.com/Peng52050/yima/docs/platforms/differences). Once installed, select Yima in your system's input methods and start typing; for a first run, read [Your first input](https://github.com/Peng52050/yima/docs/getting-started/first-input). If you'd rather not install, there's also an [install-free Windows portable build](docs/user/getting-started/portable.md) — extract and run, with self-contained data.
 
 **Official release channels**: these are the only ones for now; a "Yima" from anywhere else isn't an official release.
 
@@ -57,6 +57,20 @@ For what each platform supports, see [Platform differences](https://github.com/P
 - The Quark Drive link given in each version's changelog
 
 Yima isn't published in any package manager yet.
+
+## Local models
+
+Sentence conversion runs entirely on your device — no account, no network, no input ever sent out. A self-trained trigram model **Hanzhang Zhangju** ships in the package (zero extra download or memory). For better long-sentence and context accuracy, download optional local neural models under "Settings → Experiments"; all run offline on your CPU, no discrete GPU needed:
+
+| Model | Strength | Size / extra memory | Best for |
+|---|---|---|---|
+| Hanzhang Zhangju (bundled) | Trigram, fastest, zero overhead | bundled / +0 MB | Older machines, pure-Wubi users |
+| Zhiyi Feather | Context re-ranking, quickest response | ~41 MB / +55–65 MB | Thin laptops, battery life |
+| Zhiyi Flash (recommended) | Balanced speed and accuracy | ~167 MB / +167–233 MB | 16 GB+ daily drivers |
+| Zhiyi Pumpkin | Highest first-choice rate with context | ~194 MB / +214–265 MB | Ample hardware, top first-pass rate |
+| Hanzhang Tongbian | P2C pinyin-to-text, no dictionary segmentation | ~40 MB / +50–60 MB | Out-of-dictionary words, mixed CN/EN, Shuangpin |
+
+The three Zhiyi tiers are trained and licensed for Yima by the author of [Zhiyi IME](https://github.com/dd1000001000/zhiyi_ime); Hanzhang Zhangju and Tongbian are trained by the Yima team. Only one model is active at a time; turning them all off falls back to the bundled Hanzhang Zhangju. For how to choose, measured results and methodology, see [Sentence input](docs/user/input/sentence.md) and [Model benchmark](docs/user/input/model-benchmark.md).
 
 ## Data and privacy
 

@@ -49,9 +49,11 @@ pub enum FieldId {
     /// Super Tips 快捷上屏单键。
     SuperTipsCommitKey,
 
-    /// `[reverse_lookup]` 多路反查前缀（独立笔画 / 形码 / 形码临时拼音）。
+    /// `[reverse_lookup]` 多路反查前缀（拆字 / 独立笔画 / 形码 / 独立拼音 / 形码临时拼音）。
+    ReverseChaiziPrefix,
     ReverseStrokePrefix,
     ReverseShapePrefix,
+    ReverseStandalonePinyinPrefix,
     ReversePinyinPrefix,
 
     /// `[download]` 自定义镜像基址与代理地址。
@@ -65,7 +67,7 @@ pub enum FieldId {
 
 impl FieldId {
     /// 存进配置的那几个（短语的几个随卡片一起存）。
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 31] = [
         Self::BaseUrl,
         Self::Model,
         Self::ApiKey,
@@ -88,8 +90,10 @@ impl FieldId {
         Self::DingMinorKeys,
         Self::DingPattern,
         Self::SuperTipsCommitKey,
+        Self::ReverseChaiziPrefix,
         Self::ReverseStrokePrefix,
         Self::ReverseShapePrefix,
+        Self::ReverseStandalonePinyinPrefix,
         Self::ReversePinyinPrefix,
         Self::DownloadCustomMirror,
         Self::DownloadProxy,
@@ -128,8 +132,10 @@ impl FieldId {
             Self::DingMinorKeys => "ding_minor_keys",
             Self::DingPattern => "ding_pattern",
             Self::SuperTipsCommitKey => "commit_key",
+            Self::ReverseChaiziPrefix => "chaizi_prefix",
             Self::ReverseStrokePrefix => "stroke_prefix",
             Self::ReverseShapePrefix => "shape_prefix",
+            Self::ReverseStandalonePinyinPrefix => "standalone_pinyin_prefix",
             Self::ReversePinyinPrefix => "pinyin_prefix",
             Self::DownloadCustomMirror => "custom_mirror_url",
             Self::DownloadProxy => "proxy",

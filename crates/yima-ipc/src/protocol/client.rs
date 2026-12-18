@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use super::indicator::IndicatorCommand;
 use super::key::KeyEvent;
 use super::screen_rect::ScreenRect;
-use super::session::SessionId;
+use super::session::{InputPrivacy, SessionId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClientMessage {
@@ -31,6 +31,10 @@ pub enum ClientMessage {
     Privacy {
         session: SessionId,
         private: bool,
+    },
+    PrivacyLevel {
+        session: SessionId,
+        level: InputPrivacy,
     },
     Selection {
         session: SessionId,
@@ -65,6 +69,10 @@ pub enum ClientMessage {
         session: SessionId,
         command: IndicatorCommand,
     },
+    /// 请求服务端立即从磁盘热重载已编译二进制资源（替代运行期轮询）。
+    ReloadBinaries {
+        session: SessionId,
+    },
     CloseSession {
         session: SessionId,
     },
@@ -79,6 +87,7 @@ impl ClientMessage {
             | Self::Poll { session }
             | Self::Surrounding { session, .. }
             | Self::Privacy { session, .. }
+            | Self::PrivacyLevel { session, .. }
             | Self::Selection { session, .. }
             | Self::PositionCandidates { session, .. }
             | Self::HideCandidates { session }
@@ -87,6 +96,7 @@ impl ClientMessage {
             | Self::SyncMode { session }
             | Self::ImeSwitched { session }
             | Self::Indicator { session, .. }
+            | Self::ReloadBinaries { session }
             | Self::CloseSession { session } => session,
         }
     }

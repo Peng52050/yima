@@ -21,14 +21,33 @@ pub const KIND: &str = "shuangpin";
 
 /// 全部可用的双拼方案：随包的在前，用户的在后，各自按 id 排；同 id 时用户的占随包那个位置。
 pub fn list(user_dir: Option<&Path>, bundled: Option<&Path>) -> Vec<ShuangpinSchemeEntry> {
+    list_in(user_dir, None, bundled)
+}
+
+/// 支持自定义 `schemes_dir_override`（留空沿用 `user_dir/schemes`）。
+pub fn list_in(
+    user_dir: Option<&Path>,
+    schemes_dir_override: Option<&Path>,
+    bundled: Option<&Path>,
+) -> Vec<ShuangpinSchemeEntry> {
     let mut entries = bundled.map_or_else(Vec::new, scan);
     if let Some(user_dir) = user_dir {
-        let schemes_dir = user_dir.join(DIR);
-        let manifest = crate::scheme_manifest::SchemeManifest::load(&schemes_dir);
-        for entry in scan(&schemes_dir) {
-            match entries.iter_mut().find(|bundled| bundled.id == entry.id) {
-                Some(slot) => *slot = entry,
-                None => entries.push(entry),
+        let local_schemes_dir = user_dir.join(DIR);
+        let schemes_dir = schemes_dir_override
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| local_schemes_dir.clone());
+        let local_opt = Some(local_schemes_dir.as_path());
+        let manifest = crate::scheme_manifest::SchemeManifest::load_with_local_overrides(
+            &schemes_dir,
+            local_opt,
+        );
+        for (id, content_dir) in crate::code_schemes::collect_candidate_dirs(&schemes_dir, local_opt)
+        {
+            if let Some(entry) = read_named(&id, &content_dir) {
+                match entries.iter_mut().find(|bundled| bundled.id == entry.id) {
+                    Some(slot) => *slot = entry,
+                    None => entries.push(entry),
+                }
             }
         }
         for m in &manifest.schemes {
@@ -61,7 +80,16 @@ pub fn find(
     user_dir: Option<&Path>,
     bundled: Option<&Path>,
 ) -> Option<ShuangpinSchemeEntry> {
-    list(user_dir, bundled)
+    find_in(id, user_dir, None, bundled)
+}
+
+pub fn find_in(
+    id: &str,
+    user_dir: Option<&Path>,
+    schemes_dir_override: Option<&Path>,
+    bundled: Option<&Path>,
+) -> Option<ShuangpinSchemeEntry> {
+    list_in(user_dir, schemes_dir_override, bundled)
         .into_iter()
         .find(|entry| entry.id == id)
 }
@@ -85,8 +113,13 @@ fn scan(dir: &Path) -> Vec<ShuangpinSchemeEntry> {
     entries
 }
 
-/// 读一个方案目录；不是双拼方案时静默跳过，是但写错了记日志跳过（一套坏了不能拖垮别的）。
 fn read(dir: &Path) -> Option<ShuangpinSchemeEntry> {
+    let id = dir.file_name()?.to_str()?.to_owned();
+    let content_dir = crate::code_schemes::unwrap_single_scheme_dir(dir);
+    read_named(&id, &content_dir)
+}
+
+fn read_named(id: &str, dir: &Path) -> Option<ShuangpinSchemeEntry> {
     let path = dir.join(DESCRIPTOR);
     let text = std::fs::read_to_string(&path).ok()?;
     let descriptor: Descriptor = match toml::from_str(&text) {
@@ -97,14 +130,14 @@ fn read(dir: &Path) -> Option<ShuangpinSchemeEntry> {
     if descriptor.kind != KIND {
         return None;
     }
-    let id = dir.file_name()?.to_str()?.to_owned();
+    let id = id.to_owned();
     // `wubi86` 在 `scheme` 里是老配置「拼音关」的写法，不能当双拼方案的 id
     if !is_valid_id(&id) || id == WUBI86 {
         tracing::warn!(dir = %dir.display(), "双拼方案的目录名不能当 id，跳过");
         return None;
     }
     let label = match descriptor.name.trim() {
-        "" => id.clone(),
+        "" | crate::code_schemes::TEMPLATE_PLACEHOLDER_NAME => id.clone(),
         name => name.to_owned(),
     };
     let meta = descriptor.meta.clone();

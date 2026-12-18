@@ -44,15 +44,40 @@ impl Engine {
         rest: String,
         start: Instant,
     ) -> Result<Query, ParseError> {
+        self.query_phonetic_core(keys, rest, start, true)
+    }
+
+    /// 忽略双拼与注音映射，按纯全拼切分查询（供 `` `y `` 独立拼音反查使用）。
+    pub(in crate::engine) fn query_phonetic_plain(
+        &self,
+        keys: &str,
+        rest: String,
+        start: Instant,
+    ) -> Result<Query, ParseError> {
+        self.query_phonetic_core(keys, rest, start, false)
+    }
+
+    fn query_phonetic_core(
+        &self,
+        keys: &str,
+        rest: String,
+        start: Instant,
+        allow_shuangpin: bool,
+    ) -> Result<Query, ParseError> {
         // 双拼先解成全拼（音节间已用 `'` 连好，切分没有歧义），之后与全拼同路；解不动的键当尾巴。
         // 开了混输时一段键有多条读法，主读法管显示与尾巴，其余读法只多给切分
-        let readings = self.decode_readings(keys);
+        let sp = allow_shuangpin && self.shuangpin.is_some();
+        let readings = if allow_shuangpin {
+            self.decode_readings(keys)
+        } else {
+            Vec::new()
+        };
         let decoded = readings.first();
         let scope: &str = decoded.map_or(keys, |d| d.pinyin());
         // 末尾是英文词（`woxiangxuehaorust` / 双拼 `woderust`）：拼音候选与整句只按头段算，尾段整个跟在整句后面。
         // 整段也能读成拼音时（`database`、`…rust` 当简拼）两种读法比分，英文赢了才按头段算，
         // 输了整段按拼音读、英文读法排在拼音整句后面
-        let english_tail = if !self.zhuyin {
+        let english_tail = if allow_shuangpin && !self.zhuyin {
             self.split_english_tail(keys)
         } else {
             None
@@ -62,7 +87,8 @@ impl Engine {
             .is_some_and(|t| !t.competes || self.mixed_beats_plain(keys, t));
         // 开头是英文词、后接完整拼音（`firefoxliulanqi` → Firefox浏览器、`githubvhhc` → GitHub账号）：
         // 句末英文未胜出且不在辅码筛词态时尝试，胜出则走独立分支，避免把尾段拼音词裸放到头段导致上屏消费错位
-        if !head_wins
+        if allow_shuangpin
+            && !head_wins
             && !self.zhuyin
             && self.aux_filter().is_none()
             && let Some(english_head) = self.split_english_head(keys)
@@ -71,7 +97,7 @@ impl Engine {
         {
             return Ok(query);
         }
-        let shuangpin_head_decoded = (head_wins && self.shuangpin.is_some())
+        let shuangpin_head_decoded = (head_wins && sp)
             .then(|| {
                 english_tail
                     .as_ref()
@@ -128,7 +154,7 @@ impl Engine {
         };
         // 连第一个字母都切不动（`impor`）：双拼若首音节就敲错（如小鹤 `nohc` → `nihc`）先试纠错，
         // 仍救不回来再只出英文词 / 补全、快捷候选
-        let early_correction = if parsed.is_err() && self.shuangpin.is_some() && !head_wins {
+        let early_correction = if parsed.is_err() && sp && !head_wins {
             self.active_correction(keys)
         } else {
             None
@@ -187,7 +213,7 @@ impl Engine {
         let correction = if early_correction.is_some() {
             early_correction
         } else if unlikely && !head_wins {
-            let target = if self.shuangpin.is_some() {
+            let target = if sp {
                 keys
             } else {
                 scope
@@ -440,7 +466,7 @@ impl Engine {
         // 同输入串（候选覆盖的那段字母）下选过的优先；上下文是上一个上屏的词（句首为 None）：
         // `ba` 在「做了」后面出 吧、句首出 把
         let log_total = (self.total_frequency() as f64).max(1.0).ln();
-        let shuangpin_corrected = self.shuangpin.is_some() && correction.is_some();
+        let shuangpin_corrected = sp && correction.is_some();
         let letters = if shuangpin_corrected {
             correction
                 .as_ref()

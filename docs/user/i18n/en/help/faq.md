@@ -16,6 +16,15 @@ A known issue; switch to it by hand once. It will be fixed in the signed release
 **Nothing changed after installing a new version** (Windows)
 Programs that were already open before the upgrade only pick up the new version after you reopen them; switching away from the input method and back inside them doesn't help, and the taskbar search box only uses the new version after File Explorer restarts. Changing settings isn't affected.
 
+**The portable build won't open / Yima isn't in the input list** (Windows)
+Make sure you extracted it to a fixed folder (don't run it from inside the zip), double-click `yima.exe`, then log out and back in. Some security tools block input-method DLLs loaded into applications; add the whole folder to the whitelist and retry. See [Windows portable](../getting-started/portable.md).
+
+**Settings and dictionaries disappeared after a portable upgrade** (Windows)
+When upgrading, overwrite `bin\` and `data\` with the new version but keep the `user\` folder; quit Yima fully before upgrading. Settings and input habits live in `user\` — see [Upgrade and migrate](../getting-started/portable.md#upgrade-and-migrate).
+
+**How do I start the portable build at login?** (Windows)
+The portable build writes no startup entry. Place a shortcut to `yima.exe` in the Startup folder (`Win + R`, type `shell:startup`).
+
 ## The candidate window
 
 **The candidate window is hidden behind the Start menu, the taskbar search box or Settings** (Windows)

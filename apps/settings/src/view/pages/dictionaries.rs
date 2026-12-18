@@ -23,6 +23,7 @@ use crate::page_id::PageId;
 use crate::stats::language_name;
 use crate::support::Feature;
 use crate::view::Page;
+use crate::view::parts::controls::toggle_info;
 use crate::view::parts::download::{DownloadStatus, labels, megabytes};
 use crate::view::parts::lists::{
     domain_grid, entry_row, import_row, license_label, toggle_disabled, with_actions,
@@ -62,12 +63,27 @@ pub fn dictionaries(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Re
         theme,
         tr("dictionaries.section_bundled"),
     )?);
+    out.push(paragraph(
+        ui,
+        theme,
+        tr("dictionaries.priority_hint"),
+        Some(theme.colors.secondary),
+    )?);
+    let independent_main = toggle_info(
+        ui,
+        page,
+        tr("dictionaries.independent_main_dict"),
+        Some(tr("dictionaries.independent_main_dict_info")),
+        ("dictionaries", "independent_main_dict"),
+        config.independent_main_dict,
+        false,
+    )?;
     let domains = if library.base.is_none() && library.domains.is_empty() {
         paragraph(ui, theme, tr("dictionaries.no_bundled"), None)?
     } else {
         domain_grid(ui, page)?
     };
-    out.push(group(ui, theme, &[domains])?);
+    out.push(group(ui, theme, &[independent_main, domains])?);
 
     let mut rows = Vec::new();
     let imported = library

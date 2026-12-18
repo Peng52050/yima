@@ -192,6 +192,30 @@ fn main() -> ExitCode {
     let template = write_config_template();
     let config = load_config();
     let _log_guard = init_logging(&config);
+    if raw_args.first().map(String::as_str) == Some("--deploy") {
+        let Some(user) = yima_platform::dirs::user_dirs() else {
+            tracing::error!("--deploy 失败：找不到用户数据目录");
+            return ExitCode::FAILURE;
+        };
+        user.prepare();
+        return match yima_platform::deploy::deploy_all(&user, &config) {
+            Ok(summary) => {
+                let _ = yima_platform::deploy::send_reload_binaries();
+                tracing::info!(
+                    schemes = summary.compiled_schemes,
+                    symbols = summary.compiled_symbols,
+                    tips = summary.compiled_tips,
+                    entries = summary.total_entries,
+                    "CLI --deploy 完成"
+                );
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                tracing::error!(%error, "CLI --deploy 失败");
+                ExitCode::FAILURE
+            }
+        };
+    }
     tracing::info!(pid = std::process::id(), "Server process started");
     #[cfg(windows)]
     let _instance = {
@@ -239,9 +263,19 @@ fn main() -> ExitCode {
     let bundled_codes_dir = Some(root.join("data/generated/codes")).filter(|dir| dir.is_dir());
     let mut spec = AssemblySpec {
         glossary: glossary.clone(),
-        english_glossary: glossary_file(&root, downloads.as_deref(), Language::Chinese),
+        english_glossary: if config.general.english_in_chinese || language.is_some() {
+            glossary_file(&root, downloads.as_deref(), Language::Chinese)
+        } else {
+            None
+        },
         english: generated(&root, "english.qj"),
-        english_ipa: generated(&root, ENGLISH_PRONUNCIATIONS_FILE),
+        english_ipa: if config.general.show_english_pronunciation
+            || config.shortcut.pronounce.is_some()
+        {
+            generated(&root, ENGLISH_PRONUNCIATIONS_FILE)
+        } else {
+            None
+        },
         emoji: ["emoji-zh.tsv", "emoji-en.tsv"]
             .into_iter()
             .filter_map(|name| asset(&root, &format!("emoji/{name}")))
@@ -398,6 +432,7 @@ fn main() -> ExitCode {
         });
         router.set_vietnamese_glossary(vietnamese_glossary);
     }
+    router.set_bundled_reverse(dispatch::find_bundled_reverse(&root));
     router.configure_schemes(&config, dispatch::find_bundled_schemes(&root));
     router.configure_local_model(
         dispatch::ModelDirs {

@@ -106,6 +106,7 @@ impl Settings {
                 if let Some(edit) = self.rime_punctuation_editor.as_mut() {
                     *edit = bamboo_slip::TextEdit::multiline("");
                 }
+                self.notify_server_reload();
                 self.notice = Some((target.slot(), tr("common.cleared").to_owned()));
             }
             ClearTarget::RimeImported => {
@@ -128,6 +129,7 @@ impl Settings {
                             *edit = bamboo_slip::TextEdit::multiline("");
                         }
                         self.rime_import = None;
+                        self.notify_server_reload();
                         self.notice = Some((target.slot(), tr("common.cleared").to_owned()));
                     }
                     Err(err) => {
@@ -157,6 +159,7 @@ impl Settings {
                 if let Some(user_dir) = self.path.parent() {
                     let _ = yima_platform::save_webdav_password(user_dir, "");
                 }
+                self.refresh_webdav_password_status();
                 self.reset_field(FieldId::WebDavUrl);
                 self.reset_field(FieldId::WebDavUsername);
                 self.reset_field(FieldId::WebDavPassword);
@@ -173,9 +176,16 @@ impl Settings {
                 if let Ok(scoped) = yima_core::scheme_symbol_directory(&schemes, &scope) {
                     removed += remove_symbol_dir(&scoped);
                 }
+                if !scope.eq_ignore_ascii_case(yima_core::SYMBOLS_SHARED_DIR) {
+                    removed += remove_symbol_dir(&schemes.join(&scope));
+                }
                 removed += remove_symbol_dir(&schemes);
+                if removed > 0 {
+                    self.notify_server_reload();
+                    self.refresh_symbol_statuses();
+                }
                 self.notice = Some((
-                    target.slot(),
+                    "semicolon-guide",
                     if removed > 0 {
                         tr("common.cleared").to_owned()
                     } else {
@@ -198,8 +208,12 @@ impl Settings {
                 if matches!(target, ClearTarget::SemicolonGlobal) {
                     self.semicolon_split_shortcodes = None;
                 }
+                if removed > 0 {
+                    self.notify_server_reload();
+                    self.refresh_symbol_statuses();
+                }
                 self.notice = Some((
-                    target.slot(),
+                    "semicolon-guide",
                     if removed > 0 {
                         tr("common.cleared").to_owned()
                     } else {
@@ -217,7 +231,23 @@ impl Settings {
                 };
                 let dir = root.join(&scope);
                 let mut count = 0usize;
+                let build_or_public = if scope.eq_ignore_ascii_case(yima_core::SYMBOLS_SHARED_DIR) {
+                    dir.clone()
+                } else {
+                    dir.join("build")
+                };
+                let simp_prefix = if scope.eq_ignore_ascii_case(yima_core::SYMBOLS_SHARED_DIR) {
+                    "public_simp".to_owned()
+                } else {
+                    format!("{scope}_simp")
+                };
                 for path in [
+                    build_or_public.join(format!("{simp_prefix}.source")),
+                    build_or_public.join(format!("{simp_prefix}.previous")),
+                    build_or_public.join(format!("{simp_prefix}.ymsc")),
+                    build_or_public.join("shortcodes.source"),
+                    build_or_public.join("shortcodes.previous"),
+                    build_or_public.join("shortcodes.ymsc"),
                     dir.join("shortcodes.source"),
                     dir.join("shortcodes.previous"),
                     dir.join("build").join("shortcodes.ymsc"),
@@ -229,6 +259,7 @@ impl Settings {
                 self.notice = Some((
                     target.slot(),
                     if count > 0 {
+                        self.notify_server_reload();
                         tr("common.cleared").to_owned()
                     } else {
                         tr("common.already_empty").to_owned()
@@ -268,7 +299,10 @@ impl Settings {
                         count += 1;
                     }
                 }
-                self.library = Library::scan();
+                self.library = Library::scan_for(&self.config);
+                if count > 0 {
+                    self.notify_server_reload();
+                }
                 self.notice = Some((
                     target.slot(),
                     tr_args("common.cleared_count", &[("n", &count)]),
@@ -282,7 +316,10 @@ impl Settings {
                         count += 1;
                     }
                 }
-                self.library = Library::scan();
+                self.library = Library::scan_for(&self.config);
+                if count > 0 {
+                    self.notify_server_reload();
+                }
                 self.notice = Some((
                     target.slot(),
                     tr_args("common.cleared_count", &[("n", &count)]),
@@ -318,6 +355,7 @@ impl Settings {
                 if let Some(edit) = self.rime_punctuation_editor.as_mut() {
                     *edit = bamboo_slip::TextEdit::multiline(&rules);
                 }
+                self.notify_server_reload();
                 self.notice = Some((ClearTarget::RimePunctuation.slot(), tr("common.restored").to_owned()));
             }
             UndoSnapshot::RimeImported {
@@ -367,6 +405,7 @@ impl Settings {
                     if let Some(edit) = self.rime_punctuation_editor.as_mut() {
                         *edit = bamboo_slip::TextEdit::multiline(&rime_punctuation);
                     }
+                    self.notify_server_reload();
                     self.notice =
                         Some((ClearTarget::RimeImported.slot(), tr("common.restored").to_owned()));
                 }

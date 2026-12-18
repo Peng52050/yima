@@ -47,11 +47,12 @@ dotenvy.workspace = true
 yima-download.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11"
+toml.workspace = true
 tracing-subscriber.workspace = true
 tracing-appender.workspace = true
 
 [dev-dependencies]
-toml.workspace = true
 
 [target."cfg(windows)".dev-dependencies]
 yima-clipboard.workspace = true
