@@ -10,7 +10,7 @@
 docs/archive/
 ├── README.md                       本说明
 ├── index.json                      文档清单（字段与词库 index.json 对齐）
-├── yima-0.2.12-使用说明.md         按版本归档的文档正文
+├── yima-0.2.12-portable-guide.md    按版本归档的文档正文（文件名用 ASCII，便于 URL 编码）
 └── （后续版本继续放这里，不覆盖旧版）
 ```
 
@@ -31,7 +31,7 @@ https://github.com/Peng52050/yima/releases/download/<tag>/<file>
 例如本版使用说明：
 
 ```text
-https://github.com/Peng52050/yima/releases/download/docs-v0.2.12/yima-0.2.12-使用说明.md
+https://github.com/Peng52050/yima/releases/download/docs-v0.2.12/yima-0.2.12-portable-guide.md
 ```
 
 - 下载后按 `index.json` 里的 `sha256` 校验，不一致视为损坏。
