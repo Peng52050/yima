@@ -60,7 +60,9 @@ impl ShortcodeTable {
         // Most code buckets are small; allocate an index only for exceptionally
         // crowded codes, keeping the common case allocation-light.
         const LINEAR_LIMIT: usize = 32;
+        let mut weighted: HashMap<String, Vec<(u32, usize, String)>> = HashMap::new();
         let mut seen: HashMap<String, HashSet<Box<str>>> = HashMap::new();
+        let mut seq = 0usize;
         let canonical = is_canonical(text);
         for line in text.lines() {
             let trimmed = line.trim();
@@ -71,12 +73,16 @@ impl ShortcodeTable {
             if trimmed.is_empty() || trimmed.starts_with('#') {
                 continue;
             }
-            let cols = if line.contains('\t') {
+            let (cols, weight) = if line.contains('\t') {
                 let mut cols = line.split('\t').map(str::trim);
-                cols.next().zip(cols.next())
+                let pair = cols.next().zip(cols.next());
+                let w = cols.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+                (pair, w)
             } else {
                 let mut cols = trimmed.split_whitespace();
-                cols.next().zip(cols.next())
+                let pair = cols.next().zip(cols.next());
+                let w = cols.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+                (pair, w)
             };
             let Some((a, b)) = cols else {
                 out.invalid += 1;
@@ -100,7 +106,7 @@ impl ShortcodeTable {
                         ShortcodeColumns::Auto => {
                             out.ambiguous += 1;
                             if defer_ambiguous {
-                                out.table = Self::default();
+                                weighted.clear();
                                 seen.clear();
                             }
                             continue;
@@ -119,13 +125,18 @@ impl ShortcodeTable {
                 continue;
             }
             let code = code.to_ascii_lowercase();
-            let slot = out.table.entries.entry(code.clone()).or_default();
+            let slot = weighted.entry(code.clone()).or_default();
             let duplicate = if slot.len() < LINEAR_LIMIT {
-                slot.iter().any(|existing| existing == word)
+                if let Some(existing) = slot.iter_mut().find(|(_, _, w)| w == word) {
+                    existing.0 = existing.0.max(weight);
+                    true
+                } else {
+                    false
+                }
             } else {
                 let indexed = seen
                     .entry(code)
-                    .or_insert_with(|| slot.iter().map(|s| Box::from(s.as_str())).collect());
+                    .or_insert_with(|| slot.iter().map(|(_, _, s)| Box::from(s.as_str())).collect());
                 if indexed.contains(word) {
                     true
                 } else {
@@ -136,8 +147,16 @@ impl ShortcodeTable {
             if duplicate {
                 out.duplicates += 1;
             } else {
-                slot.push(word.to_owned());
+                slot.push((weight, seq, word.to_owned()));
+                seq += 1;
             }
+        }
+        for (code, mut items) in weighted {
+            // 词频优先（降序），同词频严格保持导入文件原始排列顺序
+            items.sort_by_key(|(w, s, _)| (std::cmp::Reverse(*w), *s));
+            out.table
+                .entries
+                .insert(code, items.into_iter().map(|(_, _, w)| w).collect());
         }
         out
     }
@@ -168,7 +187,10 @@ impl ShortcodeTable {
 fn valid_code(code: &str) -> bool {
     !code.is_empty()
         && code.bytes().any(|b| b.is_ascii_alphabetic())
-        && code.bytes().all(|b| b.is_ascii_alphanumeric())
+        && code.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(b, b'\'' | b';' | b',' | b'.' | b'/' | b'-' | b'_')
+        })
 }
 
 #[cfg(test)]
@@ -229,5 +251,18 @@ mod tests {
         let preview = ShortcodeTable::preview_import(raw, ShortcodeColumns::Auto);
         assert_eq!(preview.table.lookup("eng"), ["English"]);
         assert_eq!(preview.invalid + preview.ambiguous, 0);
+    }
+
+    #[test]
+    fn sorts_by_third_column_weight_then_line_order_and_accepts_punct_codes() {
+        let raw = "哎\ta\t0\n啊\ta\t2\n啊！\ta\t1\n啊？\ta\t1\n测试标点\ta'\t10\n分号简码\t;a\t5\n";
+        let preview = ShortcodeTable::preview_import(raw, ShortcodeColumns::Auto);
+        assert_eq!(preview.invalid + preview.ambiguous, 0);
+        assert_eq!(preview.table.lookup("a"), ["啊", "啊！", "啊？", "哎"]);
+        assert_eq!(preview.table.lookup("a'"), ["测试标点"]);
+        assert_eq!(preview.table.lookup(";a"), ["分号简码"]);
+        assert!(preview.table.has_punct_prefix("a'"));
+        assert!(preview.table.has_punct_prefix(";"));
+        assert!(!preview.table.has_punct_prefix("z"));
     }
 }

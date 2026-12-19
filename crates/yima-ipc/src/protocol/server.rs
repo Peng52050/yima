@@ -69,6 +69,8 @@ pub struct InputSettings {
     #[serde(default)]
     pub switch_scheme: Option<KeyCombo>,
     #[serde(default)]
+    pub toggle_status_bar: Option<KeyCombo>,
+    #[serde(default)]
     pub pick_char: Option<KeyCombo>,
     #[serde(default = "passthrough_fullscreen_default")]
     pub passthrough_fullscreen_games: bool,
@@ -116,6 +118,7 @@ impl Default for InputSettings {
             toggle_ding_mode: None,
             delete_user_code_word: None,
             switch_scheme: None,
+            toggle_status_bar: None,
             pick_char: None,
             passthrough_fullscreen_games: true,
         }

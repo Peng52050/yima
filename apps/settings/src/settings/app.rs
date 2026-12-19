@@ -1580,6 +1580,13 @@ impl App for Settings {
             self.notice = Some(("update", text));
             changed = true;
         }
+        if let Some(rx) = self.dirty_deploy_rx.as_ref()
+            && let Ok(items) = rx.try_recv()
+        {
+            self.dirty_deploy = items;
+            self.dirty_deploy_rx = None;
+            changed = true;
+        }
         if let Some((reload, text)) = self.webdav.finish() {
             if reload {
                 self.reload();
@@ -1597,10 +1604,14 @@ impl App for Settings {
         self.system_dark = dark;
     }
 
-    /// 切回设置窗口时重扫输入方案：用户多半是刚在访达 / 资源管理器里往 `schemes/` 放了方案。
+    /// 切回设置窗口时仅在输入页立即重扫方案，其余页面置脏标记延迟至切回输入页再扫，避免焦点切换卡顿。
     fn set_active(&mut self, active: bool) {
         if active {
-            self.library.rescan_schemes_for(&self.config);
+            if self.page == crate::page_id::PageId::Input {
+                self.library.rescan_schemes_for(&self.config);
+            } else {
+                self.schemes_dirty = true;
+            }
         }
     }
 

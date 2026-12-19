@@ -71,6 +71,27 @@ impl Library {
         Self::scan_for(&yima_platform::Config::default())
     }
 
+    /// 冷启首屏最小扫描：只读输入方案元数据，跳过大词库、领域库与释义表（首次进入「词库/候选」页时再按需补扫）。
+    pub fn scan_schemes_only(config: &yima_platform::Config) -> Self {
+        let schemes_override = schemes_override_for(config);
+        let code_schemes = scan_code_schemes_in(schemes_override.as_deref());
+        let aux_schemes = scan_aux_schemes_in(schemes_override.as_deref());
+        let shuangpin_schemes = scan_shuangpin_schemes_in(schemes_override.as_deref());
+        let scheme_diagnostics = diagnose_schemes(
+            schemes_override.as_deref(),
+            &code_schemes,
+            &aux_schemes,
+            &shuangpin_schemes,
+        );
+        Self {
+            aux_schemes,
+            code_schemes,
+            shuangpin_schemes,
+            scheme_diagnostics,
+            ..Self::default()
+        }
+    }
+
     pub fn scan_for(config: &yima_platform::Config) -> Self {
         let scan = |kind: Kind, dirs: Vec<PathBuf>| -> Vec<Entry> {
             dirs.iter()

@@ -45,7 +45,19 @@ impl Router {
             .is_some_and(|combo| combo.matches(event))
         {
             let label = self.cycle_scheme();
-            self.notice = Some(yima_platform::scheme_switch_notice(label.as_deref()));
+            let msg = yima_platform::scheme_switch_notice(label.as_deref());
+            self.show_scheme_switch_toast(msg);
+            return Effect::Changed(None);
+        }
+        if self
+            .config
+            .toggle_status_bar
+            .is_some_and(|combo| combo.matches(event))
+        {
+            if event.repeat {
+                return Effect::Navigated;
+            }
+            self.handle_status_event(crate::dispatch::StatusEvent::ToggleStatusBar);
             return Effect::Changed(None);
         }
         // 组句态左右 Shift 独立二三选（借鉴小小 `select=LSHIFT RSHIFT`）：VK_LSHIFT=0xA0 选第 2，VK_RSHIFT=0xA1 选第 3。

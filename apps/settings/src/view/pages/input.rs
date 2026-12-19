@@ -283,6 +283,92 @@ pub fn input(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, RenderErr
             Ok(custom_rows)
         })?);
     }
+    if Feature::Schemes.here() {
+        let mut all_ids: Vec<(String, String, &'static str)> = vec![(
+            "pinyin".to_owned(),
+            "全拼".to_owned(),
+            "内置拼音",
+        )];
+        for e in &page.settings.library.code_schemes {
+            let kind = if e.bundled { "内置形码" } else { "自定义形码" };
+            all_ids.push((format!("code:{}", e.id), e.label.clone(), kind));
+        }
+        for e in &page.settings.library.shuangpin_schemes {
+            all_ids.push((e.id.clone(), e.label.clone(), "自定义双拼"));
+        }
+        let all_id_keys: Vec<String> = all_ids.iter().map(|(id, ..)| id.clone()).collect();
+        let fav_count = general.favorite_schemes.len();
+        let head_title = if fav_count > 0 {
+            format!("方案启用与常用目录（已设 {fav_count} 个常用方案）")
+        } else {
+            "方案启用与常用目录（未设常用时状态栏右键显示全部已启用方案）".to_owned()
+        };
+        let head = SettingRow::new(&head_title).build(ui, theme)?;
+        rows.push(branch(ui, page, "scheme-favorites", head, |ui| {
+            let mut mgr_rows = Vec::new();
+            for (id, label, kind) in &all_ids {
+                let enabled = general.is_scheme_enabled(id);
+                let favorite = general.is_scheme_favorite(id);
+                let role = if !enabled {
+                    "已停用"
+                } else if favorite {
+                    "常用方案（显示于状态栏右键切换）"
+                } else {
+                    "辅助方案（可用于辅码/反查，不占常用切换菜单）"
+                };
+                let detail = format!("{kind} · {role}");
+
+                let mut next_enabled = if general.enabled_schemes.is_empty() {
+                    all_id_keys.clone()
+                } else {
+                    general.enabled_schemes.clone()
+                };
+                if enabled {
+                    next_enabled.retain(|x| x != id);
+                } else if !next_enabled.iter().any(|x| x == id) {
+                    next_enabled.push(id.clone());
+                }
+                let en_btn = Button::new(if enabled { "已启用" } else { "启用" }).build(
+                    ui,
+                    theme,
+                    ("scheme-enable", id.clone()),
+                    Message::SetList("general", "enabled_schemes", next_enabled),
+                )?;
+
+                let mut next_fav = general.favorite_schemes.clone();
+                if favorite {
+                    next_fav.retain(|x| x != id);
+                } else {
+                    next_fav.push(id.clone());
+                }
+                let fav_btn = Button::new(if favorite { "★ 常用" } else { "设为常用" })
+                    .disabled(!enabled)
+                    .build(
+                        ui,
+                        theme,
+                        ("scheme-fav", id.clone()),
+                        Message::SetList("general", "favorite_schemes", next_fav),
+                    )?;
+
+                let pair = ui.scene().node(
+                    Style {
+                        flex_direction: FlexDirection::Row,
+                        gap: page.gap(8.0),
+                        ..Style::default()
+                    },
+                    Visual::Group,
+                    &[en_btn, fav_btn],
+                )?;
+                mgr_rows.push(
+                    SettingRow::new(label)
+                        .detail(&detail)
+                        .control(pair)
+                        .build(ui, theme)?,
+                );
+            }
+            Ok(mgr_rows)
+        })?);
+    }
     if !page.settings.library.scheme_diagnostics.is_empty() {
         let diag_text = page
             .settings

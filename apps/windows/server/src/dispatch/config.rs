@@ -176,6 +176,7 @@ pub struct RouterConfig {
     pub sequence_pin: Option<KeyCombo>,
     pub charset_filter: Option<KeyCombo>,
     pub switch_scheme: Option<KeyCombo>,
+    pub toggle_status_bar: Option<KeyCombo>,
     pub shift_quick_select: bool,
 
     /// 组句中按 `Ctrl + 字母` 跳到对应首字母音节前（`[shortcut] syllable_jump`）。
@@ -426,6 +427,10 @@ impl From<&Config> for RouterConfig {
                 .shortcut
                 .switch_scheme
                 .filter(|_| allowed(KeyBinding::SwitchScheme)),
+            toggle_status_bar: config
+                .shortcut
+                .toggle_status_bar
+                .filter(|_| allowed(KeyBinding::ToggleStatusBar)),
             shift_quick_select: config.shortcut.shift_quick_select,
             syllable_jump: config.shortcut.syllable_jump,
             pick_char: config

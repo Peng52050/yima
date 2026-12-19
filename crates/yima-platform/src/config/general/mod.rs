@@ -340,6 +340,14 @@ pub struct GeneralConfig {
     /// 自定义方案目录（留空默认 `user/schemes/`；支持绝对路径或相对便携根目录路径，外部目录编译产物统一归口 `user/schemes/<id>/build/` 保持零污染）。
     pub schemes_dir: String,
 
+    /// 已勾选启用的内置/自定义方案 id 列表；留空表示兼容旧行为全部启用。
+    #[serde(default)]
+    pub enabled_schemes: Vec<String>,
+
+    /// 常用方案目录（进入快捷切换与状态栏「中」右键菜单）；已启用但未加入此列表的方案作为辅助方案使用。
+    #[serde(default)]
+    pub favorite_schemes: Vec<String>,
+
     /// 是否记录输入统计（字数、速度与分时用量）。缺省开；关闭后停止写入新的统计记录。
     pub stats_enabled: bool,
 
@@ -459,6 +467,8 @@ impl Default for GeneralConfig {
             show_builtin_schemes: true,
             show_custom_schemes: true,
             schemes_dir: String::new(),
+            enabled_schemes: Vec::new(),
+            favorite_schemes: Vec::new(),
             stats_enabled: true,
             log_level: LogLevel::default(),
             input_log: false,
@@ -470,6 +480,16 @@ impl Default for GeneralConfig {
 }
 
 impl GeneralConfig {
+    /// `id` 是否在已启用方案集合内（`enabled_schemes` 为空时默认全部启用）。
+    pub fn is_scheme_enabled(&self, id: &str) -> bool {
+        self.enabled_schemes.is_empty() || self.enabled_schemes.iter().any(|s| s == id)
+    }
+
+    /// `id` 是否已加入常用方案目录（进入状态栏右键快切菜单）。
+    pub fn is_scheme_favorite(&self, id: &str) -> bool {
+        self.favorite_schemes.iter().any(|s| s == id)
+    }
+
     /// 符号引导键（`[general] symbol_guide_key`）：单个 ASCII 标点时生效，空串或非法字符返回 `None`。
     pub fn symbol_guide_key(&self) -> Option<char> {
         let mut chars = self.symbol_guide_key.trim().chars();

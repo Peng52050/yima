@@ -1,5 +1,5 @@
 /// 用户在状态条或任务栏右键菜单上做的事，UI 线程 / 菜单线程发回 Router。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StatusEvent {
     /// 点了「中 / 英」格：翻转模式。
     ToggleMode,
@@ -36,6 +36,9 @@ pub enum StatusEvent {
 
     /// 任务栏右键菜单点了「重启算法服务」。
     RestartServer,
+
+    /// 任务栏右键菜单点了「切换方案」中的某一项（`"pinyin"` / 双拼 id / `"code:<id>"`）。
+    SwitchScheme(String),
 
     /// 任务栏右键菜单点了「退出算法服务」。
     ExitServer,

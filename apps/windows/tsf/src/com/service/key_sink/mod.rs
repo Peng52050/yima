@@ -260,6 +260,8 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             self.traditional_combo.get()
         } else if guid == preserved::GUID_SWITCH_SCHEME {
             self.switch_scheme_combo.get()
+        } else if guid == preserved::GUID_TOGGLE_STATUS_BAR {
+            self.toggle_status_bar_combo.get()
         } else if guid == preserved::GUID_DING_MODE {
             self.ding_mode_combo.get()
         } else if let Some(slot) = preserved::alt_composing_slot(guid) {
@@ -502,6 +504,9 @@ impl TextService_Impl {
                     || matches_pick_char(input.pick_char, event)))
             || input
                 .switch_scheme
+                .is_some_and(|combo| combo.matches(event))
+            || input
+                .toggle_status_bar
                 .is_some_and(|combo| combo.matches(event))
             || input
                 .toggle_ding_mode
@@ -1062,6 +1067,7 @@ fn should_preflight_syllable_jump(
         input.toggle_tips,
         input.pick_char,
         input.switch_scheme,
+        input.toggle_status_bar,
         input.toggle_ding_mode,
         input.toggle_traditional,
         input.toggle_punctuation,

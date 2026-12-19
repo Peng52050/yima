@@ -8,7 +8,7 @@ use std::thread;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    MENU_ITEM_FLAGS, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, PostMessageW,
+    MENU_ITEM_FLAGS, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW,
     SetForegroundWindow, TPM_BOTTOMALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     TrackPopupMenuEx, WM_CANCELMODE, WM_NULL, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_POPUP,
@@ -35,6 +35,7 @@ const ID_SYMBOL_PANEL: u32 = 7;
 const ID_LEGACY_SETTINGS: u32 = 8;
 const ID_RESTART_SERVER: u32 = 9;
 const ID_EXIT_SERVER: u32 = 10;
+const ID_SCHEME_BASE: u32 = 1000;
 
 /// 另起一条短命线程在 `menu.point` 弹出右键菜单；点中的项经 `on_status` 发回 Router 工人线程。
 pub(super) fn show(menu: IndicatorMenu, on_status: StatusEvents) {
@@ -139,29 +140,58 @@ fn run_popup(owner: HWND, state: &IndicatorMenu) -> Option<StatusEvent> {
     items.push(Some((ID_EXIT_SERVER, "退出算法服务", MENU_ITEM_FLAGS(0))));
 
     let menu = unsafe { CreatePopupMenu() }.ok()?;
-    for item in items {
+    let mut sub_menu = None;
+    for (idx, item) in items.into_iter().enumerate() {
         let _ = match item {
             Some((id, text, flags)) => unsafe {
                 AppendMenuW(menu, MF_STRING | flags, id as usize, &HSTRING::from(text))
             },
             None => unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()) },
         };
+        // 在「中文 / 英文」分隔线之后挂入「切换方案」常用方案子菜单
+        if idx == 2 && !state.schemes.is_empty()
+            && let Ok(sub) = unsafe { CreatePopupMenu() }
+        {
+            for (s_idx, s) in state.schemes.iter().enumerate() {
+                let cmd_id = ID_SCHEME_BASE + s_idx as u32;
+                let _ = unsafe {
+                    AppendMenuW(
+                        sub,
+                        MF_STRING | checked(s.active),
+                        cmd_id as usize,
+                        &HSTRING::from(s.label.as_str()),
+                    )
+                };
+            }
+            let _ = unsafe {
+                AppendMenuW(menu, MF_POPUP, sub.0 as usize, &HSTRING::from("切换方案"))
+            };
+            let _ = unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()) };
+            sub_menu = Some(sub);
+        }
     }
     // 微软 KB 135788：先设本进程助手窗为前台，再弹菜单，最后投 WM_NULL，确保点菜单外部立即收起。
     let _ = unsafe { SetForegroundWindow(owner) };
     let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN;
     let id = unsafe { TrackPopupMenuEx(menu, flags.0, state.point.0, state.point.1, owner, None) };
     let _ = unsafe { PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0)) };
+    let _ = sub_menu;
     let _ = unsafe { DestroyMenu(menu) };
 
-    map_menu_id(id.0 as u32)
+    map_menu_id(id.0 as u32, &state.schemes)
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-fn map_menu_id(id: u32) -> Option<StatusEvent> {
+fn map_menu_id(id: u32, schemes: &[crate::dispatch::SchemeMenuItem]) -> Option<StatusEvent> {
+    if id >= ID_SCHEME_BASE {
+        let idx = (id - ID_SCHEME_BASE) as usize;
+        return schemes
+            .get(idx)
+            .map(|s| StatusEvent::SwitchScheme(s.id.clone()));
+    }
     match id {
         ID_CHINESE => Some(StatusEvent::SetMode { english: false }),
         ID_ENGLISH => Some(StatusEvent::SetMode { english: true }),
@@ -183,37 +213,55 @@ mod tests {
 
     #[test]
     fn menu_ids_map_to_expected_status_events() {
+        let schemes = vec![crate::dispatch::SchemeMenuItem {
+            id: "code:yima".to_owned(),
+            label: "逸码".to_owned(),
+            active: true,
+        }];
         assert_eq!(
-            map_menu_id(ID_CHINESE),
+            map_menu_id(ID_CHINESE, &schemes),
             Some(StatusEvent::SetMode { english: false })
         );
         assert_eq!(
-            map_menu_id(ID_ENGLISH),
+            map_menu_id(ID_ENGLISH, &schemes),
             Some(StatusEvent::SetMode { english: true })
         );
         assert_eq!(
-            map_menu_id(ID_PUNCTUATION),
+            map_menu_id(ID_PUNCTUATION, &schemes),
             Some(StatusEvent::TogglePunctuation)
         );
         assert_eq!(
-            map_menu_id(ID_STATUS_BAR),
+            map_menu_id(ID_STATUS_BAR, &schemes),
             Some(StatusEvent::ToggleStatusBar)
         );
         assert_eq!(
-            map_menu_id(ID_SYMBOL_PANEL),
+            map_menu_id(ID_SCHEME_BASE, &schemes),
+            Some(StatusEvent::SwitchScheme("code:yima".to_owned()))
+        );
+        assert_eq!(
+            map_menu_id(ID_SYMBOL_PANEL, &schemes),
             Some(StatusEvent::OpenSymbolPanel)
         );
-        assert_eq!(map_menu_id(ID_SETTINGS), Some(StatusEvent::OpenSettings));
         assert_eq!(
-            map_menu_id(ID_LEGACY_SETTINGS),
+            map_menu_id(ID_SETTINGS, &schemes),
+            Some(StatusEvent::OpenSettings)
+        );
+        assert_eq!(
+            map_menu_id(ID_LEGACY_SETTINGS, &schemes),
             Some(StatusEvent::OpenLegacySettings)
         );
-        assert_eq!(map_menu_id(ID_DOWNLOAD), Some(StatusEvent::OpenDownload));
         assert_eq!(
-            map_menu_id(ID_RESTART_SERVER),
+            map_menu_id(ID_DOWNLOAD, &schemes),
+            Some(StatusEvent::OpenDownload)
+        );
+        assert_eq!(
+            map_menu_id(ID_RESTART_SERVER, &schemes),
             Some(StatusEvent::RestartServer)
         );
-        assert_eq!(map_menu_id(ID_EXIT_SERVER), Some(StatusEvent::ExitServer));
-        assert_eq!(map_menu_id(0), None);
+        assert_eq!(
+            map_menu_id(ID_EXIT_SERVER, &schemes),
+            Some(StatusEvent::ExitServer)
+        );
+        assert_eq!(map_menu_id(0, &schemes), None);
     }
 }

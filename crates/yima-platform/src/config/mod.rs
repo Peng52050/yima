@@ -478,6 +478,10 @@ hold_selections = true
 code = ""
 # 自定义方案目录（留空默认使用 user/schemes/；可填外部方案文件夹绝对路径，或相对便携根目录路径；外部目录仅只读，编译产物与覆写统一写入本地 user/schemes/<id>/build/）
 schemes_dir = ""
+# 已启用方案 id 列表（留空默认全部启用；勾选后仅加载列表内方案，未勾选的不占资源）
+enabled_schemes = []
+# 常用方案目录（进入状态栏「中」右键快切菜单；已启用但未加入常用的方案仅作辅助方案）
+favorite_schemes = []
 # 日志级别：info 缺省 / debug 详细（会记录敲的拼音与上屏的文字，配合作者排查问题时再开）。日志在 ~/Library/Logs/Yima/
 log_level = "info"
 # 输入日志：每次上屏记一行到数据目录的 input-log.jsonl（敲的键、看到的候选、选了什么），只写在这台电脑上，不上传；
@@ -546,6 +550,8 @@ sequence_pin = "ctrl+p"
 # 字集过滤（大字集 / 小字集切换）与一键轮切输入方案
 charset_filter = "ctrl+g"
 switch_scheme = "ctrl+shift+h"
+# 悬浮状态条显隐切换快捷键（默认 ctrl+shift+l，空串关闭）
+toggle_status_bar = "ctrl+shift+l"
 # 组句态左右 Shift 独立选第 2 / 第 3 候选（缺省关）
 shift_quick_select = false
 # 显式造词、顶功 42顶/3定 热切换、精确删除个人形码词快捷键

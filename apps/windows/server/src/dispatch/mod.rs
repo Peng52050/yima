@@ -50,7 +50,9 @@ pub use self::rescore::{ModelDirs, find_model};
 use self::rescore::{ModelLoader, RescoreState};
 pub use self::schemes::{find_bundled_reverse, find_bundled_schemes};
 use self::session::SessionInfo;
-pub use self::status::{IndicatorMenu, NoopStatusSink, StatusEvent, StatusSink, StatusView};
+pub use self::status::{
+    IndicatorMenu, NoopStatusSink, SchemeMenuItem, StatusEvent, StatusSink, StatusView,
+};
 use self::translate::Translation;
 
 /// 学习数据落盘间隔（与 macOS 壳一致）；只在空闲 `tick` 且距离上次落盘满间隔时写入。
@@ -351,6 +353,7 @@ impl Router {
             toggle_ding_mode: self.ding_toggle_shortcut(),
             delete_user_code_word: self.config.delete_user_code_word,
             switch_scheme: self.config.switch_scheme,
+            toggle_status_bar: self.config.toggle_status_bar,
             pick_char: self.config.pick_char,
             passthrough_fullscreen_games: self.config.apps.passthrough_fullscreen_games,
         }

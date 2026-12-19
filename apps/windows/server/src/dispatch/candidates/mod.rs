@@ -32,7 +32,9 @@ impl Router {
             if self.last_shown.take().is_some() {
                 self.candidates.hide();
             }
-        } else if let Some(rect) = self.last_rect {
+        } else if let Some(rect) = self.last_rect.or_else(|| {
+            word_notice_only.then(cursor_fallback_rect).flatten()
+        }) {
             let mode = self.input_mode();
             let key_hint = frame
                 .windows_candidate_chrome()
@@ -102,4 +104,23 @@ impl Router {
         let frame = self.self_drawn_frame();
         self.reconcile_candidates(&frame);
     }
+}
+
+#[cfg(windows)]
+fn cursor_fallback_rect() -> Option<ScreenRect> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut pt = POINT::default();
+    unsafe { GetCursorPos(&mut pt) }.ok()?;
+    Some(ScreenRect {
+        left: pt.x,
+        top: pt.y,
+        right: pt.x + 1,
+        bottom: pt.y + 20,
+    })
+}
+
+#[cfg(not(windows))]
+fn cursor_fallback_rect() -> Option<ScreenRect> {
+    None
 }

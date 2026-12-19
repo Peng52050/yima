@@ -55,7 +55,6 @@ use crate::search::Search;
 use crate::shortcut::Shortcut;
 use crate::stats::Stats;
 use crate::system::action::Action;
-use crate::system::paths;
 use crate::view::previews::Previews;
 use crate::vocabulary::Vocabulary;
 
@@ -231,6 +230,10 @@ pub struct Settings {
     /// 切页懒刷新脏标记：未发生导入/改目录/重载时切回「词库」「输入」直接复用内存，避免每次换页同步扫盘。
     pub(super) library_dirty: bool,
     pub(super) schemes_dirty: bool,
+    pub(super) themes_dirty: bool,
+    pub(super) octagram_dirty: bool,
+    pub(super) advanced_dirty: bool,
+    pub(super) dirty_deploy_rx: Option<std::sync::mpsc::Receiver<Vec<String>>>,
 
     /// 仅记录实际被用户编辑过的输入框，切页时按需提交而非空转遍历全量 `FieldId::ALL`。
     pub(super) dirty_fields: std::collections::HashSet<FieldId>,
@@ -275,13 +278,14 @@ impl Settings {
                 (Config::default(), Some(error.to_string()))
             }
         };
-        let themes = ThemeLibrary::load(paths::themes_dir().as_deref());
+        // 冷启首屏只加载内置主题，148+ 外部主题延后至首次进入「外观」页再解析
+        let themes = ThemeLibrary::load(None);
         let logo = SvgImage::parse(include_bytes!("../../assets/logo.svg"))
             .map(Arc::new)
             .inspect_err(|error| tracing::warn!(%error, "logo 解析失败"))
             .ok();
         let download_config = config.download.clone();
-        let octagram_status = inspect_octagram(&config.model.octagram_dir);
+        let octagram_status = yima_lm::OctagramStatus::Unconfigured;
         let ollama = ollama::OllamaManager::default();
         let spelling_editor = spelling::SpellingEditor::new(
             spelling::SpellingKind::Correction,
@@ -291,14 +295,22 @@ impl Settings {
             spelling::SpellingKind::Tolerant,
             &config.tolerant_spelling_rules.rules,
         );
-        let backup_snapshots = crate::system::paths::user_dir()
-            .as_deref()
-            .map(backup::list_snapshots)
-            .unwrap_or_default();
-        let dirty_deploy = crate::system::paths::user_dirs()
-            .map(|u| yima_platform::deploy::check_dirty_for(&u, &config).dirty_items)
-            .unwrap_or_default();
-        let library = Library::scan_for(&config);
+        // 备份快照、WebDAV 密码与万象语法模型状态均延后至首次进入对应页面加载
+        let backup_snapshots = Vec::new();
+        // 脏部署检测挪到一次性后台线程，不阻塞首帧出窗（零常驻，算完即退出）
+        let dirty_deploy = Vec::new();
+        let dirty_deploy_rx = crate::system::paths::user_dirs().map(|u| {
+            let cfg_clone = config.clone();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let _ = std::thread::Builder::new()
+                .name("yima-settings-dirty-check".to_owned())
+                .spawn(move || {
+                    let items = yima_platform::deploy::check_dirty_for(&u, &cfg_clone).dirty_items;
+                    let _ = tx.send(items);
+                });
+            rx
+        });
+        let library = Library::scan_schemes_only(&config);
         Self {
             path,
             config,
@@ -376,8 +388,12 @@ impl Settings {
             symbol_guide_status: None,
             semicolon_status: None,
             has_webdav_password: false,
-            library_dirty: false,
+            library_dirty: true,
             schemes_dirty: false,
+            themes_dirty: true,
+            octagram_dirty: true,
+            advanced_dirty: true,
+            dirty_deploy_rx,
             dirty_fields: std::collections::HashSet::new(),
         }
         .with_fields()
@@ -386,7 +402,6 @@ impl Settings {
 
     fn with_cached_statuses(mut self) -> Self {
         self.refresh_symbol_statuses();
-        self.refresh_webdav_password_status();
         self
     }
 

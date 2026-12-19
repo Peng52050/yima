@@ -69,9 +69,7 @@ impl Engine {
             if self.single_char_lock || self.composition.single_chars() {
                 crate::ranking::keep_only_single_chars(&mut pinned);
             }
-            if self.charset_filter {
-                super::charset::filter_candidates(&mut pinned);
-            }
+            // 用户显式导入的简码（如带标点的「啊！」或英文「APP」）豁免常用字过滤，避免被误吞。
             pinned.append(items);
             *items = pinned;
         } else {

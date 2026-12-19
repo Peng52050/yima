@@ -55,6 +55,17 @@ impl ShortcodeTable {
         self.lookup(code).iter().any(|w| w == text)
     }
 
+    /// 简码表中是否存在以 `prefix` 开头且包含 ASCII 标点的编码（供组句态精确判定是否把标点纳入编码）。
+    pub fn has_punct_prefix(&self, prefix: &str) -> bool {
+        let p = prefix.trim().to_ascii_lowercase();
+        if p.is_empty() {
+            return false;
+        }
+        self.entries.keys().any(|k| {
+            k.starts_with(&p) && k.bytes().any(|b| b.is_ascii_punctuation())
+        })
+    }
+
     /// 合并另一张简码表（保持先后顺序并去重）。
     pub fn merge(&mut self, other: Self) {
         for (code, mut words) in other.entries {
@@ -83,7 +94,8 @@ impl ShortcodeTable {
         }
         let text = raw.strip_prefix('\u{feff}').unwrap_or(raw);
         let mut in_body = !text.lines().any(|l| l.trim() == "...");
-        let mut table = Self::default();
+        let mut weighted: HashMap<String, Vec<(u32, usize, String)>> = HashMap::new();
+        let mut seq = 0usize;
         for line in text.lines() {
             let trimmed = line.trim();
             if !in_body {
@@ -114,14 +126,28 @@ impl ShortcodeTable {
             } else {
                 (cols[0], cols[1])
             };
+            let weight = cols
+                .get(2)
+                .and_then(|s| s.parse::<u32>().ok())
+                .unwrap_or(0);
             let code = normalize_code(code_raw);
             if code.is_empty() || word.is_empty() {
                 continue;
             }
-            let slot = table.entries.entry(code).or_default();
-            if !slot.iter().any(|existing| existing == word) {
-                slot.push(word.to_owned());
+            let slot = weighted.entry(code).or_default();
+            if let Some(existing) = slot.iter_mut().find(|(_, _, w)| w == word) {
+                existing.0 = existing.0.max(weight);
+            } else {
+                slot.push((weight, seq, word.to_owned()));
+                seq += 1;
             }
+        }
+        let mut table = Self::default();
+        for (code, mut items) in weighted {
+            items.sort_by_key(|(w, s, _)| (std::cmp::Reverse(*w), *s));
+            table
+                .entries
+                .insert(code, items.into_iter().map(|(_, _, word)| word).collect());
         }
         table
     }

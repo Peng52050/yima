@@ -384,6 +384,13 @@ pub fn shortcuts(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rende
         rows.push(Branch::leaf(recorder(
             ui,
             page,
+            Shortcut::ToggleStatusBar,
+            Some("一键显示或隐藏悬浮状态条，默认 Ctrl + Shift + L。"),
+            false,
+        )?));
+        rows.push(Branch::leaf(recorder(
+            ui,
+            page,
             Shortcut::WordMakingKey,
             Some(tr("shortcuts.word_making_info")),
             false,

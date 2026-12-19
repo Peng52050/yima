@@ -122,6 +122,10 @@ pub struct ShortcutConfig {
     #[serde(with = "super::optional_key_combo")]
     pub switch_scheme: Option<KeyCombo>,
 
+    /// 悬浮状态条显隐切换快捷键（默认 `ctrl+shift+l`，空串禁用）。
+    #[serde(with = "super::optional_key_combo")]
+    pub toggle_status_bar: Option<KeyCombo>,
+
     /// 组句态左右 Shift 独立选第 2 / 第 3 候选（借鉴小小 `select=LSHIFT RSHIFT`，缺省关）。
     #[serde(default)]
     pub shift_quick_select: bool,
@@ -202,6 +206,7 @@ impl Default for ShortcutConfig {
             sequence_pin: Some(KeyCombo::SEQUENCE_PIN_DEFAULT),
             charset_filter: Some(KeyCombo::CHARSET_FILTER_DEFAULT),
             switch_scheme: Some(KeyCombo::SWITCH_SCHEME_DEFAULT),
+            toggle_status_bar: Some(KeyCombo::TOGGLE_STATUS_BAR_DEFAULT),
             shift_quick_select: false,
             commit_make_word: Some(KeyCombo::COMMIT_MAKE_WORD_DEFAULT),
             toggle_ding_mode: Some(KeyCombo::TOGGLE_DING_MODE_DEFAULT),
@@ -323,6 +328,7 @@ pub enum KeyBinding {
     ToggleTraditional,
     TogglePunctuation,
     SwitchScheme,
+    ToggleStatusBar,
     SwitchModeCtrlAltSpace,
     Predict,
     Pronounce,
@@ -430,6 +436,9 @@ pub fn validate_key_bindings(config: &Config, overlay: Option<&SchemeOverlay>) -
     }
     if let Some(combo) = shortcut.switch_scheme {
         global_combos.push((KeyBinding::SwitchScheme, combo));
+    }
+    if let Some(combo) = shortcut.toggle_status_bar {
+        global_combos.push((KeyBinding::ToggleStatusBar, combo));
     }
     if let Some(combo) = shortcut.toggle_ding_mode {
         global_combos.push((KeyBinding::ToggleDingMode, combo));

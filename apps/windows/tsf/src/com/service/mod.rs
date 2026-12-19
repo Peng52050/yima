@@ -98,6 +98,7 @@ pub struct TextService {
 
     /// 已登记的方案轮切键，配置变化时原地替换。
     switch_scheme_combo: Cell<Option<KeyCombo>>,
+    toggle_status_bar_combo: Cell<Option<KeyCombo>>,
 
     /// 已登记的带 Alt 顶功模式切换键。
     ding_mode_combo: Cell<Option<KeyCombo>>,
@@ -253,6 +254,7 @@ impl TextService {
             translate_panel_combo: Cell::new(None),
             traditional_combo: Cell::new(None),
             switch_scheme_combo: Cell::new(None),
+            toggle_status_bar_combo: Cell::new(None),
             ding_mode_combo: Cell::new(None),
             alt_composing_combos: RefCell::new(Vec::new()),
             switch_preserved: Cell::new(false),

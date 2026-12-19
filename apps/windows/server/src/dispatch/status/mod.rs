@@ -14,7 +14,7 @@ use yima_platform::protocol::{IndicatorCommand, SessionId};
 use yima_platform::{Config, Scheme};
 
 pub use self::event::StatusEvent;
-pub use self::indicator_menu::IndicatorMenu;
+pub use self::indicator_menu::{IndicatorMenu, SchemeMenuItem};
 pub use self::sink::{NoopStatusSink, StatusSink};
 pub use self::view::StatusView;
 use super::Router;
@@ -158,6 +158,9 @@ impl Router {
                 }
                 std::process::exit(0);
             }
+            StatusEvent::SwitchScheme(id) => {
+                self.switch_to_scheme_id(&id);
+            }
             StatusEvent::ExitServer => {
                 tracing::info!("indicator menu requested server exit");
                 std::process::exit(0);
@@ -181,6 +184,7 @@ impl Router {
             IndicatorCommand::OpenSymbolPanel => self.open_panel_for(self.mode_session),
             IndicatorCommand::ShowMenu { x, y } => {
                 let english = self.english && self.config.english_mode;
+                let schemes = self.favorite_scheme_menu_items();
                 self.status.show_indicator_menu(IndicatorMenu {
                     point: (x, y),
                     english,
@@ -188,9 +192,123 @@ impl Router {
                     full_width: self.full_width_for(english),
                     status_bar: self.config.status_enabled,
                     update_available: self.update_available(),
+                    schemes,
                 });
             }
         }
+    }
+
+    /// 从 `[general] favorite_schemes`（空时回退全部已启用方案）组装任务栏「中」右键的「切换方案」子菜单。
+    fn favorite_scheme_menu_items(&self) -> Vec<SchemeMenuItem> {
+        let cfg = self
+            .config_path()
+            .and_then(|p| Config::load(p).ok())
+            .unwrap_or_default();
+        let general = &cfg.general;
+        let active_code = general.code();
+        let active_sp = general.custom_shuangpin();
+        let active_scheme = general.scheme();
+
+        let mut catalog: Vec<(String, String, bool)> = vec![(
+            "pinyin".to_owned(),
+            "全拼".to_owned(),
+            active_code.is_none() && active_sp.is_none() && active_scheme == Scheme::Pinyin,
+        )];
+        let user_dirs = self.reload.as_ref().and_then(|r| r.dirs.user.as_ref());
+        let bundled = self
+            .reload
+            .as_ref()
+            .and_then(|r| r.dirs.bundled_schemes.as_deref());
+        let ext = user_dirs.map(|u| u.schemes_dir(&general.schemes_dir));
+        let local_root = user_dirs.map(|u| u.custom());
+        for entry in yima_platform::code_schemes::list_in(
+            local_root.as_deref(),
+            ext.as_deref(),
+            bundled,
+        ) {
+            let active = active_code.as_deref() == Some(entry.id.as_str());
+            catalog.push((format!("code:{}", entry.id), entry.label, active));
+        }
+        for entry in yima_platform::shuangpin_schemes::list_in(
+            local_root.as_deref(),
+            ext.as_deref(),
+            bundled,
+        ) {
+            let active = active_sp.as_deref() == Some(entry.id.as_str());
+            catalog.push((entry.id, entry.label, active));
+        }
+
+        if !general.favorite_schemes.is_empty() {
+            let mut out = Vec::new();
+            for fav_id in &general.favorite_schemes {
+                if !general.is_scheme_enabled(fav_id) {
+                    continue;
+                }
+                if let Some((id, label, active)) = catalog.iter().find(|(k, ..)| k == fav_id) {
+                    out.push(SchemeMenuItem {
+                        id: id.clone(),
+                        label: label.clone(),
+                        active: *active,
+                    });
+                }
+            }
+            if !out.is_empty() {
+                return out;
+            }
+        }
+        catalog
+            .into_iter()
+            .filter(|(id, ..)| general.is_scheme_enabled(id))
+            .take(12)
+            .map(|(id, label, active)| SchemeMenuItem { id, label, active })
+            .collect()
+    }
+
+    /// 响应状态栏右键菜单的方案切换：写入 `config.toml` 并立即热重载。
+    fn switch_to_scheme_id(&mut self, id: &str) {
+        let Some(path) = self.config_path().map(std::path::Path::to_path_buf) else {
+            return;
+        };
+        let edits: Vec<(&str, &str, toml_edit::Value)> = if let Some(code_id) = id.strip_prefix("code:") {
+            vec![
+                ("general", "code", code_id.into()),
+                ("general", "scheme", "off".into()),
+            ]
+        } else {
+            vec![
+                ("general", "scheme", id.into()),
+                ("general", "code", "off".into()),
+            ]
+        };
+        match Config::edit_and_load(&path, edits) {
+            Ok(next) => {
+                if let Some(reload) = &mut self.reload
+                    && let Ok(meta) = std::fs::metadata(&reload.config_path)
+                    && let Ok(modified) = meta.modified()
+                {
+                    reload.last_mtime = Some(modified);
+                }
+                self.apply_config(&next);
+                let label = self.scheme_slot.scheme_label(next.general.scheme());
+                let msg = yima_platform::scheme_switch_notice(
+                    (!label.is_empty()).then_some(label.as_str()),
+                );
+                self.show_scheme_switch_toast(msg);
+                self.reconcile_status();
+            }
+            Err(error) => tracing::warn!(%error, %id, "状态栏右键切换方案失败"),
+        }
+    }
+
+    /// 在当前输入光标位置（无光标时回退屏幕鼠标位置）弹出 1.8 秒方案切换浮窗提示。
+    pub(in crate::dispatch) fn show_scheme_switch_toast(&mut self, msg: String) {
+        self.notice = Some(msg.clone());
+        self.word_notice = Some((
+            msg,
+            std::time::Instant::now() + std::time::Duration::from_millis(1800),
+        ));
+        let frame = self.self_drawn_frame();
+        self.reconcile_candidates(&frame);
     }
 
     /// 快捷键在简体与上次用的繁体之间切换输出字形，沿用 Core 转换并保留当前组句。

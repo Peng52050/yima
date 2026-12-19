@@ -94,6 +94,7 @@ pub struct HookShortcuts {
     pub shift_switch_mode: bool,
     pub shift_quick_select: bool,
     pub switch_scheme: Option<KeyCombo>,
+    pub toggle_status_bar: Option<KeyCombo>,
     pub toggle_traditional: Option<KeyCombo>,
     pub toggle_punctuation: Option<KeyCombo>,
     pub translate_panel: KeyCombo,
@@ -136,6 +137,7 @@ impl HookShortcuts {
             shift_switch_mode: config.switch_mode.shift,
             shift_quick_select: config.shift_quick_select,
             switch_scheme: config.switch_scheme,
+            toggle_status_bar: config.toggle_status_bar,
             toggle_traditional: config.toggle_traditional,
             toggle_punctuation: config.toggle_punctuation,
             translate_panel: config.translate_panel,
@@ -312,6 +314,7 @@ pub(crate) fn should_forward_to_router(
     if modifiers.has_command_key() {
         let global_hit = [
             shortcuts.switch_scheme,
+            shortcuts.toggle_status_bar,
             shortcuts.toggle_traditional,
             shortcuts.toggle_punctuation,
         ]

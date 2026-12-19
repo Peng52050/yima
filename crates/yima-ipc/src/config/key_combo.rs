@@ -106,6 +106,16 @@ impl KeyCombo {
         key: 'h',
     };
 
+    pub const TOGGLE_STATUS_BAR_DEFAULT: Self = Self {
+        modifiers: Modifiers {
+            control: true,
+            shift: true,
+            option: false,
+            command: false,
+        },
+        key: 'l',
+    };
+
     pub const COMMIT_MAKE_WORD_DEFAULT: Self = Self {
         modifiers: Modifiers {
             option: false,

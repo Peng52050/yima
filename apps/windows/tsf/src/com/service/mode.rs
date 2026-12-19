@@ -77,6 +77,7 @@ impl TextService_Impl {
         let always_on_changing = self.punctuation_combo.get() != input.toggle_punctuation
             || self.traditional_combo.get() != input.toggle_traditional
             || self.switch_scheme_combo.get() != input.switch_scheme
+            || self.toggle_status_bar_combo.get() != input.toggle_status_bar
             || self.ding_mode_combo.get() != ding_mode
             || self.predict_combo.get() != input.predict
             || self.pronounce_combo.get() != pronounce
@@ -95,6 +96,12 @@ impl TextService_Impl {
             &preserved::GUID_SWITCH_SCHEME,
             input.switch_scheme,
             "切换输入方案（逸码）",
+        );
+        self.sync_optional_preserved_key(
+            &self.toggle_status_bar_combo,
+            &preserved::GUID_TOGGLE_STATUS_BAR,
+            input.toggle_status_bar,
+            "切换悬浮状态条（逸码）",
         );
         self.sync_optional_preserved_key(
             &self.ding_mode_combo,

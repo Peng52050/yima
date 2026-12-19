@@ -47,6 +47,7 @@ pub enum Shortcut {
     CharsetFilter,
     /// 一键轮切输入方案。
     SwitchScheme,
+    ToggleStatusBar,
     /// 符号引导键（读取 `user/schemes/symbols.yaml`，默认 `/`）。
     SymbolGuideKey,
     /// 造词引导键（默认 ``"`"``，空串关闭）。
@@ -87,6 +88,7 @@ impl Shortcut {
         Self::SequencePin,
         Self::CharsetFilter,
         Self::SwitchScheme,
+        Self::ToggleStatusBar,
         Self::SymbolGuideKey,
         Self::WordMakingKey,
         Self::CommitMakeWord,
@@ -121,6 +123,7 @@ impl Shortcut {
             Self::SequencePin => tr("shortcut.sequence_pin"),
             Self::CharsetFilter => tr("shortcut.charset_filter"),
             Self::SwitchScheme => tr("shortcut.switch_scheme"),
+            Self::ToggleStatusBar => "悬浮状态条显隐",
             Self::SymbolGuideKey => tr("shortcut.symbol_guide_key"),
             Self::WordMakingKey => tr("shortcut.word_making_key"),
             Self::CommitMakeWord => tr("shortcut.commit_make_word"),
@@ -157,6 +160,7 @@ impl Shortcut {
             Self::SequencePin => ("shortcut", "sequence_pin"),
             Self::CharsetFilter => ("shortcut", "charset_filter"),
             Self::SwitchScheme => ("shortcut", "switch_scheme"),
+            Self::ToggleStatusBar => ("shortcut", "toggle_status_bar"),
             Self::SymbolGuideKey => ("general", "symbol_guide_key"),
             Self::WordMakingKey => ("general", "word_making_key"),
             Self::CommitMakeWord => ("shortcut", "commit_make_word"),
@@ -186,6 +190,7 @@ impl Shortcut {
             | Self::SequencePin
             | Self::CharsetFilter
             | Self::SwitchScheme
+            | Self::ToggleStatusBar
             | Self::CommitMakeWord
             | Self::ToggleDingMode
             | Self::DeleteUserCodeWord
@@ -266,6 +271,10 @@ impl Shortcut {
                 .switch_scheme
                 .map(combo_label)
                 .unwrap_or_else(|| tr("shortcuts.unset").to_owned()),
+            Self::ToggleStatusBar => shortcut
+                .toggle_status_bar
+                .map(combo_label)
+                .unwrap_or_else(|| tr("shortcuts.unset").to_owned()),
             Self::SymbolGuideKey => config
                 .general
                 .symbol_guide_key()
@@ -335,6 +344,7 @@ impl Shortcut {
             Self::SequencePin => config.shortcut.sequence_pin,
             Self::CharsetFilter => config.shortcut.charset_filter,
             Self::SwitchScheme => config.shortcut.switch_scheme,
+            Self::ToggleStatusBar => config.shortcut.toggle_status_bar,
             Self::CommitMakeWord => config.shortcut.commit_make_word,
             Self::ToggleDingMode => config.shortcut.toggle_ding_mode,
             Self::DeleteUserCodeWord => config.shortcut.delete_user_code_word,
@@ -358,6 +368,7 @@ impl Shortcut {
             Self::SequencePin => config.shortcut.sequence_pin.is_some(),
             Self::CharsetFilter => config.shortcut.charset_filter.is_some(),
             Self::SwitchScheme => config.shortcut.switch_scheme.is_some(),
+            Self::ToggleStatusBar => config.shortcut.toggle_status_bar.is_some(),
             Self::AuxCodeGatherKey => config.general.aux_code_gather_key().is_some(),
             Self::SymbolGuideKey => config.general.symbol_guide_key().is_some(),
             Self::WordMakingKey => config.general.word_making_prefix().is_some(),
@@ -395,6 +406,7 @@ impl Shortcut {
             Self::SequencePin => KeyBinding::SequencePin,
             Self::CharsetFilter => KeyBinding::CharsetFilter,
             Self::SwitchScheme => KeyBinding::SwitchScheme,
+            Self::ToggleStatusBar => KeyBinding::ToggleStatusBar,
             Self::SymbolGuideKey => KeyBinding::SymbolGuideKey,
             Self::WordMakingKey => KeyBinding::WordMakingKey,
             Self::CommitMakeWord => KeyBinding::CommitMakeWord,
@@ -564,6 +576,7 @@ impl Shortcut {
             | Self::SequencePin
             | Self::CharsetFilter
             | Self::SwitchScheme
+            | Self::ToggleStatusBar
             | Self::CommitMakeWord
             | Self::ToggleDingMode
             | Self::DeleteUserCodeWord
@@ -579,7 +592,10 @@ impl Shortcut {
                 if modifiers.is_empty() {
                     return Err(tr("shortcut.need_modifier").to_owned());
                 }
-                if matches!(self, Self::SwitchScheme | Self::ToggleDingMode)
+                if matches!(
+                    self,
+                    Self::SwitchScheme | Self::ToggleStatusBar | Self::ToggleDingMode
+                )
                     && !(modifiers.control || modifiers.option || modifiers.command)
                 {
                     return Err(tr("shortcut.need_command_modifier").to_owned());
@@ -599,6 +615,7 @@ impl Shortcut {
                     Self::SequencePin => candidate.shortcut.sequence_pin = Some(combo),
                     Self::CharsetFilter => candidate.shortcut.charset_filter = Some(combo),
                     Self::SwitchScheme => candidate.shortcut.switch_scheme = Some(combo),
+                    Self::ToggleStatusBar => candidate.shortcut.toggle_status_bar = Some(combo),
                     Self::CommitMakeWord => candidate.shortcut.commit_make_word = Some(combo),
                     Self::ToggleDingMode => candidate.shortcut.toggle_ding_mode = Some(combo),
                     Self::DeleteUserCodeWord => {
@@ -689,6 +706,7 @@ fn binding_title(binding: KeyBinding) -> &'static str {
         KeyBinding::SequencePin => Shortcut::SequencePin.title(),
         KeyBinding::CharsetFilter => Shortcut::CharsetFilter.title(),
         KeyBinding::SwitchScheme => Shortcut::SwitchScheme.title(),
+        KeyBinding::ToggleStatusBar => Shortcut::ToggleStatusBar.title(),
         KeyBinding::SymbolGuideKey => Shortcut::SymbolGuideKey.title(),
         KeyBinding::WordMakingKey => Shortcut::WordMakingKey.title(),
         KeyBinding::CommitMakeWord => Shortcut::CommitMakeWord.title(),

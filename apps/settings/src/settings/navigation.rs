@@ -17,9 +17,24 @@ impl Settings {
         self.page = page;
         self.recording = None;
         self.close_phrase();
-        if page == PageId::Dictionaries && self.library_dirty {
+        if matches!(page, PageId::Dictionaries | PageId::Candidates) && self.library_dirty {
             self.library = Library::scan_for(&self.config);
             self.library_dirty = false;
+        }
+        if page == PageId::Appearance && self.themes_dirty {
+            self.themes = yima_render::ThemeLibrary::load(
+                crate::system::paths::themes_dir().as_deref(),
+            );
+            self.themes_dirty = false;
+        }
+        if page == PageId::Model && self.octagram_dirty {
+            self.refresh_octagram_status();
+            self.octagram_dirty = false;
+        }
+        if page == PageId::Advanced && self.advanced_dirty {
+            self.refresh_backup_snapshots();
+            self.refresh_webdav_password_status();
+            self.advanced_dirty = false;
         }
         if page == PageId::Input {
             if self.schemes_dirty {
