@@ -13,8 +13,18 @@
 
 `python3 tools/release/releases_json.py --check` 按这些写法检查全部版本。
 
+## 0.2.11 · 2026-12-19 · stable
+
+- **便携版 TSF 全量清旧重注册与状态栏图标自动修复**（Windows）：点击「启用并注册输入法」时，无论系统是否已有旧目录或同路径注册记录，均自动依次清理旧/当前 `yima_tsf.dll` 反注册、`HKCR\CLSID`、`HKLM/HKCU\SOFTWARE\Microsoft\CTF\TIP` 残留及旧 `%ProgramData%\Yima\yima.ico`，放开 `%ProgramData%\Yima` 权限后全新 `regsvr32 /s` 注册、广播刷新任务栏状态栏信息与图标并重启后台服务；`icacls` 授权改为降级容错，不再因 FAT32/exFAT 或特殊目录权限阻断注册
+- **148 套主题包全面对标默认主题「知意」与 JSONC 参数注释**（Windows / 全平台）：`themes/` 全部 148 套主题统一对标「知意」布局骨架，增大键入字母（`16pt`）与默认候选字（`21pt`），收紧横排（`gap: 1`）与竖排（`row_height: 25`）候选间距，并为配色、字号、间距与组件控制参数补齐详尽 JSONC 中文注释
+- **设置页说明/帮助链接与更新检测地址固定至 GitHub 仓库**（Windows / 全平台）：将设置界面的 ⓘ 说明、「了解更多」与「获取帮助」链接统一固定为 `https://github.com/Peng52050/yima/blob/main/docs/user/<doc>.md`（修复原先 404 问题）；更新检测优先读取签名索引 `releases.json`，404 时自动回退解析 `https://github.com/Peng52050/yima/releases.atom` 识别最新 Release
+- 修：修正启动器 TSF 注册失败提示文案；同步更新 `yima-themes-pack.zip` 与 `v0.2.11` 便携版使用说明
+
 ## 0.2.10 · 2026-12-18 · stable
 
+- **五路反查独立开关**（Windows / 全平台）：`[reverse_lookup]` 新增 `chaizi_enabled`、`stroke_enabled`、`shape_enabled`、`standalone_pinyin_enabled`、`pinyin_enabled` 五路独立开关，设置页「输入 → 多路反查」改为同行 `[前缀输入框 + 开关]` 组合，关闭单路时保留原前缀不丢失，重新开启且留空时自动回填默认前缀
+- **自定义引导符号整合归口**（Windows / 全平台）：合并原「中英文」页「引导查符号」与「输入」页「自定义引导符号」为单一统一入口，同卡片展示 `/`（`symbols.ymsym`）与 `;`（`use_symbols.ymsym`）双状态、启停开关、引导键冲突检测与恢复/清除操作；将「归口方案文件」上移至「输入」页方案目录管理区
+- **设置界面切页与悬停防卡顿优化**（Windows / 全平台）：外观页缩略图缓存上限提升至 `36`、每页收敛至 `16` 张消除 LRU 每帧全量重绘颠簸；`YimaConfig` 缓存符号状态与 WebDAV 密码状态实现 `view()` 零磁盘 I/O，`open_page()` 引入脏标记复用内存数据
 - **分层全盘备份与一键还原**（Windows / 全平台）：设置里新增「备份与还原」，按「核心设置 / 个人数据 / 扩展资源」三层打包成 zip，`user/backups/` 留本地时间戳快照；`manifest.json` 逐文件 SHA-256 校验、防 Zip-Slip 路径穿越，且严格排除 `.env` 里的密钥与日志缓存
 - **外部方案零轮询静态部署**：自定义方案与符号表改为启动时 `(mtime, size)` 轻量检查、变化时才重新部署，后台不再周期扫盘与哈希，降低常驻 CPU 占用；Rime 方案依赖树一次扫描四路归并编译到本地 `build/`，外部目录保持只读零污染
 - **构字部件反查**：新增万象式统一反查与紧凑二进制缓存（`.ymrev`），随包内置构字部件索引（剔除乱码私用区），加载约 12 MB、前缀查询亚毫秒级，删除源文件后仍可独立运行

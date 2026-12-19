@@ -375,8 +375,11 @@ mod app {
 
     fn register_and_start() -> RegisterOutcome {
         if !run_server_wait(&["--register-portable", "--register-only", "--silent"]) {
-            RegisterOutcome::Failed
-        } else if run_server(&[]) {
+            return RegisterOutcome::Failed;
+        }
+        crate::rm_locks::release_com_and_broadcast();
+        let _ = stop_server();
+        if run_server(&[]) {
             RegisterOutcome::ServiceReady
         } else {
             RegisterOutcome::ServiceNotStarted
@@ -837,7 +840,7 @@ mod app {
                                 );
                             } else {
                                 let body = HSTRING::from(
-                                    "无法完成系统输入法 (TSF) 注册（可能未授予管理员权限）。\n\n是否改用「免注册临时模式」直接启动输入法？（无需管理员、不写注册表，保持系统英文态即可打字）",
+                                    "无法完成系统输入法 (TSF) 注册（可能是未授予管理员权限、yima_tsf.dll 缺失或被安全软件拦截）。\n\n是否改用「免注册临时模式」直接启动输入法？（无需管理员、不写注册表，保持系统英文态即可打字）",
                                 );
                                 let fallback = unsafe {
                                     MessageBoxW(None, &body, w!("yima"), MB_YESNO | MB_ICONQUESTION)

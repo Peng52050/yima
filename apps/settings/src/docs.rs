@@ -4,7 +4,7 @@
 use crate::i18n::tr;
 use crate::page_id::PageId;
 
-const DOCS_URL: &str = "https://github.com/Peng52050/yima/docs";
+const DOCS_URL: &str = "https://github.com/Peng52050/yima/blob/main/docs/user";
 
 /// （页、行标题的文案键（随包数据的行写名字本身）、文档（`docs/user/` 下的路径，不带 `.md`）、标题（空着是整页））。
 const LINKS: &[(PageId, &str, &str, &str)] = &[
@@ -409,9 +409,9 @@ pub fn page_link(page: PageId) -> Option<String> {
 
 fn url(doc: &str, heading: &str) -> String {
     if heading.is_empty() {
-        return format!("{DOCS_URL}/{doc}");
+        return format!("{DOCS_URL}/{doc}.md");
     }
-    format!("{DOCS_URL}/{doc}#{}", encode(&heading_id(heading)))
+    format!("{DOCS_URL}/{doc}.md#{}", encode(&heading_id(heading)))
 }
 
 /// 同官网：首尾去空白，空白与 URL 保留字符的连续段换成一个连字符，中文原样留着。
@@ -552,7 +552,7 @@ mod tests {
         assert_eq!(heading_id("混输（五笔 + 拼音）"), "混输（五笔-拼音）");
         assert_eq!(
             url("cloud/index", "开启"),
-            "https://github.com/Peng52050/yima/docs/cloud/index#%E5%BC%80%E5%90%AF"
+            "https://github.com/Peng52050/yima/blob/main/docs/user/cloud/index.md#%E5%BC%80%E5%90%AF"
         );
     }
 }

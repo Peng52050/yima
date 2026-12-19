@@ -28,7 +28,10 @@ mod imp {
     use windows::core::{HSTRING, PCWSTR, w};
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CLSID_KEY: &str = r"CLSID\{4FDCA82D-E923-49BF-9E75-BB906B93B8BB}";
     const CLSID_INPROC_KEY: &str = r"CLSID\{4FDCA82D-E923-49BF-9E75-BB906B93B8BB}\InprocServer32";
+    const CTF_TIP_KEY: &str =
+        r"SOFTWARE\Microsoft\CTF\TIP\{4FDCA82D-E923-49BF-9E75-BB906B93B8BB}";
     const TSF_DLL_NAME: &str = "yima_tsf.dll";
 
     struct RegistryOperation(HANDLE);
@@ -225,12 +228,45 @@ mod imp {
         let Some(dll) = dll_path() else {
             return false;
         };
-        match registered_dll() {
-            Ok(Some(registered)) => return same_path(&registered, &dll),
-            Ok(None) => {}
-            Err(_) => return false,
+        let existing = registered_dll().ok().flatten();
+        // 无论原注册是否存在或是否同路径，均彻底清除旧注册信息（含状态栏 TIP Profile、CLSID 与旧状态栏图标），再全新注册。
+        if let Some(ref registered) = existing
+            && !same_path(registered, &dll)
+            && registered.is_file()
+            && let Some(mut unreg_old) = system_command("regsvr32.exe")
+        {
+            let _ = unreg_old.args(["/u", "/s"]).arg(registered).status();
         }
-        // 只给 TSF 所需目录和 DLL 授权，不继承、不访问 user/、logs/ 或其内容。
+        if let Some(mut unreg_cur) = system_command("regsvr32.exe") {
+            let _ = unreg_cur.args(["/u", "/s"]).arg(&dll).status();
+        }
+        let _ = windows_registry::CLASSES_ROOT.remove_tree(CLSID_KEY);
+        let _ = windows_registry::LOCAL_MACHINE.remove_tree(CTF_TIP_KEY);
+        let _ = windows_registry::CURRENT_USER.remove_tree(CTF_TIP_KEY);
+        // 清理并重建状态栏图标目录（%ProgramData%\Yima），放开普通用户与 AppContainer 权限，
+        // 保证 regsvr32 写入全新 yima.ico 且非提权 YimaServer 后续可随任务栏深浅色实时同步图标。
+        if let Some(program_data) = std::env::var_os("ProgramData") {
+            let icon_dir = PathBuf::from(program_data).join("Yima");
+            let _ = std::fs::remove_file(icon_dir.join("yima.ico"));
+            if std::fs::create_dir_all(&icon_dir).is_ok()
+                && let Some(mut acl) = system_command("icacls.exe")
+            {
+                let _ = acl
+                    .arg(&icon_dir)
+                    .args([
+                        "/grant",
+                        "*S-1-5-32-545:(OI)(CI)M",
+                        "/grant",
+                        "*S-1-15-2-1:(OI)(CI)RX",
+                        "/grant",
+                        "*S-1-15-2-2:(OI)(CI)RX",
+                        "/Q",
+                    ])
+                    .status();
+            }
+        }
+        // 只给 TSF 所需目录和 DLL 授权（best-effort：FAT32/exFAT 或受限目录不阻断 regsvr32 注册），
+        // 不继承、不访问 user/、logs/ 或其内容。
         let mut resources = vec![dir.clone(), dll.clone()];
         if dir
             .file_name()
@@ -240,16 +276,11 @@ mod imp {
             resources.insert(0, parent.to_path_buf());
         }
         for resource in resources {
-            let Some(mut acl) = system_command("icacls.exe") else {
-                return false;
-            };
-            if !acl
-                .arg(resource)
-                .args(["/grant", "*S-1-15-2-1:RX", "/grant", "*S-1-15-2-2:RX", "/Q"])
-                .status()
-                .is_ok_and(|status| status.success())
-            {
-                return false;
+            if let Some(mut acl) = system_command("icacls.exe") {
+                let _ = acl
+                    .arg(resource)
+                    .args(["/grant", "*S-1-15-2-1:RX", "/grant", "*S-1-15-2-2:RX", "/Q"])
+                    .status();
             }
         }
         let Some(mut registry) = system_command("regsvr32.exe") else {

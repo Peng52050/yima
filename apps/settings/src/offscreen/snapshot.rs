@@ -98,7 +98,7 @@ pub fn run(config: Option<&Path>, directory: &Path) -> Result<(), Box<dyn std::e
     click(&mut runner, Key::ROOT.child("phrase-save"))?;
     shot(&mut runner, "空着点保存：卡片里说原因")?;
     click(&mut runner, Key::ROOT.child("phrase-text"))?;
-    let long = "您好，这里是逸码输入法的自定义短语示例，内容很长时按框宽自动折行。详情见 https://github.com/Peng52050/yima/docs/personalize/phrases 。";
+    let long = "您好，这里是逸码输入法的自定义短语示例，内容很长时按框宽自动折行。详情见 https://github.com/Peng52050/yima/blob/main/docs/user/personalize/phrases.md 。";
     runner.handle(&Event::Text(TextInput::Insert(long.repeat(4))));
     shot(
         &mut runner,

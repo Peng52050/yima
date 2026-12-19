@@ -188,7 +188,9 @@ fn check_once(
     let cache_path = state_path.with_extension("index.signed");
     let (index, fresh) = match fetch_index(current) {
         Ok((index, signed)) => {
-            if let Err(error) = cache::save(&cache_path, &signed) {
+            if !signed.is_empty()
+                && let Err(error) = cache::save(&cache_path, &signed)
+            {
                 tracing::warn!(%error, "Could not save signed update index");
             }
             (index, true)
