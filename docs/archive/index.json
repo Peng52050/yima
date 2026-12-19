@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "description": "逸码文档归档清单。字段与词库仓库 index.json 对齐：每项按 tag 发一个 Release，资源放在该 Release 下；下载 URL 见 README.md 的“下载 URL 约定”。",
+  "repository": "https://github.com/Peng52050/yima",
+  "docs": [
+    {
+      "id": "portable-guide",
+      "name": "Windows 便携版使用说明",
+      "kind": "guide",
+      "language": "zh",
+      "version": "0.2.12",
+      "tag": "docs-v0.2.12",
+      "file": "yima-0.2.12-使用说明.md",
+      "bytes": 32972,
+      "sha256": "dfb673431aabce937167b0ead0bc272b387e8d2388de2035898605bdcf8cfac8",
+      "license": "GPL-3.0-or-later",
+      "description": "Windows 便携版的完整使用手册：目录结构、两种启动模式、自定义方案与零污染隔离、五级候选优先序、全静态部署、分层备份还原与实战范例。",
+      "author": {
+        "name": "逸码",
+        "url": "https://github.com/Peng52050/yima"
+      },
+      "official": true
+    }
+  ]
+}
